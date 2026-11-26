@@ -1,0 +1,592 @@
+<!doctype html>
+<html lang="zh-CN" data-resolution="portrait">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <script src="gsap.min.js"></script>
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      @font-face { font-family: "Microsoft YaHei"; src: local("Microsoft YaHei"); }
+      @font-face { font-family: "PingFang SC"; src: local("PingFang SC"); }
+      html, body { margin: 0; width: 1080px; height: 1920px; overflow: hidden;
+        background: #0d1420; }
+      body { font-family: "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+        color: #eef4fa; }
+      .num { font-family: "Consolas", monospace;
+        font-variant-numeric: tabular-nums; }
+
+      #title { position: absolute; top: 24px; left: 0; width: 1080px;
+        display: flex; flex-direction: column; align-items: center; gap: 10px;
+        z-index: 5; padding: 20px 0 34px;
+        background: linear-gradient(180deg, rgba(13,20,32,0.99) 0%,
+          rgba(13,20,32,0.96) 72%, rgba(13,20,32,0) 100%); }
+      #pill { display: inline-flex; align-items: center; gap: 10px;
+        padding: 8px 22px; border-radius: 999px;
+        background: rgba(255, 180, 84, 0.14);
+        border: 1px solid rgba(255, 180, 84, 0.55); }
+      #pill .dot { width: 11px; height: 11px; border-radius: 50%;
+        background: #ffb454; }
+      #pill span { font-size: 22px; font-weight: 700; color: #ffcf9a;
+        letter-spacing: 6px; }
+      #tech-zh { font-size: 84px; font-weight: 800; letter-spacing: 8px;
+        line-height: 1.1; text-shadow: 0 2px 18px rgba(0,0,0,0.55); }
+      #tech-en { font-size: 24px; font-weight: 600; color: #93a7bb;
+        letter-spacing: 3px; }
+      #src-badge { font-size: 17px; color: #6e8092; letter-spacing: 2px; }
+
+      #stage { position: absolute; inset: 0; z-index: 1; }
+      #steps, #outro, #cite, #zoomcap { z-index: 6; }
+
+      /* close-up caption (screen space, zoom shot only) */
+      #zoomcap { position: absolute; top: 300px; left: 0; right: 0;
+        display: flex; justify-content: center; opacity: 0; pointer-events: none; }
+      #zoomcap .in { padding: 12px 30px; border-radius: 14px;
+        background: rgba(8, 13, 20, 0.82);
+        border: 1px solid rgba(60, 224, 255, 0.55);
+        font-size: 30px; font-weight: 700; color: #9deaff; letter-spacing: 3px; }
+
+      #steps { position: absolute; left: 60px; right: 60px; top: 1448px;
+        height: 240px; }
+      .step { position: absolute; left: 0; right: 0; opacity: 0;
+        display: flex; align-items: center; gap: 26px;
+        padding: 30px 36px; border-radius: 20px;
+        background: rgba(16, 26, 40, 0.92);
+        border: 1px solid rgba(255, 255, 255, 0.10); }
+      .step .no { flex: none; width: 74px; height: 74px; border-radius: 50%;
+        display: flex; align-items: center; justify-content: center;
+        background: rgba(60, 224, 255, 0.12);
+        border: 2px solid rgba(60, 224, 255, 0.75);
+        font-size: 38px; font-weight: 800; color: #7de6ff; }
+      .step .tt { font-size: 44px; font-weight: 700; letter-spacing: 2px; }
+
+      #outro { position: absolute; left: 60px; right: 60px; top: 1372px;
+        opacity: 0; padding: 40px 44px; border-radius: 22px;
+        background: rgba(22, 30, 44, 0.95);
+        border: 1px solid rgba(255, 180, 84, 0.4); }
+      #outro .k { font-size: 20px; font-weight: 700; color: #ffb454;
+        letter-spacing: 6px; margin-bottom: 14px; }
+      #outro .p { font-size: 40px; font-weight: 700; line-height: 1.45;
+        letter-spacing: 1px; }
+
+      #cite { position: absolute; left: 0; right: 0; top: 1858px;
+        display: flex; justify-content: center; gap: 18px;
+        font-size: 20px; color: #6e8092; letter-spacing: 1px; }
+      #cite b { color: #93a7bb; font-weight: 600; }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="{{DURATION}}"
+      data-width="1080"
+      data-height="1920"
+      data-fps="30"
+    >
+    <div id="title">
+      <div id="pill"><div class="dot"></div><span>难点拆解</span></div>
+      <div id="tech-zh"></div>
+      <div id="tech-en"></div>
+      <div id="src-badge">小人动作由真实攀爬骨骼数据驱动 · 慢速重放</div>
+    </div>
+
+    <svg id="stage" width="1080" height="1920" viewBox="0 0 1080 1920"></svg>
+
+    <div id="zoomcap"><div class="in"></div></div>
+    <div id="steps"></div>
+    <div id="outro"><div class="k">原 理</div><div class="p"></div></div>
+    <div id="cite"></div>
+    </div>
+
+    <script src="data.js"></script>
+    <script>
+      window.__timelines = window.__timelines || {};
+      const D = window.__ANIM_DATA;
+      const T = D.timings;
+      const $ = id => document.getElementById(id);
+      const NS = "http://www.w3.org/2000/svg";
+      const svg = $("stage");
+      const VW = 1080, VH = 1920;
+
+      /* ---- static text from data ---- */
+      $("tech-zh").textContent = D.meta.name_zh;
+      $("tech-en").textContent = D.meta.name_en;
+      $("outro").querySelector(".p").textContent = D.meta.principle_short;
+      $("cite").innerHTML = "原理参考&nbsp; <b>" + (D.meta.citation || "攀岩技术通用力学")
+        + "</b>" + (D.meta.page ? " · 第" + D.meta.page + "页" : "")
+        + " &nbsp;·&nbsp; 看完动画，回到实战";
+
+      /* ---- SVG helpers ---- */
+      function el(tag, attrs, parent) {
+        const e = document.createElementNS(NS, tag);
+        for (const k in attrs) e.setAttribute(k, attrs[k]);
+        (parent || svg).appendChild(e);
+        return e;
+      }
+      const STAGE = D.stage;
+
+      /* ================= world group (camera zoom applies here) ====== */
+      const worldG = el("g", {});
+      const cam = { s: 1, x: VW / 2, y: VH / 2 };
+      function applyCam() {
+        worldG.setAttribute("transform",
+          "translate(" + (VW / 2) + " " + (VH / 2) + ") scale(" + cam.s +
+          ") translate(" + (-cam.x) + " " + (-cam.y) + ")");
+      }
+      applyCam();
+
+      /* wall grid */
+      const gGrid = el("g", { opacity: 0.6 }, worldG);
+      for (let x = STAGE.x0; x <= STAGE.x1; x += 80)
+        el("line", { x1: x, y1: STAGE.y0, x2: x, y2: STAGE.y1,
+          stroke: "rgba(255,255,255,0.045)", "stroke-width": 1 }, gGrid);
+      for (let y = STAGE.y0; y <= STAGE.y1; y += 80)
+        el("line", { x1: STAGE.x0, y1: y, x2: STAGE.x1, y2: y,
+          stroke: "rgba(255,255,255,0.045)", "stroke-width": 1 }, gGrid);
+
+      /* holds */
+      const LIMB_CLR = { lh: "#ffd35c", rh: "#ffd35c", lf: "#6fd7ff", rf: "#6fd7ff" };
+      for (const h of D.holds) {
+        const r = h.r || 18;
+        el("rect", { x: h.x - r, y: h.y - r * 0.72, width: r * 2,
+          height: r * 1.44, rx: Math.min(12, r * 0.35),
+          fill: "#ff9a5c", "fill-opacity": 0.08,
+          stroke: LIMB_CLR[h.limb] || "#ff9a5c",
+          "stroke-width": 2.5, opacity: 0.62 }, worldG);
+      }
+
+      /* support polygon */
+      const triEcho = el("polygon", { fill: "#3ce0ff", opacity: 0 }, worldG);
+      const tri = el("polygon", { fill: "#3ce0ff", "fill-opacity": 0.08,
+        stroke: "#3ce0ff", "stroke-width": 3, "stroke-opacity": 0.55,
+        opacity: 0 }, worldG);
+
+      /* ============== figure: two-view rigged sprite ============== */
+      const RIG = D.rig || null;
+      const figG = el("g", {}, worldG);
+      let figMode = RIG && RIG.parts && RIG.parts.uarm_l ? "sprite" : "capsule";
+      let FE = null;                        // sprite figure elements
+      if (figMode === "sprite") {
+        const defs = el("defs", {});
+        const f = document.createElementNS(NS, "filter");
+        f.setAttribute("id", "pshadow");
+        f.innerHTML = '<feDropShadow dx="0" dy="3" stdDeviation="4" ' +
+          'flood-color="#000" flood-opacity="0.5"/>';
+        defs.appendChild(f);
+        const mk = (obj) => {
+          const g = el("image", { href: obj.data, width: obj.w,
+            height: obj.h, opacity: 0, filter: "url(#pshadow)" }, figG);
+          return { el: g, p: obj };
+        };
+        const mkDisc = (obj) => {
+          if (!obj) return null;
+          const g = el("image", { href: obj.data, width: obj.w,
+            height: obj.h, opacity: 0 }, figG);
+          return { el: g, p: obj };
+        };
+        /* paint order: legs -> discs(knee) -> torso -> discs(hip) -> head
+           -> discs(shoulder) -> upper arms -> discs(elbow) -> forearms */
+        FE = {
+          shin_l: mk(RIG.parts.shin_l), shin_r: mk(RIG.parts.shin_r),
+          knee_l: [mkDisc(RIG.discs.lk), mkDisc(RIG.discs_b.lk)],
+          thigh_l: mk(RIG.parts.thigh_l), thigh_r: mk(RIG.parts.thigh_r),
+          torso: mk(RIG.parts.torso),
+          hip: [mkDisc(RIG.discs.lh), mkDisc(RIG.discs_b.lh)],
+          head: mk(RIG.parts.head),
+          sho: [mkDisc(RIG.discs.ls), mkDisc(RIG.discs_b.ls),
+            mkDisc(RIG.discs.rs), mkDisc(RIG.discs_b.rs)],
+          uarm_l: mk(RIG.parts.uarm_l), uarm_r: mk(RIG.parts.uarm_r),
+          elbow_l: [mkDisc(RIG.discs.le), mkDisc(RIG.discs_b.le)],
+          farm_l: mk(RIG.parts.farm_l), farm_r: mk(RIG.parts.farm_r),
+          parts_b: RIG.parts_b || {},
+          discs_b: RIG.discs_b || {},
+        };
+      }
+      function limb(w, clr) {
+        return el("line", { stroke: clr, "stroke-width": w,
+          "stroke-linecap": "round", opacity: 0 }, figG);
+      }
+      let legs = [], arms = [], torsoLn = null, headC = null,
+        hands = [], feet = [];
+      if (figMode === "capsule") {
+        legs = [limb(17, "#b9c3cd"), limb(12, "#b9c3cd"),
+          limb(17, "#b9c3cd"), limb(12, "#b9c3cd")];
+        torsoLn = limb(30, "#e8ecef");
+        arms = [limb(13, "#c9d2da"), limb(10, "#c9d2da"),
+          limb(13, "#c9d2da"), limb(10, "#c9d2da")];
+        headC = el("circle", { fill: "#e8ecef", r: 21, opacity: 0 }, figG);
+        hands = [0, 1].map(() => el("circle", { fill: "#c9d2da",
+          r: 6.5, opacity: 0 }, figG));
+        feet = [0, 1].map(() => el("circle", { fill: "#b9c3cd",
+          r: 8, opacity: 0 }, figG));
+      }
+
+      function setSeg(ln, a, b) {
+        if (a && b) {
+          ln.setAttribute("x1", a[0]); ln.setAttribute("y1", a[1]);
+          ln.setAttribute("x2", b[0]); ln.setAttribute("y2", b[1]);
+          ln.setAttribute("opacity", 0.97);
+        } else ln.setAttribute("opacity", 0);
+      }
+      function setDot(c, p) {
+        if (p) { c.setAttribute("cx", p[0]); c.setAttribute("cy", p[1]);
+          c.setAttribute("opacity", 0.97); }
+        else c.setAttribute("opacity", 0);
+      }
+
+      /* bind: map the part's anchor->tip axis onto bone A->B. When the
+         rotation flips past ~95deg the BACK-view part is used (crossed
+         limbs read as turned — user-facing depth cue). */
+      function bind2(fe, A, B, feB) {
+        const p = fe.p;
+        if (!A || !B || !p.len) { fe.el.setAttribute("opacity", 0);
+          if (feB) feB.el.setAttribute("opacity", 0); return null; }
+        const boneAng = Math.atan2(B[1] - A[1], B[0] - A[0]);
+        const partAng = Math.atan2(p.ty - p.ay, p.tx - p.ax);
+        let deg = (boneAng - partAng) * 180 / Math.PI;
+        const s = Math.hypot(B[0] - A[0], B[1] - A[1]) / p.len;
+        const back = Math.abs(deg) > 95 && feB;
+        const target = back ? feB : fe;
+        const other = back ? fe : feB;
+        if (other) other.el.setAttribute("opacity", 0);
+        target.el.setAttribute("transform",
+          "translate(" + A[0] + " " + A[1] + ") rotate(" + deg +
+          ") scale(" + s + ") translate(" + (-p.ax) + " " + (-p.ay) + ")");
+        target.el.setAttribute("opacity", 0.97);
+        return { s: s, back: !!back };
+      }
+      function placeDisc(pair, A, s, back) {
+        if (!pair || !A) return;
+        const d = pair[back && pair[1] ? 1 : 0];
+        const o = pair[0];
+        if (!d) return;
+        pair.forEach(x => { if (x && x !== d) x.el.setAttribute("opacity", 0); });
+        d.el.setAttribute("transform",
+          "translate(" + A[0] + " " + A[1] + ") scale(" + s + ") translate(" +
+          (-d.p.cx) + " " + (-d.p.cy) + ")");
+        d.el.setAttribute("opacity", 0.97);
+      }
+
+      function setFigure(K) {
+        const P = i => K[i] || null;
+        if (figMode === "sprite") {
+          const r1 = bind2(FE.shin_l, P(13), P(15),
+            FE.parts_b.shin_l ? mkOnce("shin_l_b") : null);
+          const r2 = bind2(FE.shin_r, P(14), P(16),
+            FE.parts_b.shin_r ? mkOnce("shin_r_b") : null);
+          const r3 = bind2(FE.thigh_l, P(11), P(13),
+            FE.parts_b.thigh_l ? mkOnce("thigh_l_b") : null);
+          const r4 = bind2(FE.thigh_r, P(12), P(14),
+            FE.parts_b.thigh_r ? mkOnce("thigh_r_b") : null);
+          placeDisc(FE.knee_l, P(13), r3 ? r3.s : 1, r3 && r3.back);
+          placeDisc(FE.knee_l, P(13), r1 ? r1.s : 1, r1 && r1.back);
+          const sm = P(5) && P(6) ? [(P(5)[0] + P(6)[0]) / 2,
+            (P(5)[1] + P(6)[1]) / 2] : null;
+          const hm = P(11) && P(12) ? [(P(11)[0] + P(12)[0]) / 2,
+            (P(11)[1] + P(12)[1]) / 2] : null;
+          const tp = FE.torso.p, hp = FE.head.p;
+          let sTor = 1;
+          if (sm && hm && tp.tx != null) {
+            const tl = Math.hypot(tp.tx - tp.ax, tp.ty - tp.ay);
+            const bl = Math.hypot(hm[0] - sm[0], hm[1] - sm[1]);
+            sTor = bl / tl;
+            const ang = Math.atan2(hm[1] - sm[1], hm[0] - sm[0]);
+            const pa = Math.atan2(tp.ty - tp.ay, tp.tx - tp.ax);
+            const deg = (ang - pa) * 180 / Math.PI;
+            FE.torso.el.setAttribute("transform",
+              "translate(" + sm[0] + " " + sm[1] + ") rotate(" + deg +
+              ") scale(" + sTor + ") translate(" + (-tp.ax) + " " +
+              (-tp.ay) + ")");
+            FE.torso.el.setAttribute("opacity", 0.97);
+          } else FE.torso.el.setAttribute("opacity", 0);
+          placeDisc(FE.hip, sm, sTor, false);
+          if (sm && P(0)) {
+            const neck = 26 * sTor;
+            const hx = (sm[0] + P(0)[0]) / 2, hy = (sm[1] + P(0)[1]) / 2 - 6;
+            FE.head.el.setAttribute("transform",
+              "translate(" + hx + " " + (hy + neck) + ") scale(" + sTor +
+              ") translate(" + (-hp.ax) + " " + (-hp.ay) + ")");
+            FE.head.el.setAttribute("opacity", 0.97);
+          } else FE.head.el.setAttribute("opacity", 0);
+          FE.sho.forEach(d => { if (d) d.el.setAttribute("opacity", 0); });
+          placeDisc([FE.sho[0]], P(5), sTor, false);
+          placeDisc([FE.sho[2]], P(6), sTor, false);
+          const r5 = bind2(FE.uarm_l, P(5), P(7),
+            FE.parts_b.uarm_l ? mkOnce("uarm_l_b") : null);
+          const r6 = bind2(FE.uarm_r, P(6), P(8),
+            FE.parts_b.uarm_r ? mkOnce("uarm_r_b") : null);
+          placeDisc(FE.elbow_l, P(7), r5 ? r5.s : 1, r5 && r5.back);
+          bind2(FE.farm_l, P(7), P(9),
+            FE.parts_b.farm_l ? mkOnce("farm_l_b") : null);
+          bind2(FE.farm_r, P(8), P(10),
+            FE.parts_b.farm_r ? mkOnce("farm_r_b") : null);
+          return;
+        }
+        setSeg(legs[0], P(11), P(13)); setSeg(legs[1], P(13), P(15));
+        setSeg(legs[2], P(12), P(14)); setSeg(legs[3], P(14), P(16));
+        const sm = P(5) && P(6) ? [(P(5)[0] + P(6)[0]) / 2,
+          (P(5)[1] + P(6)[1]) / 2] : null;
+        const hm = P(11) && P(12) ? [(P(11)[0] + P(12)[0]) / 2,
+          (P(11)[1] + P(12)[1]) / 2] : null;
+        setSeg(torsoLn, sm, hm);
+        setSeg(arms[0], P(5), P(7)); setSeg(arms[1], P(7), P(9));
+        setSeg(arms[2], P(6), P(8)); setSeg(arms[3], P(8), P(10));
+        if (P(0) && sm) {
+          const hx = (sm[0] + P(0)[0]) / 2, hy = (sm[1] + P(0)[1]) / 2 - 8;
+          headC.setAttribute("cx", hx); headC.setAttribute("cy", hy);
+          headC.setAttribute("opacity", 0.97);
+        } else headC.setAttribute("opacity", 0);
+        hands.forEach((c, i) => setDot(c, P(9 + i)));
+        feet.forEach((c, i) => setDot(c, P(15 + i)));
+      }
+
+      /* lazily create the back-view <image> for a part */
+      const _bCache = {};
+      function mkOnce(key) {
+        if (_bCache[key]) return _bCache[key];
+        const name = key.slice(0, -2);
+        const obj = FE.parts_b[name];
+        if (!obj) return null;
+        const g = el("image", { href: obj.data, width: obj.w,
+          height: obj.h, opacity: 0, filter: "url(#pshadow)" }, figG);
+        _bCache[key] = { el: g, p: obj };
+        return _bCache[key];
+      }
+
+      /* contact rings / CoM / plumb / arm bracket (world space) */
+      const CT_J = { lh: 9, rh: 10, lf: 15, rf: 16 };
+      const FOCUS_J = { lh: [9], rh: [10], lf: [15], rf: [16],
+        hips: [11, 12], shoulders: [5, 6] };
+      function focusPoint(f, parts) {
+        const pts = [];
+        for (const part of parts || []) {
+          if (part === "com" && f.com) pts.push(f.com);
+          for (const j of FOCUS_J[part] || []) if (f.k[j]) pts.push(f.k[j]);
+        }
+        if (!pts.length) return null;
+        return [pts.reduce((s, p) => s + p[0], 0) / pts.length,
+          pts.reduce((s, p) => s + p[1], 0) / pts.length];
+      }
+      const rings = {};
+      for (const nm in CT_J)
+        rings[nm] = el("circle", { fill: "none", stroke: "#5cff8a",
+          "stroke-width": 4, r: 17, opacity: 0 }, worldG);
+      const trail = el("polyline", { fill: "none", stroke: "#ffb454",
+        "stroke-width": 3.5, opacity: 0, "stroke-linejoin": "round" }, worldG);
+      const plumb = el("line", { stroke: "rgba(255,255,255,0.35)",
+        "stroke-width": 2, "stroke-dasharray": "7 9", opacity: 0 }, worldG);
+      const comHalo = el("circle", { fill: "#ffb454", "fill-opacity": 0.12,
+        r: 30 }, worldG);
+      const comDot = el("circle", { fill: "#ffb454", r: 12 }, worldG);
+      const comG = el("g", { opacity: 0 }, worldG);
+      const armLn = el("line", { stroke: "#ff9a5c", "stroke-width": 3.5,
+        opacity: 0 }, worldG);
+      const armT1 = el("line", { stroke: "#ff9a5c", "stroke-width": 3,
+        opacity: 0 }, worldG);
+      const armT2 = el("line", { stroke: "#ff9a5c", "stroke-width": 3,
+        opacity: 0 }, worldG);
+      const armBg = el("rect", { fill: "#0d1420", "fill-opacity": 0.92,
+        rx: 8, width: 210, height: 40, opacity: 0 }, worldG);
+      const armTx = el("text", { fill: "#ffb08a", "font-size": 26,
+        "font-weight": 700, "text-anchor": "middle", opacity: 0 }, worldG);
+      armTx.textContent = "力臂";
+      const peakBg = el("rect", { fill: "#0d1420", "fill-opacity": 0.92,
+        rx: 8, width: 254, height: 42, opacity: 0 }, worldG);
+      const peakTag = el("text", { fill: "#ffcf9a", "font-size": 24,
+        "font-weight": 700, "text-anchor": "middle", opacity: 0 }, worldG);
+      peakTag.textContent = "▲ 力臂最大时刻";
+
+      /* zoom target ring (screen space) */
+      const zoomRing = el("circle", { fill: "none", stroke: "#3ce0ff",
+        "stroke-width": 3, "stroke-dasharray": "10 8", r: 150,
+        opacity: 0, cx: VW / 2, cy: VH / 2 });
+
+      /* ---- step cards ---- */
+      const stepsEl = $("steps");
+      D.steps.forEach((s, k) => {
+        const div = document.createElement("div");
+        div.className = "step"; div.id = "step" + k;
+        div.innerHTML = '<div class="no num">' + (k + 1) + '</div>'
+          + '<div class="tt">' + s.t + "</div>";
+        stepsEl.appendChild(div);
+      });
+      if (D.zoom) {
+        $("zoomcap").querySelector(".in").textContent =
+          D.zoom.kind === "hand" ? "特写 · 抓握细节"
+          : D.zoom.kind === "foot" ? "特写 · 踩点细节" : "特写 · 关键姿态";
+      }
+
+      /* ---- time -> source frame ---- */
+      const F = D.frames, wa = T.wa, kf = T.kf, wb = T.wb,
+        fps = T.fps, sp = T.speed;
+      function timeToFrame(t) {
+        if (t < T.intro) return wa;
+        let u = t - T.intro;
+        if (u < T.dA) return wa + u * sp * fps;
+        u -= T.dA;
+        if (u < T.hold) return kf;
+        u -= T.hold;
+        if (u < T.dB) return kf + u * sp * fps;
+        return wb;
+      }
+
+      function draw(t) {
+        t = Math.max(0, Math.min(T.dur - 0.001, t));
+        const fi = Math.max(0, Math.min(F.length - 1,
+          Math.round(timeToFrame(t)) - wa));
+        const f = F[fi];
+        setFigure(f.k);
+        const activeShot = (D.shots || []).find(s =>
+          t >= s.t0 && t < s.t0 + s.dur);
+        if (activeShot) {
+          $("zoomcap").querySelector(".in").textContent = activeShot.label;
+          const fp = focusPoint(f, activeShot.focus) ||
+            [activeShot.tx, activeShot.ty];
+          if (fp) {
+            const enter = Math.min(0.9, activeShot.dur * 0.22);
+            const exit0 = activeShot.t0 + activeShot.dur - 0.4;
+            const blend = t < activeShot.t0 + enter
+              ? Math.max(0, (t - activeShot.t0) / enter)
+              : (t < exit0 ? 1 : Math.max(0,
+                (activeShot.t0 + activeShot.dur + 0.15 - t) / 0.55));
+            cam.x = VW / 2 + (fp[0] - VW / 2) * blend;
+            cam.y = VH / 2 + (fp[1] - VH / 2) * blend;
+            applyCam();
+          }
+        } else if (cam.s <= 1.001 && (cam.x !== VW / 2 || cam.y !== VH / 2)) {
+          cam.x = VW / 2; cam.y = VH / 2; applyCam();
+        }
+        const inReplay = t >= T.intro - 0.01 && t < T.outro;
+
+        const cps = [];
+        for (const nm in CT_J) {
+          const k = f.k[CT_J[nm]], on = f.c.indexOf(nm) >= 0;
+          if (on && k) {
+            rings[nm].setAttribute("cx", k[0]); rings[nm].setAttribute("cy", k[1]);
+            rings[nm].setAttribute("opacity", inReplay ? 0.9 : 0.35);
+            cps.push(k);
+          } else rings[nm].setAttribute("opacity", 0);
+        }
+        if (cps.length >= 3) {
+          const pts = cps.slice(0, 3).map(p => p[0] + "," + p[1]).join(" ");
+          tri.setAttribute("points", pts); triEcho.setAttribute("points", pts);
+          tri.setAttribute("opacity", inReplay ? 1 : 0.3);
+          triEcho.setAttribute("opacity", 0.10);
+        } else { tri.setAttribute("opacity", 0); triEcho.setAttribute("opacity", 0); }
+
+        if (f.com) {
+          const cx = f.com[0], cy = f.com[1];
+          comDot.setAttribute("cx", cx); comDot.setAttribute("cy", cy);
+          comHalo.setAttribute("cx", cx); comHalo.setAttribute("cy", cy);
+          comG.setAttribute("opacity", 1);
+          plumb.setAttribute("x1", cx); plumb.setAttribute("y1", cy + 18);
+          plumb.setAttribute("x2", cx); plumb.setAttribute("y2", STAGE.y1);
+          plumb.setAttribute("opacity", inReplay ? 0.55 : 0.2);
+          let pts = "";
+          for (let i = 0; i <= fi; i++)
+            if (F[i].com) pts += (pts ? " " : "") + F[i].com[0].toFixed(1)
+              + "," + F[i].com[1].toFixed(1);
+          trail.setAttribute("points", pts);
+          trail.setAttribute("opacity", inReplay ? 0.5 : 0.2);
+          if (cps.length >= 2 && inReplay) {
+            let mx = 0; cps.slice(0, 3).forEach(p => mx += p[0]);
+            mx /= Math.min(3, cps.length);
+            const ay = cy - 46;
+            armLn.setAttribute("x1", cx); armLn.setAttribute("y1", ay);
+            armLn.setAttribute("x2", mx); armLn.setAttribute("y2", ay);
+            armT1.setAttribute("x1", cx); armT1.setAttribute("y1", ay - 9);
+            armT1.setAttribute("x2", cx); armT1.setAttribute("y2", ay + 9);
+            armT2.setAttribute("x1", mx); armT2.setAttribute("y1", ay - 9);
+            armT2.setAttribute("x2", mx); armT2.setAttribute("y2", ay + 9);
+            const labelX = (cx + mx) / 2;
+            armTx.setAttribute("x", labelX); armTx.setAttribute("y", ay - 14);
+            armBg.setAttribute("x", labelX - 105); armBg.setAttribute("y", ay - 44);
+            armTx.textContent = "力臂 " + (f.a || 0).toFixed(2) + " 身位";
+            const op = t >= T.intro + T.dA - 0.2
+              && t < T.intro + T.dA + T.hold ? 1 : 0.82;
+            [armLn, armT1, armT2].forEach(e => e.setAttribute("opacity", op));
+            [armBg, armTx].forEach(e => e.setAttribute("opacity", activeShot ? 0 : op));
+            if (!activeShot && t >= T.intro + T.dA - 0.2 && t < T.intro + T.dA + T.hold) {
+              peakTag.setAttribute("x", cx); peakTag.setAttribute("y", cy - 122);
+              peakBg.setAttribute("x", cx - 127); peakBg.setAttribute("y", cy - 150);
+              peakTag.setAttribute("opacity", 1); peakBg.setAttribute("opacity", 1);
+            } else { peakTag.setAttribute("opacity", 0); peakBg.setAttribute("opacity", 0); }
+          } else
+            [armLn, armT1, armT2, armBg, armTx, peakBg, peakTag].forEach(e =>
+              e.setAttribute("opacity", 0));
+        } else {
+          comG.setAttribute("opacity", 0);
+          trail.setAttribute("points", "");
+          plumb.setAttribute("opacity", 0);
+          [armLn, armT1, armT2, armBg, armTx, peakBg, peakTag].forEach(e =>
+            e.setAttribute("opacity", 0));
+        }
+      }
+
+      /* ---- master timeline ---- */
+      const tl = gsap.timeline({ paused: true });
+      const proxy = { t: 0 };
+      tl.to(proxy, { t: T.dur, duration: T.dur, ease: "none",
+        onUpdate: () => draw(proxy.t) }, 0);
+
+      tl.fromTo("#title", { opacity: 0, y: -18 }, { opacity: 1, y: 0,
+        duration: 0.45, ease: "power2.out" }, 0.05);
+      tl.to("#title", { opacity: 0, duration: 0.4, ease: "power2.in" },
+        T.dur - 0.5);
+      tl.set("#title", { opacity: 0 }, T.dur - 0.08);
+
+      D.steps.forEach((s, k) => {
+        tl.fromTo("#step" + k, { opacity: 0, y: 26 }, { opacity: 1, y: 0,
+          duration: 0.35, ease: "power3.out" }, s.s + 0.05);
+        tl.to("#step" + k, { opacity: 0, duration: 0.25, ease: "power2.in" },
+          s.e - 0.4);
+        tl.set("#step" + k, { opacity: 0 }, s.e - 0.1);
+      });
+
+      /* narration-linked camera shots: one per cue that names a body part */
+      (D.shots || []).forEach(z => {
+        const enter = Math.min(0.9, z.dur * 0.22);
+        tl.to(cam, { s: z.scale, duration: enter,
+          ease: "power2.inOut", onUpdate: applyCam }, z.t0);
+        tl.fromTo("#zoomcap", { opacity: 0, y: -14 }, { opacity: 1, y: 0,
+          duration: 0.3 }, z.t0 + enter * 0.65);
+        tl.fromTo(zoomRing, { attr: { r: 42 }, opacity: 0 },
+          { attr: { r: 132 }, opacity: 0.8, duration: 0.55,
+            ease: "power2.out" }, z.t0 + enter * 0.7);
+        tl.to(zoomRing, { opacity: 0, duration: 0.3 }, z.t0 + z.dur - 0.5);
+        tl.to("#zoomcap", { opacity: 0, duration: 0.25 }, z.t0 + z.dur - 0.45);
+        tl.to(cam, { s: 1, duration: 0.55,
+          ease: "power2.inOut", onUpdate: applyCam }, z.t0 + z.dur - 0.4);
+      });
+
+      /* legacy single coach-cue close-up */
+      if (D.zoom) {
+        const z = D.zoom;
+        tl.to(cam, { s: z.scale, x: z.tx, y: z.ty, duration: 1.1,
+          ease: "power2.inOut", onUpdate: applyCam }, z.t0);
+        tl.fromTo("#zoomcap", { opacity: 0, y: -14 }, { opacity: 1, y: 0,
+          duration: 0.4 }, z.t0 + 0.9);
+        tl.fromTo(zoomRing, { attr: { r: 40 }, opacity: 0 },
+          { attr: { r: 150 }, opacity: 0.85, duration: 0.8,
+            ease: "power2.out" }, z.t0 + 1.0);
+        tl.to(zoomRing, { opacity: 0, duration: 0.35 }, z.t0 + z.dur - 0.7);
+        tl.to("#zoomcap", { opacity: 0, duration: 0.3 },
+          z.t0 + z.dur - 0.6);
+        tl.to(cam, { s: 1, x: VW / 2, y: VH / 2, duration: 0.8,
+          ease: "power2.inOut", onUpdate: applyCam },
+          z.t0 + z.dur - 0.55);
+      }
+
+      tl.fromTo("#outro", { opacity: 0, y: 30 }, { opacity: 1, y: 0,
+        duration: 0.4, ease: "power3.out" }, T.outro + 0.15);
+      tl.to("#outro", { opacity: 0, duration: 0.3, ease: "power2.in" },
+        T.dur - 0.5);
+      tl.set("#outro", { opacity: 0 }, T.dur - 0.15);
+      tl.fromTo("#cite", { opacity: 0 }, { opacity: 1, duration: 0.4 },
+        T.outro + 0.5);
+
+      window.__timelines["main"] = tl;
+    </script>
+  </body>
+</html>
