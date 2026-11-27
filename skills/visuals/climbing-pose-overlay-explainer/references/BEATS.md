@@ -153,6 +153,12 @@
 - snapshot 没有生成新目录时别复制旧目录的图；渲染后改从成片 `ffmpeg -ss` 抽帧核对。
 - 共享 `hf.py` 可能被别的分支换版；本技能用自带的 `hf_run.py` 固定 0.8.6，check 与 render 才是同一版本。
 - 一次只跑一个 hyperframes 进程；被中断的进程会留下 `.hyperframes/video-state-lock`。
+- **左下瓦片会压到原理来源条**（来源条 2026-11-25 起贴在 top 1522 的整幅横条，第 4 块瓦片到 ~1613）：check 报 10 个
+  `content_overlap`/`text_occluded`。有来源条时 beats 写 `"tiles": "top-right"`（1124 黑 V3 两条片实测 0 error）。
+- **`--crux-label` 要短**（惯例「难点 N · 动作名」）：线路全名 + 难点名会让标题药丸压到右上时间药丸（check 报 `content_overlap ... #pill-time`）。
+  线路信息放标题卡，不放进药丸。
+- **重心位移箭头在重心不动的句子里看不见**（`motion: hips` 画的是本句开始到现在的位移，两点支撑阶段位移≈0）：
+  讲"站稳/压住"的句子用 `force`（接触点→髋）而不是 `motion`。
 
 ## 6. ffmpeg、渲染与资源坑
 

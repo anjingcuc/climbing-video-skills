@@ -1,6 +1,6 @@
 ---
 name: climbing-crux-explainer-jianying
-description: 攀岩难点讲解总编排：组合 climbing-video-analysis-director、climbing-technique-narration 与三选一的第三步——climbing-scene-3d-animation（Three.js 难点动画）、climbing-pose-overlay-explainer（真实攀爬分段慢放 + 骨架/接触/岩点/箭头叠加 + 可选的教练点评段）或 climbing-gen-angle-explainer（MAGI-2 按真实片段换机位重拍 + PiP 真实机位 + 构图锚定 HUD）——把固定机位攀爬视频做成克隆音色口播的零转码剪映草稿。Use when 用户要「攀岩难点讲解」「crux 动画讲解片」「真实攀爬加慢动作/骨架叠加，不做 3D」「换个角度/多机位看难点」「难点讲解剪映草稿」「讲解之后加教练点评/纠错」；只做单一阶段时直接调用对应子技能；纯合集→climbing-collection-jianying。
+description: 攀岩难点讲解总编排：组合 climbing-video-analysis-director、climbing-technique-narration 与第三步——默认 climbing-pose-overlay-explainer（真实攀爬分段慢放 + 骨架/接触/岩点/箭头叠加 + 可选的教练点评段）；climbing-scene-3d-animation（Three.js）与 climbing-gen-angle-explainer（MAGI-2 换机位）是有幻觉风险的可选分支，用户明确要求才做——把固定机位攀爬视频做成克隆音色口播的零转码剪映草稿。Use when 用户要「攀岩难点讲解」「真实攀爬加慢动作/骨架叠加」「难点讲解剪映草稿」「讲解之后加教练点评/纠错」「保姆级精讲」；只做单一阶段时直接调用对应子技能；纯合集→climbing-collection-jianying。
 ---
 
 # 攀岩难点讲解 · 子技能组合入口
@@ -20,9 +20,9 @@ description: 攀岩难点讲解总编排：组合 climbing-video-analysis-direct
   → climbing-cover-xhs
 ```
 
-选 A、B 还是 C：用户要三维原理动画、且 GLB 资产与许可齐全 → A；用户要真实画面、慢动作、
-骨架叠加，或明说不要动画 → B；用户要「换个角度看难点」「从侧面/低角度看脚挂得高不高」、
-嫌三维人物假但仍想看固定机位看不到的细节 → C。B 是完整交付路径，不是 A 的 preview；用户说「暂时不做动画版本」时只做 B。
+选 A、B 还是 C：**默认走 B**（用户 2026-11-27：三维与视频生成都有幻觉，"老老实实用真实影像叠加"，暂时不做 3D 动画和视频生成）。
+用户要三维原理动画、且 GLB 资产与许可齐全 → A；用户要「换个角度看难点」、嫌三维人物假但仍想看固定机位看不到的细节 → C——
+两者都是**可选分支，未经用户明确要求不做**。B 是完整交付路径，不是 A 的 preview；用户说「暂时不做动画版本」时只做 B。
 C 的主画面是**示意重构**（常驻「AI 生成机位 · 示意」标识，右上 PiP 同步真实机位），口播里的数字仍只来自姿态数据。
 两条都要（双版本）时，**分析、口播、beats.json 只做一份**，各建一个项目目录（如 `crux-<片>-2d` / `-3d` / `-gen`：`anim3d/<crux_id>/` 路径每个项目只能指一条成片），
 共用同一组 cue WAV 与同一张分段慢放表（B 的 `gen_explainer`、A 的 `build-data --flow-beats` 与 C 的 `real` 子命令读同一个 `flow_retime.py`）。
