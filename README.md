@@ -2,14 +2,14 @@
 
 # Climbing Video Skills · 攀岩视频技能
 
-[![skills](https://img.shields.io/badge/skills-9-blue?style=flat-square)](skills)
+[![skills](https://img.shields.io/badge/skills-10-blue?style=flat-square)](skills)
 [![推理](https://img.shields.io/badge/推理-全本地GPU-green?style=flat-square)](#环境要求)
 ![platform](https://img.shields.io/badge/platform-Windows%20%2B%20GPU-0078D4?style=flat-square)
 [![License](https://img.shields.io/badge/License-MIT-yellow?style=flat-square)](LICENSE)
 
-把一段固定机位的攀爬视频，变成一支**有书源依据、克隆音色口播、姿态/3D 可视化**的竖屏讲解视频。
+把一段固定机位的攀爬视频，变成一支**有书源依据、克隆音色口播、姿态/3D/换机位可视化**的竖屏讲解视频。
 
-9 个可组合的 Agent 技能，覆盖从素材到发布的整条生产线。
+10 个可组合的 Agent 技能，覆盖从素材到发布的整条生产线。
 
 [技能清单](#技能清单) · [生产线总览](#生产线总览) · [环境要求](#环境要求) · [安装](#安装) · [典型用法](#典型用法) · [仓库结构](#仓库结构)
 
@@ -26,9 +26,10 @@ flowchart LR
     video([固定机位攀爬视频])
     video --> director["climbing-video-analysis-director<br/>GRIP 岩点 + 接触 + 难点确认"]
     director --> narration["climbing-technique-narration<br/>书源原理 + 克隆音色口播"]
-    narration --> anim3d["climbing-scene-3d-animation<br/>Three.js 难点动画（二选一）"]
-    narration --> overlay["climbing-pose-overlay-explainer<br/>真实影像慢放叠加（二选一）"]
-    anim3d & overlay --> assembler["climbing-crux-explainer-jianying<br/>剪映草稿组装"]
+    narration --> anim3d["climbing-scene-3d-animation<br/>Three.js 难点动画（三选一）"]
+    narration --> overlay["climbing-pose-overlay-explainer<br/>真实影像慢放叠加（三选一）"]
+    narration --> genangle["climbing-gen-angle-explainer<br/>MAGI-2 换机位重拍 + PiP 真实机位（三选一）"]
+    anim3d & overlay & genangle --> assembler["climbing-crux-explainer-jianying<br/>剪映草稿组装"]
     assembler --> draft([零转码剪映草稿 / 讲解成片])
     video --> pose["climbing-pose-analysis<br/>姿态分析标注成片"]
     video --> caption["climb-caption-motion<br/>字幕动效成片"]
@@ -36,7 +37,7 @@ flowchart LR
     director -. 取帧 .-> cover["climbing-cover-xhs<br/>小红书封面"]
 ```
 
-主线（难点讲解片）由 4 个技能接力，其余技能可独立使用。
+主线（难点讲解片）由 4 个技能接力，第三步三选一（3D 动画 / 真实影像叠加 / AI 换机位），其余技能可独立使用。
 
 ## 技能清单
 
@@ -59,6 +60,7 @@ flowchart LR
 |---|---|---|
 | [climbing-scene-3d-animation](skills/visuals/climbing-scene-3d-animation/SKILL.md) | 单张岩壁照片 → GRIP 驱动 2.5D/轻量 3D 场景 + 人物 GLB + 口播对齐动画 | Three.js 难点动画 |
 | [climbing-pose-overlay-explainer](skills/visuals/climbing-pose-overlay-explainer/SKILL.md) | 真实攀爬分段慢放 + 骨架/接触圈/岩点轮廓/发力箭头叠加；同流水线出教练点评片 | 讲解成片 / 点评成片 |
+| [climbing-gen-angle-explainer](skills/visuals/climbing-gen-angle-explainer/SKILL.md) | 用 libtv CLI 驱动 MAGI-2 按真实难点片段换机位重拍（正侧/低角/手脚特写）；主画面生成镜头 + PiP 真实机位同步 + 构图锚定 HUD，常驻「AI 生成机位 · 示意」标识 | 多机位讲解成片 |
 | [climb-caption-motion](skills/visuals/climb-caption-motion/SKILL.md) | 设计系统驱动的字幕与动效叠加层（步骤角标/考点红词/圈注） | 9:16 成片（1080p/4K） |
 
 ### [jianying · 组装](skills/jianying)
@@ -87,7 +89,7 @@ flowchart LR
 | WhisperX / FunASR（torch cu124） | 词级转写与对齐 | Python venv |
 | Blender 4.5 | 相机匹配（fSpy）与人物定型 | 便携版即可 |
 | 剪映（JianYing）Windows 桌面版 | 草稿宿主，人工审阅修订 | 官网安装 |
-| [libtv](https://libtv.art) CLI | 封面图生图 | 需账号 |
+| [libtv](https://libtv.art) CLI | 封面图生图；**换机位讲解片**驱动 MAGI-2（`mixed2video` 带参考视频，需 CLI ≥ 1.2.0，按秒计费） | `npm` 外独立安装 |
 | ZhipuAI API key（可选） | 字幕 LLM 纠错层 | `.env` 读取 |
 
 > [!NOTE]
@@ -124,6 +126,7 @@ npx skills@latest add anjingcuc/climbing-video-skills
 - **教练点评片**：「对我的摆荡 Dyno 做教练点评」——pose-overlay-explainer 出「做得好的 + 可以改进的（现状 + 正确做法）」
 - **月度线路合集**：「把这 12 条线路剪成竖屏合集，导出剪映草稿」——collection-jianying；再补一句「给合集做小红书封面」——cover-xhs
 - **纯字幕动效**：「给这条教学视频加字幕和考点动效」——climb-caption-motion 直出 9:16 成片
+- **多机位看难点**：「从侧面和低角度看一下起步挂脚，挂得高不高」——gen-angle-explainer 用 MAGI-2 把同一下动作换机位重拍，右上小窗同步真实机位，常驻「AI 生成机位 · 示意」
 
 > [!TIP]
 > 每个视频项目建议单独建一个工作目录，所有中间产物与成片都留在项目目录内，
@@ -136,7 +139,7 @@ climbing-video-skills/
 ├── skills/
 │   ├── analysis/    # 看懂视频：姿态、接触、难点确认（2 个技能）
 │   ├── narration/   # 讲出来：书源原理 + 克隆音色口播（1 个技能）
-│   ├── visuals/     # 画出来：3D 动画 / 姿态叠加慢放 / 字幕动效（3 个技能）
+│   ├── visuals/     # 画出来：3D 动画 / 姿态叠加慢放 / AI 换机位 / 字幕动效（4 个技能）
 │   ├── jianying/    # 组装：剪映草稿编排（2 个技能）
 │   └── covers/      # 封面：小红书竖版封面（1 个技能）
 ├── scripts/check_skills.py     # SKILL.md frontmatter 校验（CI 使用）
@@ -145,7 +148,7 @@ climbing-video-skills/
 
 ## 设计原则
 
-- **证据优先**：岩点、接触、重心等事实由 GRIP 与姿态追踪输出，LLM 只组织语言，不猜几何
+- **证据优先**：岩点、接触、重心等事实由 GRIP 与姿态追踪输出，LLM 只组织语言，不猜几何；AI 换机位画面是示意重构，常驻标识且与真实机位 PiP 同步
 - **书源可回溯**：讲解原理句句带 `source{book,page}`，杜绝编造引文
 - **全本地**：姿态、转写、TTS 都在本地 GPU 完成，视频不上传
 - **零转码**：剪映草稿以绝对路径 + 入出点引用源视频，无重编码损耗，可人工修订
