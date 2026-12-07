@@ -5,6 +5,7 @@
   {
    "term": "贴墙",
    "gid": 1,
+   "gid_end": 1,
    "start": 0.612,
    "end": 0.9,
    "cue": 1
@@ -12,6 +13,7 @@
   {
    "term": "蹬墙",
    "gid": 3,
+   "gid_end": 3,
    "start": 1.1,
    "end": 1.4,
    "cue": 2
@@ -19,6 +21,7 @@
   {
    "term": "上高脚",
    "gid": 4,
+   "gid_end": 4,
    "start": 1.5,
    "end": 1.9,
    "cue": 2

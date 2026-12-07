@@ -2,8 +2,9 @@
 # -*- coding: utf-8 -*-
 """highlight.py：账本词 × glossary → terms.json（术语高亮，供 HUD 用）。
 
-对词级账本（transcript.json）里每个没被删掉的词，看它是否包含 glossary 里的热词；
-命中一条记一条：词、它的 gid 与起止时间、所在的字幕条 id。只按词匹配，不跨词拼词。
+对词级账本（transcript.json）里每个没被删掉的词，看它是否包含 glossary 里的热词；相邻的词
+拼起来恰好是热词（分词把「交叉脚」切成了「交叉｜脚」）也算。命中一条记一条：热词、所在的词
+（gid 与 gid_end，单个词时两者相同）、起止时间、所在的字幕条 id。
 
 用法：
   python highlight.py --transcript subs/transcript.json --cues subs/cues.json \
@@ -28,33 +29,64 @@ class HighlightError(Exception):
     """账本、字幕条或 glossary 读不出、形状不对。"""
 
 
+MAX_SPAN = 4              # 最多几个相邻的词可以拼成一个热词
+
+
 def find_hits(ledger: dict, cues: list, glossary_text: str) -> dict:
     """账本词 × glossary → {"n_glossary", "n_kept", "terms": [...]}。
 
-    一个词里命中多个热词时取最长的；同一词里不重叠的几处各记一条，按出现先后。"""
+    先看相邻的词拼起来是不是恰好一个热词（分词常把「交叉脚」切成「交叉｜脚」），是就记一条跨词的命中；
+    否则看单个词：命中多个热词时取最长的，同一词里不重叠的几处各记一条，按出现先后。
+    被删的词不算，也不打断相邻——夹着一个语气词说出来的仍是连着的一句。"""
     terms = sorted(set(split_terms(glossary_text)), key=lambda term: (-len(term), term))
+    spellings = {}
+    for term in terms:
+        spellings.setdefault(norm(term), term)
     cue_of = {}
     for item in cues:
         for word in item.get("words", []):
             cue_of[word["gid"]] = item["id"]
-    hits, kept = [], 0
-    for word in ledger.get("words", []):
-        if word.get("dropped"):
+    kept = [word for word in ledger.get("words", []) if not word.get("dropped")]
+    cores = [norm(word.get("text", "")) for word in kept]
+    hits = []
+    index = 0
+    while index < len(kept):
+        span = longest_spelling(cores, index, spellings)
+        if span:
+            width, term = span
+            first, last = kept[index], kept[index + width - 1]
+            hits.append({"term": term, "gid": first["gid"], "gid_end": last["gid"],
+                         "start": first["start"], "end": last["end"],
+                         "cue": cue_of.get(first["gid"])})
+            index += width
             continue
-        kept += 1
-        core = norm(word.get("text", ""))            # 子串匹配：词尾标点不影响命中
-        found, claimed = [], []
-        for term in terms:
-            key = norm(term)
-            for match in re.finditer(re.escape(key), core):
-                if any(start < match.end() and match.start() < end for start, end in claimed):
-                    continue
-                claimed.append((match.start(), match.end()))
-                found.append((match.start(), term))
-        for _, term in sorted(found):
-            hits.append({"term": term, "gid": word["gid"], "start": word["start"],
-                         "end": word["end"], "cue": cue_of.get(word["gid"])})
-    return {"n_glossary": len(terms), "n_kept": kept, "terms": hits}
+        hits += single_word_hits(kept[index], cores[index], terms, cue_of)
+        index += 1
+    return {"n_glossary": len(terms), "n_kept": len(kept), "terms": hits}
+
+
+def longest_spelling(cores: list, index: int, spellings: dict):
+    """从第 index 个词起，相邻的词两两以上相接恰好是个热词时，返回 (词数, 热词)，取词数最多的。"""
+    for width in range(min(MAX_SPAN, len(cores) - index), 1, -1):
+        joined = "".join(cores[index:index + width])
+        if joined in spellings:
+            return width, spellings[joined]
+    return None
+
+
+def single_word_hits(word: dict, core: str, terms: list, cue_of: dict) -> list[dict]:
+    """一个词里面的命中：热词长者优先，重叠的只留最长的。"""
+    found, claimed = [], []
+    for term in terms:
+        key = norm(term)
+        for match in re.finditer(re.escape(key), core):
+            if any(start < match.end() and match.start() < end for start, end in claimed):
+                continue
+            claimed.append((match.start(), match.end()))
+            found.append((match.start(), term))
+    return [{"term": term, "gid": word["gid"], "gid_end": word["gid"],
+             "start": word["start"], "end": word["end"], "cue": cue_of.get(word["gid"])}
+            for _, term in sorted(found)]
 
 
 def load_inputs(transcript, cues) -> tuple[dict, list]:

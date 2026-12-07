@@ -14,10 +14,11 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["term", "gid", "start", "end", "cue"],
+        "required": ["term", "gid", "gid_end", "start", "end", "cue"],
         "properties": {
           "term": {"type": "string", "minLength": 1, "description": "命中的热词，写法取自 glossary"},
-          "gid": {"type": "integer", "minimum": 0, "description": "所在账本词的序号"},
+          "gid": {"type": "integer", "minimum": 0, "description": "命中所在的第一个账本词的序号"},
+          "gid_end": {"type": "integer", "minimum": 0, "description": "命中所在的最后一个账本词的序号，不小于 gid。热词被分词切成几个词时它大于 gid；否则等于 gid"},
           "start": {"type": "number", "minimum": 0, "description": "所在词的起始时间，秒，原样取自账本"},
           "end": {"type": "number", "minimum": 0, "description": "所在词的结束时间，秒，原样取自账本"},
           "cue": {"type": ["integer", "null"], "minimum": 1, "description": "所在字幕条的 id；这个词不在任何字幕条里时为 null"}

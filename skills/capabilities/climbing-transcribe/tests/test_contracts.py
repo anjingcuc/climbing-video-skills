@@ -18,7 +18,7 @@ from jsonschema import Draft202012Validator
 from support import CONTRACTS, FIXTURES, load_script
 
 highlight = load_script("highlight")
-GLOSSARY = "贴墙\n蹬墙\n高脚\n上高脚\n"
+GLOSSARY = "贴墙、蹬墙、高脚、上高脚\n"
 
 CONTRACTS_UNDER_TEST = {
     # 契约名: (反例里预期的失败原因, 反例为什么错)
@@ -72,6 +72,12 @@ class WorkedExample(unittest.TestCase):
         doc = highlight.find_hits(ledger, cues, GLOSSARY)
         self.assertEqual(doc, load(FIXTURES / "terms.valid.json"))
         Draft202012Validator(load(CONTRACTS / "terms.schema.json")).validate(doc)
+
+    def test_hit_spanning_two_words_is_a_valid_terms_document(self):
+        """跨词的命中（gid_end 在后一个词上）也在契约内。"""
+        spanning = {"n_glossary": 1, "n_kept": 2, "terms": [
+            {"term": "交叉脚", "gid": 1, "gid_end": 2, "start": 0.2, "end": 0.6, "cue": 1}]}
+        Draft202012Validator(load(CONTRACTS / "terms.schema.json")).validate(spanning)
 
 
 if __name__ == "__main__":
