@@ -1,0 +1,313 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:climbing-pose-tracking:biomech",
+  "title": "biomech",
+  "description": "The biomechanics summary (biomech.json) of the main track of a pose ledger: per-frame joints, centre of mass, limb support proxy and balance state, plus the centre-of-mass transfer events. Support is a kinematic proxy (limb tip stationary); the per-limb contact tri-state is climbing-grip-contact's product, not this one.",
+  "type": "object",
+  "properties": {
+    "schema": { "const": "climbing_biomech_v1" },
+    "source": {
+      "description": "Where the summary came from",
+      "type": "object",
+      "properties": {
+        "ledger": { "type": "string", "minLength": 1 },
+        "subject": { "type": "string", "minLength": 1 },
+        "main_track_id": { "type": "integer", "minimum": 0 },
+        "reliable_bounds_s": {
+          "description": "The reviewed bounds that were applied, or null when none were",
+          "oneOf": [ { "$ref": "#/$defs/span" }, { "type": "null" } ]
+        }
+      },
+      "required": [ "ledger", "subject", "main_track_id", "reliable_bounds_s" ],
+      "additionalProperties": false
+    },
+    "fps": { "type": "number", "exclusiveMinimum": 0 },
+    "n_frames": {
+      "description": "Number of frames of the ledger; frames[i] is frame i",
+      "type": "integer",
+      "minimum": 1
+    },
+    "torso_px": {
+      "description": "Body unit in pixels: median shoulder-mid to hip-mid distance. Speeds, displacements and moment arms are divided by it",
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "leg_len_px": {
+      "description": "Leg length in pixels per side (95th percentile of the thigh plus that of the shank over the clip), the denominator of leg extension; null when a leg was never localised",
+      "$ref": "#/$defs/sides"
+    },
+    "params": {
+      "description": "The thresholds the summary was computed with",
+      "$ref": "#/$defs/params"
+    },
+    "stats": { "$ref": "#/$defs/stats" },
+    "frames": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/frame" }
+    },
+    "events": {
+      "description": "Centre-of-mass transfers: a limb (or several) leaves its hold, the CoM moves more than params.transfer_min_disp while it is off, and it comes back",
+      "type": "array",
+      "items": { "$ref": "#/$defs/event" }
+    }
+  },
+  "required": [ "schema", "source", "fps", "n_frames", "torso_px", "leg_len_px", "params", "stats", "frames", "events" ],
+  "additionalProperties": false,
+  "$defs": {
+    "span": {
+      "type": "array",
+      "prefixItems": [ { "type": "number", "minimum": 0 }, { "type": "number", "minimum": 0 } ],
+      "items": false,
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "sides": {
+      "type": "object",
+      "properties": {
+        "l": { "type": [ "number", "null" ] },
+        "r": { "type": [ "number", "null" ] }
+      },
+      "required": [ "l", "r" ],
+      "additionalProperties": false
+    },
+    "xy": {
+      "type": "array",
+      "prefixItems": [ { "type": "number" }, { "type": "number" } ],
+      "items": false,
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "xyOrNull": { "oneOf": [ { "$ref": "#/$defs/xy" }, { "type": "null" } ] },
+    "state": {
+      "description": "Balance state while climbing, by number of supporting limbs; idle = pose present but not climbing (on the ground)",
+      "enum": [ "four_point", "three_point", "two_point", "one_point", "no_support", "idle" ]
+    },
+    "params": {
+      "type": "object",
+      "properties": {
+        "min_conf": { "type": "number" },
+        "max_gap_s": { "type": "number" },
+        "smooth_win": { "type": "number" },
+        "smooth_order": { "type": "number" },
+        "speed_half_window": { "type": "number" },
+        "support_on_speed": { "type": "number" },
+        "support_off_speed": { "type": "number" },
+        "on_frames": { "type": "number" },
+        "off_frames": { "type": "number" },
+        "climb_hip_rise": { "type": "number" },
+        "transfer_min_off_s": { "type": "number" },
+        "transfer_min_disp": { "type": "number" }
+      },
+      "required": [ "min_conf", "max_gap_s", "smooth_win", "smooth_order", "speed_half_window", "support_on_speed", "support_off_speed", "on_frames", "off_frames", "climb_hip_rise", "transfer_min_off_s", "transfer_min_disp" ],
+      "additionalProperties": false
+    },
+    "stateSeconds": {
+      "type": "object",
+      "properties": {
+        "four_point": { "type": "number", "minimum": 0 },
+        "three_point": { "type": "number", "minimum": 0 },
+        "two_point": { "type": "number", "minimum": 0 },
+        "one_point": { "type": "number", "minimum": 0 },
+        "no_support": { "type": "number", "minimum": 0 },
+        "idle": { "type": "number", "minimum": 0 }
+      },
+      "required": [ "four_point", "three_point", "two_point", "one_point", "no_support", "idle" ],
+      "additionalProperties": false
+    },
+    "stats": {
+      "type": "object",
+      "properties": {
+        "fps": { "type": "number", "exclusiveMinimum": 0 },
+        "n_frames": { "type": "integer", "minimum": 1 },
+        "torso_px": { "type": "number", "exclusiveMinimum": 0 },
+        "leg_len_px": { "$ref": "#/$defs/sides" },
+        "duration_s": { "type": "number", "minimum": 0 },
+        "pose_frames": {
+          "description": "Frames in which the main track has a usable pose (a trunk)",
+          "type": "integer",
+          "minimum": 0
+        },
+        "pose_rate": {
+          "description": "pose_frames / n_frames",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "climbing_s": { "description": "Seconds classed as climbing", "type": "number", "minimum": 0 },
+        "state_s": { "description": "Seconds spent in each balance state", "$ref": "#/$defs/stateSeconds" },
+        "transfers": { "description": "Number of events", "type": "integer", "minimum": 0 },
+        "max_barn_door": {
+          "description": "Largest barn-door moment arm (torso lengths) over three-point frames; null when there was none",
+          "type": [ "number", "null" ],
+          "minimum": 0
+        }
+      },
+      "required": [ "fps", "n_frames", "torso_px", "leg_len_px", "duration_s", "pose_frames", "pose_rate", "climbing_s", "state_s", "transfers", "max_barn_door" ],
+      "additionalProperties": false
+    },
+    "limb": {
+      "type": "object",
+      "properties": {
+        "xy": {
+          "description": "Position of the joint that stands for the limb tip (wrist for a hand, ankle for a foot)",
+          "$ref": "#/$defs/xyOrNull"
+        },
+        "speed": { "description": "Speed of that joint in torso lengths / s; null when not localised", "type": [ "number", "null" ] }
+      },
+      "required": [ "xy", "speed" ],
+      "additionalProperties": false
+    },
+    "frame": {
+      "type": "object",
+      "properties": {
+        "i": { "type": "integer", "minimum": 0 },
+        "t": { "type": "number", "minimum": 0 },
+        "kpts": {
+          "description": "17 smoothed joints [x, y] in ledger keypoint order; a joint is null when never localised, the whole list is null when the frame has no pose",
+          "oneOf": [
+            { "type": "null" },
+            { "type": "array", "minItems": 17, "maxItems": 17, "items": { "$ref": "#/$defs/xyOrNull" } }
+          ]
+        },
+        "angles": {
+          "description": "Joint flexion angles in degrees (180 = straight); a side is absent when its joints were not localised",
+          "type": "object",
+          "properties": {
+            "lel": { "type": "number", "minimum": 0, "maximum": 180 },
+            "rel": { "type": "number", "minimum": 0, "maximum": 180 },
+            "lsho": { "type": "number", "minimum": 0, "maximum": 180 },
+            "rsho": { "type": "number", "minimum": 0, "maximum": 180 },
+            "lhip": { "type": "number", "minimum": 0, "maximum": 180 },
+            "rhip": { "type": "number", "minimum": 0, "maximum": 180 },
+            "lknee": { "type": "number", "minimum": 0, "maximum": 180 },
+            "rknee": { "type": "number", "minimum": 0, "maximum": 180 }
+          },
+          "additionalProperties": false
+        },
+        "leg_ext": {
+          "description": "Leg extension ratio |hip - ankle| / leg length per side (1.0 = the bones at their longest in the image plane)",
+          "$ref": "#/$defs/sides"
+        },
+        "com": {
+          "description": "Whole-body centre of mass (mass-weighted mean of the available body segments)",
+          "$ref": "#/$defs/xyOrNull"
+        },
+        "com_speed": { "description": "Speed of the CoM in torso lengths / s", "type": [ "number", "null" ], "minimum": 0 },
+        "limbs": {
+          "description": "The joint positions and speeds the support proxy is computed from",
+          "type": "object",
+          "properties": {
+            "lh": { "$ref": "#/$defs/limb" },
+            "rh": { "$ref": "#/$defs/limb" },
+            "lf": { "$ref": "#/$defs/limb" },
+            "rf": { "$ref": "#/$defs/limb" }
+          },
+          "required": [ "lh", "rh", "lf", "rf" ],
+          "additionalProperties": false
+        },
+        "support": {
+          "description": "Support proxy per limb: its tip is stationary (below support_off_speed once latched). Not the contact tri-state",
+          "type": "object",
+          "properties": {
+            "lh": { "type": "boolean" },
+            "rh": { "type": "boolean" },
+            "lf": { "type": "boolean" },
+            "rf": { "type": "boolean" }
+          },
+          "required": [ "lh", "rh", "lf", "rf" ],
+          "additionalProperties": false
+        },
+        "n_support": { "description": "Number of supporting limbs", "type": "integer", "minimum": 0, "maximum": 4 },
+        "climbing": {
+          "description": "Hips at least climb_hip_rise torso lengths above the standing baseline",
+          "type": "boolean"
+        },
+        "state": {
+          "description": "Balance state; null when the frame has no pose",
+          "oneOf": [ { "$ref": "#/$defs/state" }, { "type": "null" } ]
+        },
+        "state_since": {
+          "description": "Time at which the current state began; null when the frame has no pose",
+          "type": [ "number", "null" ],
+          "minimum": 0
+        },
+        "support_poly": {
+          "description": "Convex hull of the supporting limb tips: the support triangle in three-point balance, a quadrilateral in four-point, a segment in two-point; null with fewer than two supports or no pose",
+          "oneOf": [ { "type": "null" }, { "type": "array", "minItems": 2, "maxItems": 4, "items": { "$ref": "#/$defs/xy" } } ]
+        },
+        "com_in_support": {
+          "description": "Whether the CoM lies inside the support polygon (a segment is never inside); null when there is none",
+          "type": [ "boolean", "null" ]
+        },
+        "support_margin": {
+          "description": "Distance from the CoM to the nearest edge of the support polygon, in torso lengths",
+          "type": [ "number", "null" ],
+          "minimum": 0
+        },
+        "barn_door": {
+          "description": "In three-point balance: the gravity moment arm of the CoM about the line joining the two same-type contacts (both hands or both feet), in torso lengths; null otherwise",
+          "type": [ "number", "null" ],
+          "minimum": 0
+        }
+      },
+      "required": [ "i", "t", "kpts", "angles", "leg_ext", "com", "com_speed", "limbs", "support", "n_support", "climbing", "state", "state_since", "support_poly", "com_in_support", "support_margin", "barn_door" ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "comment": "A frame either has a pose or not. No CoM (no trunk) means no joints, no state, no support and nothing derived from them; a frame with a CoM always carries a balance state.",
+          "if": { "properties": { "com": { "type": "null" } }, "required": [ "com" ] },
+          "then": {
+            "properties": {
+              "kpts": { "type": "null" },
+              "angles": { "maxProperties": 0 },
+              "leg_ext": { "properties": { "l": { "type": "null" }, "r": { "type": "null" } } },
+              "com_speed": { "type": "null" },
+              "n_support": { "const": 0 },
+              "support": { "properties": { "lh": { "const": false }, "rh": { "const": false }, "lf": { "const": false }, "rf": { "const": false } } },
+              "climbing": { "const": false },
+              "state": { "type": "null" },
+              "state_since": { "type": "null" },
+              "support_poly": { "type": "null" },
+              "com_in_support": { "type": "null" },
+              "support_margin": { "type": "null" },
+              "barn_door": { "type": "null" }
+            }
+          },
+          "else": {
+            "properties": {
+              "kpts": { "type": "array" },
+              "state": { "$ref": "#/$defs/state" },
+              "state_since": { "type": "number" }
+            }
+          }
+        }
+      ]
+    },
+    "event": {
+      "type": "object",
+      "properties": {
+        "t0": { "description": "Time the first limb left its hold", "type": "number", "minimum": 0 },
+        "t1": { "description": "Time the last limb came back", "type": "number", "minimum": 0 },
+        "dur": { "type": "number", "minimum": 0 },
+        "moved": {
+          "description": "Limbs that left and came back, overlapping in time",
+          "type": "array",
+          "minItems": 1,
+          "items": { "enum": [ "lh", "rh", "lf", "rf" ] }
+        },
+        "dx": { "description": "CoM displacement from 0.4 s before the break to 0.6 s after the recontact, in torso lengths", "type": "number" },
+        "dy": { "type": "number" },
+        "disp": { "type": "number", "minimum": 0 },
+        "state_before": { "description": "Balance state just before the break", "oneOf": [ { "$ref": "#/$defs/state" }, { "type": "null" } ] },
+        "state_after": { "description": "Balance state just after the recontact", "oneOf": [ { "$ref": "#/$defs/state" }, { "type": "null" } ] },
+        "kind": {
+          "description": "three_point_transfer = from three-point balance back into it (one limb moves at a time); weight_shift = anything else",
+          "enum": [ "three_point_transfer", "weight_shift" ]
+        }
+      },
+      "required": [ "t0", "t1", "dur", "moved", "dx", "dy", "disp", "state_before", "state_after", "kind" ],
+      "additionalProperties": false
+    }
+  }
+}

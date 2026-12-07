@@ -1,5 +1,7 @@
 """subject contract: the schema accepts the good sample, rejects the bad one, and
 holds for the record the CLI actually writes."""
+import contextlib
+import io
 import json
 import unittest
 from pathlib import Path
@@ -9,16 +11,7 @@ try:
 except ImportError:  # the pose interpreter has no jsonschema
     jsonschema = None
 
-SCHEMAS = Path(__file__).resolve().parents[1] / "contracts"
-FIXTURES = Path(__file__).resolve().parent / "fixtures"
-
-
-def load_schema(name):
-    return json.loads((SCHEMAS / name).read_text(encoding="utf-8"))
-
-
-def load(name):
-    return json.loads((FIXTURES / name).read_text(encoding="utf-8"))
+from contract_util import load_fixture as load, load_schema
 
 
 @unittest.skipUnless(jsonschema, "needs jsonschema (base interpreter)")
@@ -64,7 +57,8 @@ class SubjectContract(unittest.TestCase):
             ledger = Path(tmp) / "pose.jsonl"
             poseio.write_jsonl(ledger, [ledger_meta(len(frames), width=WIDTH, height=HEIGHT), *frames])
             out = Path(tmp) / "subject.json"
-            select_subject.main([str(ledger), "-o", str(out), "--t0", "0.5"])
+            with contextlib.redirect_stdout(io.StringIO()):
+                select_subject.main([str(ledger), "-o", str(out), "--t0", "0.5"])
             self.assertEqual(self.errors(json.loads(out.read_text(encoding="utf-8"))), [])
 
 

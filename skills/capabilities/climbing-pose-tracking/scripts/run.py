@@ -23,6 +23,7 @@ SCRIPTS = Path(__file__).resolve().parent
 COMMANDS = {
     "extract": "extract_pose",
     "select": "select_subject",
+    "biomech": "biomech",
 }
 HELP = f"""姿态与生物力学引擎启动器
 
@@ -31,6 +32,7 @@ HELP = f"""姿态与生物力学引擎启动器
 命令：
   extract   固定机位视频 -> 姿态账本 pose.jsonl（YOLO11x-pose，需要 GPU）
   select    姿态账本 -> 主跟踪记录 subject.json（自动选轨，或 --track-id 指定）
+  biomech   姿态账本 + 主跟踪记录 -> 生物力学摘要 biomech.json
 
 解释器：--python 优先，其次环境变量 {ENV_PYTHON}，都没有就用当前解释器。
 权重：extract 的 --model 优先，其次环境变量 CLIMBING_YOLO_WEIGHTS。

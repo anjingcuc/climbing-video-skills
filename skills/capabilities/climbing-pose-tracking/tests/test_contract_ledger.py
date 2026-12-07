@@ -4,6 +4,8 @@ rejects every bad line. The extractor's own output is validated end to end.
 Run with a Python that has jsonschema (the base interpreter):
     python -m unittest discover -s tests -p "test_contract_*.py"
 """
+import contextlib
+import io
 import json
 import sys
 import unittest
@@ -20,19 +22,7 @@ try:
 except ImportError:  # needed only for the end-to-end extractor check
     numpy = None
 
-SKILL = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(SKILL / "scripts"))
-SCHEMAS = SKILL / "contracts"
-FIXTURES = Path(__file__).resolve().parent / "fixtures"
-
-
-def load_schema(name):
-    return json.loads((SCHEMAS / name).read_text(encoding="utf-8"))
-
-
-def lines(name):
-    text = (FIXTURES / name).read_text(encoding="utf-8")
-    return [json.loads(line) for line in text.splitlines() if line.strip()]
+from contract_util import FIXTURES, SKILL, fixture_lines as lines, load_schema
 
 
 @unittest.skipUnless(jsonschema, "needs jsonschema (base interpreter)")
@@ -69,7 +59,8 @@ class PoseLedgerContract(unittest.TestCase):
                     fake_result([3, 14], [person(540, 800), person(540, 1500)]),
                     fake_result(None, [])])), \
                  mock.patch.object(extract_pose, "probe_video", return_value=(30.0, 1080, 1920)), \
-                 mock.patch.object(extract_pose, "resolve_source", side_effect=str):
+                 mock.patch.object(extract_pose, "resolve_source", side_effect=str), \
+                 contextlib.redirect_stdout(io.StringIO()):
                 extract_pose.main(["clip.mp4", "-o", str(out), "--model", "yolo11x-pose.pt"])
             for line in out.read_text(encoding="utf-8").splitlines():
                 self.assertEqual(self.errors(json.loads(line)), [], line)

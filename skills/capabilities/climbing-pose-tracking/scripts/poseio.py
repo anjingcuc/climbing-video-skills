@@ -28,7 +28,8 @@ LIMBS = ("lh", "rh", "lf", "rf")
 LIMB_JOINT = {"lh": "lwr", "rh": "rwr", "lf": "lank", "rf": "rank"}
 LIMB_INDEX = {limb: KEYPOINT_NAMES.index(name) for limb, name in LIMB_JOINT.items()}
 
-STATES = ("four_point", "three_point", "two_point", "one_point", "idle")
+# balance states of the state machine, most supports first
+STATES = ("four_point", "three_point", "two_point", "one_point", "no_support", "idle")
 
 
 class ProductError(ValueError):
