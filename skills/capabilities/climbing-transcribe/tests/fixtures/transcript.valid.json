@@ -1,0 +1,116 @@
+{
+ "engine": "whisperx",
+ "model": "large-v3 + jonatasgrosin/wav2vec2-large-xlsr-53-chinese-zh-cn",
+ "language": "zh",
+ "audio": "assets/video.mp4",
+ "duration": 12.345,
+ "stats": {
+  "n_words": 5,
+  "n_segments": 1,
+  "n_fallback": 1,
+  "n_tail_trimmed": 0,
+  "n_violations": 0,
+  "elapsed_s": 9.8,
+  "head_guard": {
+   "window_s": 30.0,
+   "speech_s": 1.9,
+   "covered_s": 1.9,
+   "ratio": 1.0,
+   "min_ratio": 0.6,
+   "watchlist_hits": [],
+   "watchlist_warn": false
+  },
+  "tail_guard": {
+   "window_s": 30.0,
+   "window": [
+    0.0,
+    12.345
+   ],
+   "speech_s": 1.9,
+   "covered_s": 1.9,
+   "ratio": 1.0,
+   "min_ratio": 0.6
+  },
+  "repeat_guard": {
+   "n_fail": 0,
+   "fails": [],
+   "n_warn": 0,
+   "warns": [],
+   "run_min": 3,
+   "fail_n": 4
+  },
+  "asr_timing": {
+   "transcribe_s": 3.2,
+   "align_s": 1.1
+  },
+  "text_layer": {
+   "n_words": 5,
+   "fixes": {
+    "glossary": 0,
+    "corrections": 1,
+    "corrections_phrase": 0,
+    "manuscript": 0
+   },
+   "dropped": {
+    "filler_a": 1,
+    "filler_b": 0,
+    "pref_c": 0,
+    "corrections_phrase": 0,
+    "total": 1
+   },
+   "b_kept": 0,
+   "masked": 0,
+   "kept_by_whitelist": 0,
+   "unsure": 0,
+   "n_words_out": 5
+  },
+  "llm_polish": {
+   "skipped": "llm_policy_never_no_cache"
+  }
+ },
+ "inputs": {
+  "glossary": "贴墙\n蹬墙\n高脚\n上高脚\n",
+  "corrections": "subs/lexicon/corrections.json",
+  "text": ""
+ },
+ "words": [
+  {
+   "gid": 0,
+   "text": "这个",
+   "start": 0.431,
+   "end": 0.612,
+   "score": 0.9,
+   "dropped": true,
+   "reason": "filler_a"
+  },
+  {
+   "gid": 1,
+   "text": "贴墙",
+   "start": 0.612,
+   "end": 0.9,
+   "score": 0.95
+  },
+  {
+   "gid": 2,
+   "text": "再",
+   "start": 1.0,
+   "end": 1.1,
+   "score": 0.99
+  },
+  {
+   "gid": 3,
+   "text": "蹬墙",
+   "start": 1.1,
+   "end": 1.4,
+   "score": 0.93
+  },
+  {
+   "gid": 4,
+   "text": "上高脚",
+   "start": 1.5,
+   "end": 1.9,
+   "score": 0.9,
+   "fallback": true
+  }
+ ]
+}

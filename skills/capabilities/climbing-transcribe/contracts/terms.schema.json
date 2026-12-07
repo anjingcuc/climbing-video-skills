@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "climbing-transcribe · terms（术语高亮）",
+  "description": "由 climbing-transcribe 的 highlight.py 求得：词级账本里每个没被删掉的词 × 转写时用的 glossary。HUD 与字幕动效按它把说到的攀岩术语标出来。字段含义见 climbing-transcribe 的 references/contract.md。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["n_glossary", "n_kept", "terms"],
+  "properties": {
+    "n_glossary": {"type": "integer", "minimum": 0, "description": "参与匹配的热词个数（glossary.txt 切词后去重）"},
+    "n_kept": {"type": "integer", "minimum": 0, "description": "账本里没被删掉的词数"},
+    "terms": {
+      "type": "array",
+      "description": "命中清单，按账本词序；一个词命中几处就记几条。没有命中就是空数组",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["term", "gid", "start", "end", "cue"],
+        "properties": {
+          "term": {"type": "string", "minLength": 1, "description": "命中的热词，写法取自 glossary"},
+          "gid": {"type": "integer", "minimum": 0, "description": "所在账本词的序号"},
+          "start": {"type": "number", "minimum": 0, "description": "所在词的起始时间，秒，原样取自账本"},
+          "end": {"type": "number", "minimum": 0, "description": "所在词的结束时间，秒，原样取自账本"},
+          "cue": {"type": ["integer", "null"], "minimum": 1, "description": "所在字幕条的 id；这个词不在任何字幕条里时为 null"}
+        }
+      }
+    }
+  }
+}
