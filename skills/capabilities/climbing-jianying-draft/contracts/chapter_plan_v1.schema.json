@@ -81,10 +81,14 @@
     "media": {
       "type": "object",
       "additionalProperties": false,
-      "description": "媒体描述（源片准备 climbing-media-prep 的产物，原样内嵌）：装配只信这六个字段，不自己 ffprobe。",
+      "description": "媒体描述：climbing-media-prep 的产物，原样内嵌，须符合它的 contracts/media_description.schema.json。装配只信这六个字段，不自己 ffprobe。",
       "required": ["path", "sha256", "duration", "width", "height", "fps"],
       "properties": {
-        "path": {"$ref": "#/$defs/path"},
+        "path": {
+          "type": "string",
+          "pattern": "^([A-Za-z]:[/\\\\]|\\\\\\\\|/)",
+          "description": "文件的绝对路径（源片准备产出的就是绝对路径）：盘符、UNC 或以 / 开头。"
+        },
         "sha256": {"$ref": "#/$defs/sha256"},
         "duration": {
           "type": "number",
@@ -94,12 +98,12 @@
         "width": {
           "type": "integer",
           "minimum": 1,
-          "description": "媒体宽度，像素。"
+          "description": "显示宽度（像素），已应用旋转。"
         },
         "height": {
           "type": "integer",
           "minimum": 1,
-          "description": "媒体高度，像素。"
+          "description": "显示高度（像素），已应用旋转。"
         },
         "fps": {
           "type": "number",

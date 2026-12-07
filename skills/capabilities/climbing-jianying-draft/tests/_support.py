@@ -68,11 +68,16 @@ def _realise(root, descriptor):
 
 def make_project(root):
     """造一个完整的项目目录：合规样例 plan 引用到的媒体、图片、字幕、词账本
-    都是真实存在的假文件，媒体描述按它们重算 sha256。plan 写在
+    都是真实存在的假文件，描述里的 sha256 按它们重算。媒体描述的 path 是
+    绝对路径（指向 root 下），图片与字幕用项目内相对路径。plan 写在
     <root>/draft/plan.json。返回 (root, plan)。"""
     root = Path(root)
     plan = load_fixture("chapter_plan_v1.valid.json")
     for source in plan["sources"]:
+        if source["kind"] != "still":
+            # 夹具里的占位绝对路径是 /video-project/<项目内相对路径>，换成 root 下的真实路径
+            inside = source["media"]["path"].lstrip("/").split("/", 1)[1]
+            source["media"]["path"] = str(root / inside)
         _realise(root, source["media"])
     for overlay in plan["overlays"]:
         for clip in overlay["clips"]:

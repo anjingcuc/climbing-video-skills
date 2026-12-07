@@ -25,11 +25,14 @@ def load(name):
 
 
 def fake_media(path, duration):
-    """转换旧 plan 时用的占位媒体描述（格式合规，不是真实探测值）。"""
+    """转换旧 plan 时用的占位媒体描述（格式合规，不是真实探测值）。
+    媒体描述的 path 是绝对路径（源片准备产出的就是绝对路径）；旧 plan 里的
+    目录路径落到目录里的成片文件。"""
     if not path.lower().endswith(".mp4"):
         path = path.rstrip("/") + "/final.mp4"
-    return {"path": path, "sha256": "ab" * 32, "duration": duration,
-            "width": 2160, "height": 3840, "fps": 30.0}
+    return {"path": "/" + path.lstrip("/"), "sha256": "ab" * 32,
+            "duration": duration, "width": 2160, "height": 3840,
+            "fps": 30.0}
 
 
 def convert_old_plan(old, durations):
@@ -104,6 +107,9 @@ class PlanSchemaTest(unittest.TestCase):
             ("媒体描述缺 fps", lambda p: p["sources"][0]["media"].pop("fps"), "fps"),
             ("sha256 不是 64 位小写十六进制",
              lambda p: p["sources"][0]["media"].update(sha256="ABC"), "does not match"),
+            ("媒体描述的 path 写成了相对路径（源片准备产出的是绝对路径）",
+             lambda p: p["sources"][0]["media"].update(path="assets/source.mp4"),
+             "assets/source.mp4"),
             ("讲解段源的 kind 还叫 anim",
              lambda p: p["sources"][1].update(kind="anim"), "'anim'"),
             ("静帧源带的是视频媒体描述",
