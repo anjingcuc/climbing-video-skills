@@ -186,9 +186,9 @@ def bar_chip(index, count, label, rgb, fonts):
     draw = ImageDraw.Draw(image)
     name_font, count_font = fonts(30), fonts(24, light=True)
     counter = "%02d/%d" % (index, count)
-    # 胶囊宽度跟着文字走：左留白、圆点、短标、序号各占一段
-    width = (PAD + 14 + draw.textlength(label, font=name_font) + 12
-             + draw.textlength(counter, font=count_font) + 26)
+    # 胶囊宽度跟着文字走：自左边缘起依次是 48 px 留白（圆点在其中）、短标、12 px 空档、序号、24 px 留白
+    width = (PAD + 48 + draw.textlength(label, font=name_font) + 12
+             + draw.textlength(counter, font=count_font) + 24)
     top = BAR_Y + BAR_H + 8
     draw.rounded_rectangle((PAD, top, width, top + CHIP_H), radius=CHIP_H / 2,
                            fill=(10, 12, 16, 158), outline=(255, 255, 255, 46), width=2)

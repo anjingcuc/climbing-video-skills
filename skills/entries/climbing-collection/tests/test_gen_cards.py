@@ -124,6 +124,26 @@ class GenCardsTests(unittest.TestCase):
         # 底图的系列名在进度条下方靠右
         with self.card("bar_base") as base:
             self.assertGreater(bright_pixels(base, (540, 61, 1032, 110)), 0)
+
+    def test_chip_keeps_the_counter_clear_of_the_label(self):
+        """章节牌里短标与序号不叠字：序号在短标右边，至少隔开 8 px 的空档。
+
+        短标是实心白字（alpha 255）；序号是半透明白字，落在胶囊底上 alpha 不超过 158。
+        """
+        result = self.render()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        with self.card("bar_chip_black-v3") as chip:
+            chip = chip.copy()
+        label_columns, counter_columns = [], []
+        for x in range(90, 700):
+            for y in range(59, 116):
+                red, green, blue, alpha = chip.getpixel((x, y))
+                if min(red, green, blue) >= 250 and alpha == 255:
+                    label_columns.append(x)
+                elif min(red, green, blue) >= 150 and 120 <= alpha <= 158:
+                    counter_columns.append(x)
+        self.assertTrue(label_columns and counter_columns, "没找到短标或序号的字")
+        self.assertGreaterEqual(min(counter_columns) - max(label_columns), 8)
         # 标题卡：主标题区（430 px 起）与副标题区（706 px 起）都比底色亮
         with self.card("title_card") as card:
             self.assertGreater(bright_pixels(card, (100, 430, 980, 700)), 0)
