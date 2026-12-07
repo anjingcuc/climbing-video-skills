@@ -92,10 +92,15 @@ def main_detections(frames, track_id):
     return out
 
 
-def write_json(path, obj):
+def write_json(path, obj, indent=None):
+    """Write compact JSON by default; `indent` for the small records a person reads."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(obj, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    if indent:
+        text = json.dumps(obj, ensure_ascii=False, indent=indent)
+    else:
+        text = json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+    path.write_text(text, encoding="utf-8")
 
 
 def read_json(path):

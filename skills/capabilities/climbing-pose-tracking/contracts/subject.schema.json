@@ -1,0 +1,141 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:climbing-pose-tracking:subject",
+  "title": "subject",
+  "description": "The main-track record (subject.json): which track id of a pose ledger is the climber, on what evidence, and over which part of the clip it is present. Consumers take the climber's pose from the ledger with main_track_id; this record never duplicates the joints.",
+  "type": "object",
+  "properties": {
+    "schema": { "const": "climbing_subject_v1" },
+    "ledger": {
+      "description": "Path of the pose ledger this record refers to, as given to the select command",
+      "type": "string",
+      "minLength": 1
+    },
+    "video": {
+      "description": "Absolute path of the video the ledger was extracted from (copied from the ledger)",
+      "type": "string",
+      "minLength": 1
+    },
+    "fps": { "type": "number", "exclusiveMinimum": 0 },
+    "n_frames": { "type": "integer", "minimum": 1 },
+    "width": { "type": "integer", "minimum": 1 },
+    "height": { "type": "integer", "minimum": 1 },
+    "main_track_id": {
+      "description": "Track id of the climber in the ledger",
+      "type": "integer",
+      "minimum": 0
+    },
+    "selection": {
+      "description": "How main_track_id was decided",
+      "type": "object",
+      "properties": {
+        "mode": {
+          "description": "auto = by the confidence rule; track_id = given with --track-id",
+          "enum": [ "auto", "track_id" ]
+        },
+        "rule": { "type": "string", "minLength": 1 },
+        "requested_track_id": {
+          "description": "The id passed with --track-id, or null for auto",
+          "type": [ "integer", "null" ],
+          "minimum": 0
+        }
+      },
+      "required": [ "mode", "rule", "requested_track_id" ],
+      "additionalProperties": false
+    },
+    "frames_present": {
+      "description": "Frames in which the main track has a detection",
+      "type": "integer",
+      "minimum": 1
+    },
+    "coverage": {
+      "description": "frames_present / n_frames",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "time_bounds_s": {
+      "description": "[first, last] time (s) at which the main track is detected; t0 <= t1",
+      "$ref": "#/$defs/span"
+    },
+    "reliable_bounds_s": {
+      "description": "Reviewed [t0, t1] inside which the main track's pose is the climber; outside it the pose is ignored downstream (the climber left the frame, or the track is not the climber). null = not reviewed",
+      "oneOf": [
+        { "$ref": "#/$defs/span" },
+        { "type": "null" }
+      ]
+    },
+    "candidates": {
+      "description": "Every labelled track of the ledger with its evidence, best first; exactly one is chosen",
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/candidate" }
+    }
+  },
+  "required": [
+    "schema", "ledger", "video", "fps", "n_frames", "width", "height", "main_track_id",
+    "selection", "frames_present", "coverage", "time_bounds_s", "reliable_bounds_s", "candidates"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "span": {
+      "type": "array",
+      "prefixItems": [ { "type": "number", "minimum": 0 }, { "type": "number", "minimum": 0 } ],
+      "items": false,
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "candidate": {
+      "type": "object",
+      "properties": {
+        "track_id": { "type": "integer", "minimum": 0 },
+        "frames": {
+          "description": "Frames in which the track has a detection",
+          "type": "integer",
+          "minimum": 1
+        },
+        "coverage": { "type": "number", "minimum": 0, "maximum": 1 },
+        "mean_conf": {
+          "description": "Mean person-box confidence of the track's detections",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "mean_kpt_conf": {
+          "description": "Mean of the 17 keypoint confidences, averaged over the track's detections: near zero for ropes and light stands",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "usable_rate": {
+          "description": "Fraction of the track's detections in which both hips are localised (confidence > 0.3)",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "mean_area_frac": {
+          "description": "Mean box area as a fraction of the frame",
+          "type": "number",
+          "minimum": 0
+        },
+        "cy_p25": {
+          "description": "25th percentile of the box-centre y as a fraction of the frame height: where the track is when it is highest on screen (smaller = higher)",
+          "type": "number"
+        },
+        "track_conf": {
+          "description": "Track confidence: sum of (box confidence x mean keypoint confidence) over the track's detections, divided by the clip's frame count",
+          "type": "number",
+          "minimum": 0
+        },
+        "first_t": { "type": "number", "minimum": 0 },
+        "last_t": { "type": "number", "minimum": 0 },
+        "chosen": { "type": "boolean" }
+      },
+      "required": [
+        "track_id", "frames", "coverage", "mean_conf", "mean_kpt_conf", "usable_rate",
+        "mean_area_frac", "cy_p25", "track_conf", "first_t", "last_t", "chosen"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

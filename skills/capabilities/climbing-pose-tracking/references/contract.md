@@ -23,7 +23,7 @@
 - **肢体代码**：`lh` 左手、`rh` 右手、`lf` 左脚、`rf` 右脚。每只手脚用它的末端关节代表：
   手用腕（`lwr` / `rwr`），脚用踝（`lank` / `rank`）。
 - **关节**：COCO-17，顺序见账本 `meta.keypoints`，一律 `[x, y, conf]`。
-- **兼容**消费方必须忽略不认识的字段；新增字段不改 `schema` 版本，改字段含义或删字段才升版本。
+- **兼容**：消费方必须忽略不认识的字段；新增字段不改 `schema` 版本，改字段含义或删字段才升版本。
 - 文件一律 UTF-8、LF 换行；JSON 不转义非 ASCII 字符。
 
 ## 姿态账本 pose.jsonl
@@ -41,3 +41,17 @@
 
 读主跟踪不要自己过滤：`poseio.main_detections(frames, subject.main_track_id)` 给出每帧该轨
 置信度最高的那一个检出（没有则为 `None`）。
+
+## 主跟踪记录 subject.json
+
+契约：`contracts/subject.schema.json`。它只记「哪条轨是攀岩者、凭什么、覆盖多少」，不复制关节。
+
+- `main_track_id`：账本里攀岩者的跟踪 id。规则见 `references/thresholds.md`「主跟踪」。
+- `selection`：`mode=auto` 是按规则自动选；`mode=track_id` 是用 `--track-id` 指定，`requested_track_id` 记下给的值。
+- `frames_present`、`coverage`、`time_bounds_s`：主跟踪有检出的帧数、占全片的比例、首末时刻。
+- `reliable_bounds_s`：人工复核后的可信区间 `[t0, t1]`；`null` 表示没有复核。给了之后，区间外的
+  主跟踪检出在算生物力学时当作「没有姿态」。
+- `candidates`：账本里每一条有编号的轨的证据，按轨置信度从高到低，`chosen` 标出选中的那条。
+  被否决的轨（绳、灯架、保护员）留在这里备查。
+- 已知例外：同一个人被跟成两段（轨断裂）时覆盖率偏低，自动规则只会选其中一段——
+  看 `candidates`，用 `--track-id` 配 `--t0` / `--t1` 人工定。

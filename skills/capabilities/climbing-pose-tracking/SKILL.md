@@ -22,18 +22,22 @@ description: 固定机位攀岩视频的 YOLO 姿态追踪（唯一主跟踪）�
 1. **提姿态**：`python scripts/run.py extract <视频> -o <项目>/pose/pose.jsonl [--model 权重] [--fps 帧率]`。
    完成判据：命令末行 `with_person` 接近 100%，`top_tracks` 里有一轨明显长于其余。
    `--fps` 填 climbing-media-prep 探测到的帧率；不给则脚本自己测。
+2. **定主跟踪**：`python scripts/run.py select <项目>/pose/pose.jsonl -o <项目>/pose/subject.json [--track-id N] [--t0 秒 --t1 秒]`。
+   完成判据：打印的 `main_track_id` 那一轨 `kpt_conf` 高、帧数远多于其余，`coverage` 合理；攀岩者不是它时用 `--track-id` 重跑。
 
 ## 契约
 
 | 产物 | 契约 | 何时读 |
 |---|---|---|
 | `pose/pose.jsonl` 姿态账本 | `contracts/pose-ledger.schema.json` | 需要逐帧关节、置信度或跟踪 id 时 |
+| `pose/subject.json` 主跟踪记录 | `contracts/subject.schema.json` | 需要知道哪条轨是攀岩者、它覆盖哪段时间时 |
 
 字段含义、单位与例外见 [references/contract.md](references/contract.md)。
 
 ## 核对
 
 - 姿态账本能被 `poseio.py` 的 `read_ledger` 读出：首行是 meta、帧号连续、行数等于 `n_frames`。
+- 主跟踪记录里 `candidates` 恰有一条 `chosen`，且就是 `main_track_id`。
 
 ## 排错
 

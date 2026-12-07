@@ -42,6 +42,12 @@ def person_xy(cx, cy, torso=120.0):
     return np.array(person(cx, cy, torso))[:, :2]
 
 
+def rope_like(top=100.0, conf=0.02, x=1300.0):
+    """A rope or a light stand the detector calls a person: keypoints strung out
+    in a line with no body structure and no confidence."""
+    return [[x + (i % 2) * 3.0, top + 20.0 * i, conf] for i in range(17)]
+
+
 def bbox_of(kpts, pad=10.0):
     """Axis-aligned box around a detection's keypoints."""
     arr = np.asarray(kpts, dtype=float)[:, :2]
@@ -57,12 +63,17 @@ def ledger_meta(n_frames, fps=FPS, width=WIDTH, height=HEIGHT):
 
 
 def ledger_frames(spec, fps=FPS):
-    """Frame records of a ledger. spec: per frame, a list of (track_id, kpts) or None."""
+    """Frame records of a ledger.
+
+    spec: per frame, a list of (track_id, kpts) or (track_id, kpts, detection_conf), or None.
+    """
     frames = []
     for i, people in enumerate(spec):
         rec = {"kind": "frame", "i": i, "t": round(i / fps, 4), "people": []}
-        for track_id, kpts in people or []:
-            rec["people"].append({"track_id": track_id, "conf": 0.9,
+        for item in people or []:
+            track_id, kpts = item[0], item[1]
+            conf = item[2] if len(item) > 2 else 0.9
+            rec["people"].append({"track_id": track_id, "conf": conf,
                                   "bbox": bbox_of(kpts), "kpts": kpts})
         frames.append(rec)
     return frames
