@@ -7,22 +7,94 @@ climbing-jianying-draft 那边，这里只出图。
 
 用法：
     python gen_cards.py --list <项目>/draft/collection.json --plan <项目>/draft/plan.json
-                         [--out <项目>/draft/assets]
+                         [--out <项目>/draft/assets] [--font 粗体字库] [--font-light 细体字库]
 
-退出码：0 出图；1 清单与计划对不上；2 输入读不了。
+字体：--font / --font-light 优先，其次环境变量 CLIMBING_CARD_FONT / CLIMBING_CARD_FONT_LIGHT，
+都没有时在系统字体目录里找常见的中文黑体。细体找不到就都用粗体。
+
+退出码：0 出图；1 清单与计划对不上；2 输入读不了（清单、计划、字体）。
 """
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
 WIDTH, HEIGHT = 1080, 1920
 PAD = 48               # 进度条左右各留的空白
 BAR_Y, BAR_H = 34, 17  # 进度条在画布顶部：y 34–51
 GAP = 1.5              # 相邻两段之间留的缝
 DIM, LIT = 92, 242     # 同一段的两种状态：未播（底图）、已播（已播层与填充条）
+CHIP_H = 56            # 章节牌的高度，紧贴在进度条下方
+TITLE_BG = (11, 13, 18)
+TITLE_ACCENT = (255, 210, 74)
+
+FONT_ENV = "CLIMBING_CARD_FONT"
+FONT_LIGHT_ENV = "CLIMBING_CARD_FONT_LIGHT"
+BOLD_CANDIDATES = ("msyhbd.ttc", "msyh.ttc", "simhei.ttf", "NotoSansCJK-Bold.ttc",
+                   "NotoSansCJK-Regular.ttc", "wqy-microhei.ttc",
+                   "DroidSansFallbackFull.ttf", "PingFang.ttc", "Hiragino Sans GB.ttc")
+LIGHT_CANDIDATES = ("msyhl.ttc",) + BOLD_CANDIDATES
+
+
+class InputError(Exception):
+    """输入读不了：清单、计划、字体。"""
+
+
+def font_dirs():
+    """系统字体目录：Windows 取 %WINDIR%\\Fonts，其余是各发行版与 macOS 的常见位置。"""
+    folders = []
+    for variable in ("WINDIR", "SystemRoot"):
+        if os.environ.get(variable):
+            folders.append(Path(os.environ[variable]) / "Fonts")
+            break
+    folders.append(Path("C:/Windows/Fonts"))
+    folders.extend(Path(folder) for folder in (
+        "/usr/share/fonts", "/usr/share/fonts/opentype/noto",
+        "/usr/share/fonts/truetype/wqy", "/usr/share/fonts/truetype/droid",
+        "/System/Library/Fonts", "/Library/Fonts"))
+    return folders
+
+
+def font_file(explicit, env_name, candidates):
+    """字体文件：显式参数 → 环境变量 → 系统字体目录里的候选；都没有返回 None。"""
+    if explicit is not None:
+        path = Path(explicit)
+        if not path.is_file():
+            raise InputError("字体文件不存在：%s" % path)
+        return path
+    value = os.environ.get(env_name, "").strip()
+    if value:
+        path = Path(value)
+        if not path.is_file():
+            raise InputError("环境变量 %s 指的字体文件不存在：%s" % (env_name, value))
+        return path
+    for folder in font_dirs():
+        for name in candidates:
+            if (folder / name).is_file():
+                return folder / name
+    return None
+
+
+def resolve_fonts(bold=None, light=None):
+    """(粗体字体文件, 细体字体文件)；一个中文字体都找不到时抛 InputError。"""
+    bold = font_file(bold, FONT_ENV, BOLD_CANDIDATES)
+    if bold is None:
+        raise InputError("找不到中文字体：用 --font 指到一个中文字体文件（.ttf / .ttc），"
+                         "或设环境变量 %s" % FONT_ENV)
+    return bold, (font_file(light, FONT_LIGHT_ENV, LIGHT_CANDIDATES) or bold)
+
+
+class Fonts:
+    """出图用的两套字：粗体与细体。"""
+
+    def __init__(self, bold, light):
+        self.bold, self.light = bold, light
+
+    def __call__(self, size, light=False):
+        return ImageFont.truetype(str(self.light if light else self.bold), size)
 
 
 def canvas():
@@ -73,7 +145,80 @@ def pill(draw, box, rgb, alpha):
                            radius=BAR_H / 2, fill=rgb + (alpha,))
 
 
-def render_cards(collection, plan, out_dir):
+def draw_bar(image, boxes, colours, alpha):
+    draw = ImageDraw.Draw(image)
+    for box, rgb in zip(boxes, colours):
+        pill(draw, box, rgb, alpha)
+    return draw
+
+
+def bar_base(boxes, colours, series, fonts):
+    """底图：各段都是未播的暗色，下方靠右写系列名。"""
+    image = canvas()
+    draw = draw_bar(image, boxes, colours, DIM)
+    if series:
+        font = fonts(30)
+        draw.text((WIDTH - PAD - draw.textlength(series, font=font), BAR_Y + BAR_H + 10),
+                  series, font=font, fill=(255, 255, 255, 220))
+    return image
+
+
+def bar_chip(index, count, label, rgb, fonts):
+    """章节牌：线路颜色的圆点 + 短标 + 序号，紧贴在进度条下方左侧。"""
+    image = canvas()
+    draw = ImageDraw.Draw(image)
+    name_font, count_font = fonts(30), fonts(24, light=True)
+    counter = "%02d/%d" % (index, count)
+    # 胶囊宽度跟着文字走：左留白、圆点、短标、序号各占一段
+    width = (PAD + 14 + draw.textlength(label, font=name_font) + 12
+             + draw.textlength(counter, font=count_font) + 26)
+    top = BAR_Y + BAR_H + 8
+    draw.rounded_rectangle((PAD, top, width, top + CHIP_H), radius=CHIP_H / 2,
+                           fill=(10, 12, 16, 158), outline=(255, 255, 255, 46), width=2)
+    middle = top + CHIP_H / 2
+    draw.ellipse((PAD + 16, middle - 10, PAD + 36, middle + 10), fill=rgb + (255,))
+    draw.text((PAD + 48, middle - 15), label, font=name_font, fill=(255, 255, 255, 255))
+    draw.text((width - draw.textlength(counter, font=count_font) - 24, middle - 12),
+              counter, font=count_font, fill=(255, 255, 255, 140))
+    return image
+
+
+def title_card(card, series, fonts):
+    """片头标题卡：不透明。ImageDraw 的 RGBA 填充是替换像素不是混合，
+    所以半透明的底与描边一律先与底色预混合成实色。"""
+    image = Image.new("RGBA", (WIDTH, HEIGHT), TITLE_BG + (255,))
+    draw = ImageDraw.Draw(image)
+    for y in range(700):
+        lift = int(26 * (1 - y / 700))
+        draw.line([(0, y), (WIDTH, y)],
+                  fill=(TITLE_BG[0] + lift, TITLE_BG[1] + lift,
+                        TITLE_BG[2] + int(lift * 1.6), 255))
+
+    def blend(fg, alpha):
+        return tuple(int(round(c * alpha + b * (1 - alpha)))
+                     for c, b in zip(fg, TITLE_BG)) + (255,)
+
+    def centre(y, text, font, fill):
+        draw.text(((WIDTH - draw.textlength(text, font=font)) / 2, y),
+                  text, font=font, fill=fill)
+
+    tag = card.get("tag", series)
+    if tag:
+        font = fonts(34)
+        span = draw.textlength(tag, font=font)
+        draw.rounded_rectangle(((WIDTH - span) / 2 - 28, 300, (WIDTH + span) / 2 + 28, 372),
+                               radius=36, fill=blend(TITLE_ACCENT, 0.10),
+                               outline=blend(TITLE_ACCENT, 0.51), width=2)
+        draw.text(((WIDTH - span) / 2, 312), tag, font=font, fill=TITLE_ACCENT + (255,))
+    centre(430, card["heading"], fonts(196), (255, 255, 255, 255))
+    if card.get("sub"):
+        centre(706, card["sub"], fonts(64), (225, 228, 235, 255))
+    if card.get("footnote"):
+        centre(1392, card["footnote"], fonts(34, light=True), (160, 165, 175, 255))
+    return image.convert("RGB")
+
+
+def render_cards(collection, plan, out_dir, fonts):
     """出全部章节卡：底图、已播层（第二章起）、每章的填充条与章节牌、片头标题卡。"""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -81,30 +226,29 @@ def render_cards(collection, plan, out_dir):
     seconds = planned_seconds(plan)
     boxes = bar_geometry([seconds[route["id"]] for route in routes])
     colours = [hex_rgb(route["color"]) for route in routes]
+    series = collection.get("series", "")
 
-    base = canvas()
-    draw = ImageDraw.Draw(base)
-    for box, rgb in zip(boxes, colours):
-        pill(draw, box, rgb, DIM)
-    paths = {"bar_base": save(base, out_dir, "bar_base.png")}
+    paths = {"bar_base": save(bar_base(boxes, colours, series, fonts),
+                              out_dir, "bar_base.png")}
     for index, (route, box, rgb) in enumerate(zip(routes, boxes, colours)):
         route_id = route["id"]
         if index:
             played = canvas()
-            draw = ImageDraw.Draw(played)
-            for earlier, earlier_rgb in zip(boxes[:index], colours[:index]):
-                pill(draw, earlier, earlier_rgb, LIT)
+            draw_bar(played, boxes[:index], colours[:index], LIT)
             paths["bar_cum_" + route_id] = save(
                 played, out_dir, "bar_cum_%s.png" % route_id)
         fill = canvas()
-        pill(ImageDraw.Draw(fill), box, rgb, LIT)
+        draw_bar(fill, [box], [rgb], LIT)
         paths["bar_fill_" + route_id] = save(
             fill, out_dir, "bar_fill_%s.png" % route_id)
+        label = route.get("short", route["title"])
         paths["bar_chip_" + route_id] = save(
-            canvas(), out_dir, "bar_chip_%s.png" % route_id)
-    if collection.get("opening", {}).get("title_card"):
-        paths["title_card"] = save(
-            canvas().convert("RGB"), out_dir, "title_card.png")
+            bar_chip(index + 1, len(routes), label, rgb, fonts),
+            out_dir, "bar_chip_%s.png" % route_id)
+    card = collection.get("opening", {}).get("title_card")
+    if card:
+        paths["title_card"] = save(title_card(card, series, fonts),
+                                   out_dir, "title_card.png")
     return paths
 
 
@@ -112,7 +256,7 @@ def read_json(path, what):
     try:
         return json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
-        raise SystemExit(2) from exc
+        raise InputError("%s读不了：%s（%s）" % (what, path, exc))
 
 
 def main(argv=None):
@@ -124,12 +268,20 @@ def main(argv=None):
     parser.add_argument("--list", type=Path, required=True, help="合集清单")
     parser.add_argument("--plan", type=Path, required=True, help="章节计划（不带卡的那一遍）")
     parser.add_argument("--out", type=Path, help="输出目录，默认 plan 旁的 assets/")
+    parser.add_argument("--font", type=Path, help="粗体字体文件；回退环境变量 " + FONT_ENV)
+    parser.add_argument("--font-light", type=Path,
+                        help="细体字体文件；回退环境变量 " + FONT_LIGHT_ENV + "，再没有就用粗体")
     args = parser.parse_args(argv)
 
-    collection = read_json(args.list, "合集清单")
-    plan = read_json(args.plan, "章节计划")
+    try:
+        collection = read_json(args.list, "合集清单")
+        plan = read_json(args.plan, "章节计划")
+        fonts = Fonts(*resolve_fonts(args.font, args.font_light))
+    except InputError as exc:
+        print(exc)
+        return 2
     out = args.out if args.out is not None else args.plan.parent / "assets"
-    paths = render_cards(collection, plan, out)
+    paths = render_cards(collection, plan, out, fonts)
     for name in sorted(paths):
         print("%s: %s" % (name, paths[name]))
     return 0

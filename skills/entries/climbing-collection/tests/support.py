@@ -156,3 +156,10 @@ def opaque_span(image, y=None):
     y = bar_mid_row() if y is None else y
     xs = [x for x in range(image.width) if image.getpixel((x, y))[3] > 0]
     return (xs[0], xs[-1]) if xs else None
+
+
+def bright_pixels(image, box, at_least=200) -> int:
+    """矩形区域里三个通道都不低于 at_least 的像素数：有白字的地方它大于 0。"""
+    red, green, blue = image.crop(box).split()[:3]
+    return sum(1 for pixel in zip(red.getdata(), green.getdata(), blue.getdata())
+               if min(pixel) >= at_least)

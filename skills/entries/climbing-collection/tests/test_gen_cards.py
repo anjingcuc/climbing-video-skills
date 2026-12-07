@@ -9,9 +9,8 @@ from pathlib import Path
 
 from PIL import Image
 
-from support import (FIXTURES, bar_mid_row, make_project, opaque_span, read_json,
-                     run_cli, single_route_list, write_json)
-
+from support import (FIXTURES, bar_mid_row, bright_pixels, make_project, opaque_span,
+                     read_json, run_cli, single_route_list, write_json)
 
 class GenCardsTests(unittest.TestCase):
     def setUp(self):
@@ -111,6 +110,22 @@ class GenCardsTests(unittest.TestCase):
         with self.card("bar_fill_white-510c") as second:
             self.assertEqual(second.getpixel((700, y)), white + (242,))
             self.assertEqual(second.getpixel((100, y))[3], 0)
+
+    def test_text_comes_from_the_list(self):
+        """章节牌写线路的短标与序号、底图写系列名、标题卡写主副标题：该有字的地方有亮像素。"""
+        result = self.render()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        # 章节牌在进度条下方（y 59–115）：左侧是线路颜色的圆点，右边是短标「黑 V3」与序号「01/2」
+        with self.card("bar_chip_black-v3") as chip:
+            self.assertEqual(chip.getpixel((74, 87)), (0x1F, 0x1F, 0x1F, 255))
+            self.assertGreater(bright_pixels(chip, (90, 59, 600, 115)), 0)
+        # 底图的系列名在进度条下方靠右
+        with self.card("bar_base") as base:
+            self.assertGreater(bright_pixels(base, (540, 61, 1032, 110)), 0)
+        # 标题卡：主标题区（430 px 起）与副标题区（706 px 起）都比底色亮
+        with Image.open(self.out / "title_card.png") as card:
+            self.assertGreater(bright_pixels(card, (100, 430, 980, 700)), 0)
+            self.assertGreater(bright_pixels(card, (100, 706, 980, 790)), 0)
 
 
 if __name__ == "__main__":
