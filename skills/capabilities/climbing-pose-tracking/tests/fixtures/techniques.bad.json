@@ -1,0 +1,13 @@
+{
+ "schema": "climbing_techniques_v1",
+ "source": {"biomech": "pose/biomech.json", "main_track_id": 3},
+ "fps": 30.0,
+ "torso_px": 259.9,
+ "from_t": 0.0,
+ "phases": [
+  {"name": "lock_off", "t0": 43.57, "t1": 44.5, "side": "左手", "conf": 1.0}
+ ],
+ "events": [
+  {"name": "dyno", "t": 199.2, "side": "", "conf": 1.0}
+ ]
+}

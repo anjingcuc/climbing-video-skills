@@ -167,3 +167,41 @@ def synth_spec():
             k[16] = list(pose_a[16])
             spec.append(k)
     return spec
+
+
+BASE = (540, 800)
+
+
+def biomech_frames(n, base=BASE, support=("lh", "rh", "lf", "rf"), climbing=True, edits=None):
+    """biomech.json-style frames; edits: {frame_idx: {joint_name: (x, y)}}."""
+    frames = []
+    for i in range(n):
+        k = person(base[0], base[1], TORSO)
+        for j, name in enumerate(KP_ORDER):
+            if edits and i in edits and name in edits[i]:
+                k[j][0], k[j][1] = edits[i][name]
+        sup = {c: (c in support) for c in poseio.LIMBS}
+        frames.append({
+            "i": i, "t": i / FPS, "kpts": [p[:2] for p in k],
+            "angles": {"lel": 90.0, "rel": 90.0, "lknee": 170.0, "rknee": 170.0},
+            "support": sup, "n_support": sum(sup.values()), "state": "three_point",
+            "climbing": climbing, "com": [base[0], base[1]],
+        })
+    return frames
+
+
+def flight_frames(rise_per_frame, n=60):
+    """Both feet off for 0.6 s with the right hand released and the CoM rising."""
+    frames = biomech_frames(n)
+    for i in range(15, 33):
+        frames[i]["support"] = {"lh": True, "rh": False, "lf": False, "rf": False}
+        frames[i]["n_support"] = 1
+    for i in range(15, 34):
+        frames[i]["com"] = [540.0, 800.0 - rise_per_frame * (i - 14)]
+    return frames
+
+
+def biomech_doc(frames, fps=FPS, torso=TORSO):
+    """The minimal biomech.json the technique detectors read."""
+    return {"schema": poseio.BIOMECH_SCHEMA, "source": {"main_track_id": 1},
+            "fps": fps, "torso_px": torso, "frames": frames}
