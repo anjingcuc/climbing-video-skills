@@ -27,6 +27,10 @@ description: 用 libtv 图生图把攀岩照片或难点视频取帧做成小红
 4. **本地排版**：
    `python scripts/compose.py --plate <底图> --out <项目目录>/dist/<名>.png --focus <焦点词> [--lead <引导语>] [--subtitle <副标题>] [--series <系列名>] [--accent <线路色>] [--title-y <0–1>]`
    完成判据：退出码 0；成图 3:4（默认 2448×3264）；同名的 `.layout.json` 里每段文字与要写的逐字一致。打开成图看一眼：文字没遮住攀岩者的头、手、腿和脚下踩的岩点，遮了就调 `--title-y` 重排。
+5. **三平台文案**：按 references/copy.md 给小红书 / 抖音 / 视频号各写一版，主题词就是焦点词；只说片子里量得出来的动作，每条记下出处。
+   完成判据：三版都有了，每个平台的标题或正文里都有焦点词。
+6. **封面清单**：写 `<项目目录>/work/cover/cover_manifest.json`（字段见下），跑 `cover_manifest.py check --project`，再 `render` 出 `dist/文案-三平台.md`。
+   完成判据：check 退出码 0；`dist/` 里有成图与 `文案-三平台.md`。
 
 ## 契约
 
@@ -42,6 +46,7 @@ description: 用 libtv 图生图把攀岩照片或难点视频取帧做成小红
 - 没有照片、只有一条攀岩视频（取哪一帧、怎么裁、出图前确认、目检事实）：读 references/crux-cover.md
 - 组装出底图的提示词，或出图后在同一画布迭代：读 references/prompt-template.md
 - 定版式、配色、字体层级，或用户点名要别的版本（原图直排、爆款大字报风、灰调杂志风）：读 references/design-system.md
+- 起草焦点词备选、副标题，或写三平台文案：读 references/copy.md
 
 ## 核对
 
