@@ -156,14 +156,15 @@ class LexiconCli(LexiconTest):
     def out(self, name):
         return self.tmp / name / "lexicon"
 
-    def test_cli_writes_one_term_per_line_and_flat_corrections(self):
-        """产物落进 outdir：glossary.txt 一行一词（LF、无 BOM），corrections.json 是扁平映射。"""
+    def test_cli_writes_terms_on_one_line_and_flat_corrections(self):
+        """glossary.txt 是一行、顿号分隔（引擎把文件开头原样当 whisper 的提示词，
+        一行一个词的清单会让 whisper 输出乱码——冒烟实测）；corrections.json 是扁平映射。"""
         fixes = write_json(self.tmp / "fixes.json", {"实地": "10d"})
         result = run_cli("lexicon", "--dict", str(self.dict_file()), "--fixes", str(fixes),
                          "--outdir", str(self.out("subs")))
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.out("subs") / "glossary.txt").read_bytes(),
-                         "三点平衡\n贴墙\n挂脚\nTiffany\n霜老师\n".encode("utf-8"))
+                         "三点平衡、贴墙、挂脚、Tiffany、霜老师\n".encode("utf-8"))
         self.assertEqual(read_json(self.out("subs") / "corrections.json"),
                          {"点墙": "蹬墙", "推宽": "推髋", "实地": "10d"})
 
@@ -199,9 +200,14 @@ class LexiconCli(LexiconTest):
 class PromptWindow(LexiconTest):
     def test_only_whole_terms_inside_first_300_chars_reach_the_prompt(self):
         """引擎只拿 glossary 前 300 字当 initial_prompt：数得清有几个完整的词进了窗口。"""
-        terms = [f"词{index:02d}" for index in range(101)]        # 每词连换行 4 字
+        terms = [f"词{index:02d}" for index in range(101)]        # 每词连顿号 4 字
         self.assertEqual(lexicon.terms_in_prompt(terms, limit=300), (75, 101))
         self.assertEqual(lexicon.terms_in_prompt(terms, limit=301), (75, 101))
+
+    def test_term_ending_exactly_at_the_limit_counts_as_inside(self):
+        """两个字的词连顿号占 3 字：第 100 个词正好收在第 299 字，算进了窗口。"""
+        self.assertEqual(lexicon.terms_in_prompt(["重心"] * 200, limit=299), (100, 200))
+        self.assertEqual(lexicon.terms_in_prompt(["重心"] * 200, limit=298), (99, 200))
 
 
 if __name__ == "__main__":

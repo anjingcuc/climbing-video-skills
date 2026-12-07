@@ -53,6 +53,8 @@ Tiffany 蓝 5.10b（mellow 十一月新线）· 霜老师
 - 单字、纯数字不成词，直接丢掉。
 - **顺序就是优先级。** 引擎只拿 glossary 的前 300 字当 initial_prompt，之后的词只用于术语高亮和 LLM 白名单。
   最该被听对的术语写前面。lexicon 的输出会报「前 300 字进了几个词」。
+- **改了热词要删缓存。** 引擎的转写缓存 `asr_raw.json` 只按音频的修改时间和大小做键，不含 glossary：
+  热词变了而音频没变，引擎不会重新转写。删掉 `subs/asr_raw.json` 再跑。只改纠错不用删。
 
 ### 纠错映射怎么写
 
@@ -99,11 +101,15 @@ Tiffany 蓝 5.10b（mellow 十一月新线）· 霜老师
 
 | 文件 | 形状 | 引擎怎么用 |
 |---|---|---|
-| `glossary.txt` | 一行一个热词，UTF-8 | 前 300 字进 initial_prompt；全部词做文本层的命中判断和 LLM 的必用术语 |
+| `glossary.txt` | 一行，顿号分隔的热词，UTF-8 | 前 300 字进 initial_prompt；全部词做文本层的命中判断和 LLM 的必用术语 |
 | `corrections.json` | 扁平对象 `{错写: 正写}` | 文本层的词典轨（按词替换）；右值进 LLM 白名单与保护术语 |
 
 corrections 用扁平对象，是引擎 `text_layer.py` 的 `corrections_pairs` 认的两种形状之一；
 另一种是带 `phrases` 的信封，本技能不产出。
+
+**glossary.txt 必须是一行。** 引擎把文件开头原样当 whisper 的 initial_prompt。一行一个词的清单
+会让 whisper 整段输出乱码（冒烟实测：90 秒口播变成满屏的 I. I. I.），顿号分隔的一行则转写正常。
+别把别处生成的词表直接交给引擎。
 
 引擎对各份输入的用法：glossary 只增强识别，不改写（纯大小写、全半角的差异不算改写）；
 corrections 是唯一的术语写法来源。所以要把「tiffany」改成「Tiffany」，只能写进纠错，不能只放进热词。

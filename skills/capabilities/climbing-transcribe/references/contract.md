@@ -99,7 +99,8 @@ LLM 配置是含 `endpoint`、`api_key`、`model` 的 JSON，键名是 `endpoint
 
 引擎在 `subs/` 下另写几份，排错时看，不是契约：
 
-- `asr_raw.json`：转写原始缓存，键是音频的修改时间与大小。同一媒体重跑不重新转写，改了词典只重算后面的层。
+- `asr_raw.json`：转写原始缓存，键只有音频的修改时间与大小，不含 glossary。同一媒体重跑不重新转写；
+  改了纠错只重算后面的层，改了热词要删掉它才会按新提示词重新转写。
 - `text_audit.json`：确定性文本层做了什么——`fixes` 里每条修字记着词的 gid、用的规则、改前改后；`unsure` 是文稿对齐时不敢定的。
 - `polish_audit.json`：LLM 校对的分组、门禁拦截与回写明细。`--llm never` 时没有。
 - `cue_quality.json`：切点原因分布、低于阅读地板的条数。

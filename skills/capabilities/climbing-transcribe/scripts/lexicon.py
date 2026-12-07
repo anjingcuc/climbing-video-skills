@@ -5,7 +5,8 @@
 把攀岩词典的热词节与纠错映射节、连同项目 fixes 文件，转成转写引擎
 （whisperx-subtitles）认得的两个文件：
 
-  glossary.txt     一行一个热词（引擎按空白再切；前 300 字进 initial_prompt）
+  glossary.txt     一行、顿号分隔的热词。引擎把文件开头原样当 whisper 的提示词，
+                   一行一个词的清单会让 whisper 输出乱码，所以不能那样写
   corrections.json 扁平的 {错写: 正写}（引擎文本层的词典轨 + LLM 白名单）
 
 用法：
@@ -209,22 +210,21 @@ def norm(text: str) -> str:
 
 def terms_in_prompt(terms, limit: int = PROMPT_CHARS) -> tuple[int, int]:
     """(前 limit 字里有几个完整的热词, 热词总数)。引擎只拿 glossary 开头当 initial_prompt。"""
-    used, complete = 0, 0
+    offset, complete = 0, 0
     for term in terms:
-        used += len(term) + 1                       # 词 + 换行
-        if used > limit:
+        offset += len(term) + (1 if complete else 0)   # 词，以及它与前一个词之间的顿号
+        if offset > limit:
             break
         complete += 1
     return complete, len(terms)
 
 
 def write(outdir, built: dict) -> tuple[Path, Path]:
-    """写出 glossary.txt（一行一词）与 corrections.json（扁平映射），返回两个路径。"""
+    """写出 glossary.txt（一行、顿号分隔）与 corrections.json（扁平映射），返回两个路径。"""
     outdir = Path(outdir)
     outdir.mkdir(parents=True, exist_ok=True)
     glossary = outdir / "glossary.txt"
-    glossary.write_text("".join(term + "\n" for term in built["glossary"]),
-                        encoding="utf-8", newline="\n")
+    glossary.write_text("、".join(built["glossary"]) + "\n", encoding="utf-8", newline="\n")
     corrections = outdir / "corrections.json"
     corrections.write_text(
         json.dumps(built["corrections"], ensure_ascii=False, indent=1) + "\n",
