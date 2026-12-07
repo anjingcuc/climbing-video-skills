@@ -19,4 +19,5 @@ description: 从共享书源缓存检索 The Climbing Bible 两卷的原理，�
 
 ## 契约
 
+- `contracts/principle.schema.json`（契约名 `principle`，产物 `narration/principle.json`）与 `contracts/script.schema.json`（契约名 `script`，产物 `narration/script.json`）。写原理草稿前、消费方核对字段时读 `references/knowledge-schema.md`。
 - 书源清单与版权：登记一本书、改默认范围、查一本书能不能引、看缓存长什么样时读 `references/books.md`；机器读的同一份是 `scripts/book_catalog.json`。
