@@ -2,7 +2,7 @@
 """climbing-media-prep 的命令行：源片探测（probe）、本地副本与身份记录（copy）、取帧（frames）。
 
 每个子命令把结果以 JSON 写到 stdout，失败时把原因写到 stderr 并非零退出：
-  0 成功；2 输入错误（参数、文件不存在、时间点越界）；3 工具失败或文件不可用。
+  0 成功；2 输入错误（参数、文件不存在、时间点越界）；3 工具失败或文件不可用；4 复制核对失败。
 ffprobe / ffmpeg 默认取 PATH 上的，可用 --ffprobe / --ffmpeg 显式指定。
 """
 from __future__ import annotations
@@ -10,12 +10,16 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
+import shutil
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 
 EXIT_INPUT = 2
 EXIT_TOOL = 3
+EXIT_VERIFY = 4
 
 # 条目式查询：只问要用的字段。本机 ffprobe 的 `--show_format --show_streams` 组合会 exit 1 且无输出。
 # 带上 -count_packets：顺手把视频包数完，和索引声明的帧数对一遍，截断的文件在这里露馅。
@@ -155,6 +159,109 @@ def cmd_probe(args: argparse.Namespace) -> int:
     return 0
 
 
+def is_same_bytes(path: Path, size: int, sha: str) -> bool:
+    """已有的文件是不是这一份字节：先比字节数，再比 sha256。"""
+    return path.is_file() and path.stat().st_size == size and sha256_file(path) == sha
+
+
+def copy_bytes(source: Path, target: Path, tool: str) -> str:
+    """字节复制，返回记进身份记录的 copy_tool 名。
+
+    auto：Windows 上有 robocopy 就用 `robocopy /J`（无缓冲 I/O，并保留修改时间），
+    否则退到流式复制；python 强制流式复制（没有 robocopy 的机器、或要可重复的测试）。
+    """
+    if tool == "robocopy" or (tool == "auto" and os.name == "nt" and shutil.which("robocopy")):
+        cmd = ["robocopy", str(source.parent), str(target.parent), source.name,
+               "/J", "/COPY:DAT", "/R:1", "/W:1", "/NP", "/NFL", "/NDL", "/NJH", "/NJS"]
+        run = run_tool(cmd, "robocopy")
+        if run.returncode >= 8:  # 0–7 都是成功（1 = 已复制，2 = 有多余文件……），≥ 8 才是失败
+            raise PrepError(EXIT_TOOL, "robocopy 退出码 %s：%s" % (run.returncode, (run.stdout or run.stderr or "").strip()[-400:]))
+        return "robocopy /J"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with source.open("rb") as reader, target.open("wb") as writer:
+        shutil.copyfileobj(reader, writer, 8 << 20)
+    shutil.copystat(source, target)
+    return "python-stream"
+
+
+def load_identity(path: Path) -> list:
+    """读现有的 identity.json；不存在就当空数组，存在但不是数组就不碰它。"""
+    if not path.is_file():
+        return []
+    document = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(document, list):
+        raise PrepError(EXIT_INPUT, "%s 不是身份记录的数组，没有改动它" % path)
+    return document
+
+
+def same_path(left: str, right: str) -> bool:
+    return os.path.normcase(left) == os.path.normcase(right)
+
+
+def cmd_copy(args: argparse.Namespace) -> int:
+    """复制源片到项目 assets/，核对 sha256，写身份记录。
+
+    identity.json 是身份记录的数组：同一份本地副本只留一条，重做时替换自己那条，别的源片的记录不动。
+    这次调用复制出来的副本，核对或探测不过就删掉——不在坏副本上分析，也不留半成品。
+    """
+    source = Path(args.source)
+    if not source.is_file():
+        raise PrepError(EXIT_INPUT, "不是存在的文件：%s" % source)
+    target = Path(args.dest) / source.name
+    identity_path = Path(args.dest) / "identity.json"
+    records = load_identity(identity_path)
+    source_sha = sha256_file(source)
+    if is_same_bytes(target, source.stat().st_size, source_sha):
+        copy_tool = "reused"  # 已经有一份逐字节相同的副本：不再复制
+        copied = False
+    else:
+        if target.exists() and not args.overwrite:
+            raise PrepError(EXIT_VERIFY, "目标已存在且与源片不一致：%s；确认它可以丢弃再加 --overwrite" % target)
+        copy_tool = copy_bytes(source, target, args.copy_tool)
+        copied = True
+    try:
+        local_sha = sha256_file(target)
+        if local_sha != source_sha:
+            raise PrepError(EXIT_VERIFY, "副本与源片的 sha256 不一致：源 %s，副本 %s" % (source_sha, local_sha))
+        media = probe_media(target, args.ffprobe or "ffprobe")
+    except PrepError:
+        if copied:
+            target.unlink(missing_ok=True)
+        raise
+    record = {
+        "source": str(source.resolve()),
+        "local_copy": str(target.resolve()),
+        "bytes": target.stat().st_size,
+        "source_sha256": source_sha,
+        "local_sha256": local_sha,
+        "match": True,
+        "copy_tool": copy_tool,
+        "verified_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "source_mtime": datetime.fromtimestamp(source.stat().st_mtime).astimezone().isoformat(timespec="seconds"),
+        "media": media,
+    }
+    kept, replaced = [], False
+    for old in records:
+        if same_path(str(old.get("local_copy")), record["local_copy"]):
+            kept.append(record)
+            replaced = True
+        else:
+            kept.append(old)
+    if not replaced:
+        kept.append(record)
+    emit(write_json(identity_path, kept))
+    return 0
+
+
+def write_json(path: Path, document) -> None:
+    """原子写出 UTF-8 JSON（先写临时文件再替换），返回写出的内容。"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(json.dumps(document, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+    temporary.replace(path)
+    return document
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -165,6 +272,15 @@ def build_parser() -> argparse.ArgumentParser:
                        help="再整段解码一遍，解码器报任何错都算失败（慢；查包里字节的坏读）")
     probe.add_argument("--ffmpeg", default=None, help="ffmpeg 可执行文件（默认取 PATH 上的）")
     probe.set_defaults(handler=cmd_probe)
+    copy = commands.add_parser("copy", help="复制源片为本地副本并核对，写出身份记录")
+    copy.add_argument("source", help="源片")
+    copy.add_argument("--dest", required=True, help="项目目录的 assets/（目录）")
+    copy.add_argument("--copy-tool", choices=("auto", "robocopy", "python"), default="auto",
+                      help="字节复制的工具：auto（Windows 有 robocopy 就用 robocopy /J，否则流式复制）、robocopy、python")
+    copy.add_argument("--ffprobe", default=None, help="ffprobe 可执行文件（默认取 PATH 上的）")
+    copy.add_argument("--overwrite", action="store_true",
+                      help="目标已存在且与源片不同内容时照常覆盖（默认拒绝，退出码 4）")
+    copy.set_defaults(handler=cmd_copy)
     return parser
 
 

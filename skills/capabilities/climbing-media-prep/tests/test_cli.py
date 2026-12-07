@@ -9,6 +9,8 @@ from __future__ import annotations
 import json
 import os
 import unittest
+from datetime import datetime
+from pathlib import Path
 
 from support import (
     MEDIA_FIELDS, TempDirCase, contract_errors, digest, make_video, needs_media_tools, run_cli, truncate,
@@ -141,6 +143,127 @@ class ProbeTest(TempDirCase):
         self.assertEqual(code, 3, err)
         self.assertIn("帧率", err)
         self.assertEqual(out, "")
+
+
+@needs_media_tools
+class CopyTest(TempDirCase):
+    """copy：源片 → 项目 assets/ 里的本地副本 + identity.json（身份记录的数组）。"""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.clips = self.tmp / "clips"  # 源片所在（代替网络盘）
+        self.assets = self.tmp / "project" / "assets"
+
+    def identity(self) -> list:
+        return json.loads((self.assets / "identity.json").read_text(encoding="utf-8"))
+
+    def test_copy_writes_identity_record(self) -> None:
+        source = make_video(self.clips / "clip.mp4")
+        code, out, err = run_cli("copy", str(source), "--dest", str(self.assets))
+        self.assertEqual(code, 0, err)
+        target = self.assets / "clip.mp4"
+        self.assertEqual(target.read_bytes(), source.read_bytes())
+        identity = self.identity()
+        self.assertEqual(len(identity), 1)
+        record = identity[0]
+        self.assertEqual(record["source"], str(source.resolve()))
+        self.assertEqual(record["local_copy"], str(target.resolve()))
+        self.assertEqual(record["bytes"], source.stat().st_size)
+        self.assertEqual(record["source_sha256"], digest(source))
+        self.assertEqual(record["local_sha256"], digest(target))
+        self.assertEqual(record["match"], True)
+        self.assertEqual(record["media"]["path"], str(target.resolve()))
+        self.assertEqual(record["media"]["sha256"], record["local_sha256"])
+        self.assertEqual(contract_errors("identity", record), [])
+        self.assertEqual(json.loads(out), identity)  # stdout 与写出的文件一致
+
+    def test_copy_preserves_source_mtime(self) -> None:
+        source = make_video(self.clips / "clip.mp4")
+        os.utime(source, (1_700_000_000, 1_700_000_000))
+        code, out, err = run_cli("copy", str(source), "--dest", str(self.assets))
+        self.assertEqual(code, 0, err)
+        target = self.assets / "clip.mp4"
+        self.assertEqual(target.stat().st_mtime, source.stat().st_mtime)
+        self.assertEqual(datetime.fromisoformat(self.identity()[0]["source_mtime"]).timestamp(), 1_700_000_000)
+
+    @unittest.skipUnless(os.name == "nt", "robocopy 只在 Windows 上")
+    def test_copy_uses_unbuffered_robocopy_by_default_on_windows(self) -> None:
+        """网络盘源片的坏读靠无缓冲复制绕开：Windows 上默认 robocopy /J。"""
+        source = make_video(self.clips / "clip.mp4")
+        code, out, err = run_cli("copy", str(source), "--dest", str(self.assets))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.identity()[0]["copy_tool"], "robocopy /J")
+        self.assertEqual((self.assets / "clip.mp4").read_bytes(), source.read_bytes())
+
+    def test_copy_can_force_stream_copy(self) -> None:
+        source = make_video(self.clips / "clip.mp4")
+        code, out, err = run_cli("copy", str(source), "--dest", str(self.assets), "--copy-tool", "python")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.identity()[0]["copy_tool"], "python-stream")
+        self.assertEqual((self.assets / "clip.mp4").read_bytes(), source.read_bytes())
+
+    def test_copy_reuses_identical_existing_target(self) -> None:
+        """已经有一份逐字节相同的副本就不再复制：不重写文件，记录写 reused。"""
+        source = make_video(self.clips / "clip.mp4")
+        run_cli("copy", str(source), "--dest", str(self.assets))
+        target = self.assets / "clip.mp4"
+        before = target.stat().st_mtime_ns
+        code, out, err = run_cli("copy", str(source), "--dest", str(self.assets))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(target.stat().st_mtime_ns, before)
+        self.assertEqual(len(self.identity()), 1)
+        self.assertEqual(self.identity()[0]["copy_tool"], "reused")
+
+    def test_copy_refuses_to_overwrite_a_different_target(self) -> None:
+        """同名不同内容的目标不许悄悄覆盖：那可能是另一段视频。"""
+        source = make_video(self.clips / "clip.mp4")
+        self.assets.mkdir(parents=True)
+        target = self.assets / "clip.mp4"
+        target.write_bytes(b"some other file with the same name")
+        code, out, err = run_cli("copy", str(source), "--dest", str(self.assets))
+        self.assertEqual(code, 4, err)
+        self.assertIn("--overwrite", err)
+        self.assertEqual(target.read_bytes(), b"some other file with the same name")
+        self.assertFalse((self.assets / "identity.json").exists())
+
+    def test_copy_overwrites_a_different_target_when_asked(self) -> None:
+        source = make_video(self.clips / "clip.mp4")
+        self.assets.mkdir(parents=True)
+        target = self.assets / "clip.mp4"
+        target.write_bytes(b"stale partial copy")
+        code, out, err = run_cli("copy", str(source), "--dest", str(self.assets), "--overwrite")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(target.read_bytes(), source.read_bytes())
+
+    def test_copy_keeps_records_of_other_sources(self) -> None:
+        """一个项目可以有多段源片：identity.json 是数组，各留各的记录，重做只换自己那条。"""
+        first = make_video(self.clips / "first.mp4")
+        second = make_video(self.clips / "second.mp4")
+        for source in (first, second, first):
+            code, out, err = run_cli("copy", str(source), "--dest", str(self.assets))
+            self.assertEqual(code, 0, err)
+        identity = self.identity()
+        self.assertEqual([Path(record["local_copy"]).name for record in identity], ["first.mp4", "second.mp4"])
+        self.assertEqual(identity[0]["copy_tool"], "reused")
+        for record in identity:
+            self.assertEqual(contract_errors("identity", record), [])
+
+    def test_copy_rejects_truncated_source_and_leaves_nothing_behind(self) -> None:
+        """源片自己就不完整（比如没传完）：不在坏副本上分析——非零退出，不留副本、不出身份记录。"""
+        source = truncate(make_video(self.clips / "cut.mp4"))
+        code, out, err = run_cli("copy", str(source), "--dest", str(self.assets))
+        self.assertEqual(code, 3, err)
+        self.assertFalse((self.assets / "cut.mp4").exists())
+        self.assertFalse((self.assets / "identity.json").exists())
+
+    def test_copy_refuses_to_touch_a_foreign_identity_file(self) -> None:
+        self.assets.mkdir(parents=True)
+        identity = self.assets / "identity.json"
+        identity.write_text('{"route_id": "not-a-list"}', encoding="utf-8")
+        source = make_video(self.clips / "clip.mp4")
+        code, out, err = run_cli("copy", str(source), "--dest", str(self.assets))
+        self.assertEqual(code, 2, err)
+        self.assertEqual(identity.read_text(encoding="utf-8"), '{"route_id": "not-a-list"}')
 
 
 if __name__ == "__main__":
