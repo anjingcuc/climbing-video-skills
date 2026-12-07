@@ -14,7 +14,7 @@ from pathlib import Path
 
 from support import (
     MEDIA_FIELDS, TempDirCase, contract_errors, digest, make_video, needs_media_tools, png_size, run_cli, truncate,
-    write_stub,
+    write_probing_ffprobe, write_stub,
 )
 
 
@@ -89,27 +89,40 @@ class ProbeTest(TempDirCase):
         self.assertIn("不完整", err)
         self.assertEqual(out, "")
 
-    def test_probe_decode_reports_decoder_errors(self) -> None:
-        """--decode 把整段解码一遍：解码器报了任何错都算失败，哪怕 ffmpeg 退出码是 0。"""
+    def test_probe_decode_fails_on_decoder_errors(self) -> None:
+        """--decode 把整段解码一遍：解码器报了任何错都算失败，哪怕 ffprobe 退出码是 0。
+        默认探测不解码：同一份文件、同一个假 ffprobe，不加 --decode 时应当通过。"""
         video = make_video(self.tmp / "clip.mp4")
-        line = "echo [h264] Invalid NAL unit size 1>&2" if os.name == "nt" else "echo '[h264] Invalid NAL unit size' >&2"
-        stub = write_stub(self.tmp / "tools" / "ffmpeg", line)
-        code, out, err = run_cli("probe", str(video), "--decode", "--ffmpeg", str(stub))
+        report = ('{"streams": [{"width": 128, "height": 96, "r_frame_rate": "10/1", "avg_frame_rate": "10/1",'
+                  ' "nb_frames": "20", "nb_read_packets": "20"}], "format": {"duration": "2.0"}}')
+        decoded = ('{"streams": [{"width": 128, "height": 96, "r_frame_rate": "10/1", "avg_frame_rate": "10/1",'
+                   ' "nb_frames": "20", "nb_read_frames": "20"}], "format": {"duration": "2.0"}}')
+        stub = write_probing_ffprobe(self.tmp / "tools" / "ffprobe", report, decoded, decode_stderr="[hevc] cu_qp_delta is outside the valid range")
+        code, out, err = run_cli("probe", str(video), "--ffprobe", str(stub))
+        self.assertEqual(code, 0, err)
+        code, out, err = run_cli("probe", str(video), "--decode", "--ffprobe", str(stub))
         self.assertEqual(code, 3, err)
-        self.assertIn("Invalid NAL unit size", err)
+        self.assertIn("cu_qp_delta", err)
         self.assertEqual(out, "")
 
-    def test_probe_decode_passes_when_decoder_is_silent(self) -> None:
+    def test_probe_decode_fails_when_frames_go_missing(self) -> None:
+        """解出来的帧少于索引声明的帧数，即使解码器没在 stderr 报错，也算不完整。"""
         video = make_video(self.tmp / "clip.mp4")
-        stub = write_stub(self.tmp / "tools" / "ffmpeg", "exit 0")
-        code, out, err = run_cli("probe", str(video), "--decode", "--ffmpeg", str(stub))
-        self.assertEqual(code, 0, err)
+        report = ('{"streams": [{"width": 128, "height": 96, "r_frame_rate": "10/1", "avg_frame_rate": "10/1",'
+                  ' "nb_frames": "20", "nb_read_packets": "20"}], "format": {"duration": "2.0"}}')
+        decoded = ('{"streams": [{"width": 128, "height": 96, "r_frame_rate": "10/1", "avg_frame_rate": "10/1",'
+                   ' "nb_frames": "20", "nb_read_frames": "17"}], "format": {"duration": "2.0"}}')
+        stub = write_probing_ffprobe(self.tmp / "tools" / "ffprobe", report, decoded)
+        code, out, err = run_cli("probe", str(video), "--decode", "--ffprobe", str(stub))
+        self.assertEqual(code, 3, err)
+        self.assertIn("不完整", err)
 
-    def test_probe_decode_runs_real_ffmpeg_on_clean_file(self) -> None:
+    def test_probe_decode_runs_a_real_full_decode_on_clean_file(self) -> None:
+        """真实 ffprobe：--decode 解出帧数应等于索引帧数；健康的文件不能被误判。"""
         video = make_video(self.tmp / "clip.mp4")
         code, out, err = run_cli("probe", str(video), "--decode")
         self.assertEqual(code, 0, err)
-        self.assertEqual(set(json.loads(out)), MEDIA_FIELDS)
+        self.assertEqual(contract_errors("media_description", json.loads(out)), [])
 
     def test_probe_applies_rotation_for_display_size(self) -> None:
         """手机竖拍是「横着存的码流 + 旋转」：宽高必须是显示尺寸。"""
@@ -280,6 +293,19 @@ class CopyTest(TempDirCase):
         code, out, err = run_cli("copy", str(source), "--dest", str(self.assets))
         self.assertEqual(code, 3, err)
         self.assertFalse((self.assets / "cut.mp4").exists())
+        self.assertFalse((self.assets / "identity.json").exists())
+
+    def test_copy_can_decode_the_fresh_copy_before_vouching_for_it(self) -> None:
+        """copy --decode：对刚复制的本地副本整段解码，解码器报错就不出身份记录、不留副本。"""
+        source = make_video(self.clips / "clip.mp4")
+        report = ('{"streams": [{"width": 128, "height": 96, "r_frame_rate": "10/1", "avg_frame_rate": "10/1",'
+                  ' "nb_frames": "20", "nb_read_packets": "20"}], "format": {"duration": "2.0"}}')
+        stub = write_probing_ffprobe(self.tmp / "tools" / "ffprobe", report, decode_stderr="[hevc] CABAC_MAX_BIN : 7")
+        code, out, err = run_cli("copy", str(source), "--dest", str(self.assets), "--decode", "--ffprobe", str(stub),
+                                 "--copy-tool", "python")
+        self.assertEqual(code, 3, err)
+        self.assertIn("CABAC_MAX_BIN", err)
+        self.assertFalse((self.assets / "clip.mp4").exists())
         self.assertFalse((self.assets / "identity.json").exists())
 
     def test_copy_refuses_to_touch_a_foreign_identity_file(self) -> None:

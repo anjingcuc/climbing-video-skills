@@ -86,12 +86,35 @@ def write_stub(path: Path, script: str) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     if os.name == "nt":
         path = path.with_suffix(".cmd")
-        lines = ["@echo off", *[("@" + line) if line.strip() else line for line in script.splitlines()]]
+        lines = [line if line[:1] in ("@", ":") else "@" + line for line in script.splitlines() if line.strip()]
         path.write_text("\r\n".join(lines) + "\r\n", encoding="utf-8")
     else:
         path.write_text("#!/bin/sh\n" + script, encoding="utf-8")
         path.chmod(0o755)
     return path
+
+
+def write_probing_ffprobe(path: Path, report: str, decode_report: str | None = None, decode_stderr: str = "") -> Path:
+    """假 ffprobe，分两条路：默认探测打印 report；被要求解码（参数里有 count_frames，即 --decode）时
+    先把 decode_stderr 写到 stderr，再打印 decode_report。用来分别模拟两条路径的结果。"""
+    if os.name == "nt":
+        asked = 'echo %* | find /i "count_frames" >nul'
+        script = [
+            asked + ' && echo ' + decode_stderr + " 1>&2" if decode_stderr else "",
+            asked + " && (echo " + (decode_report or report) + ") || (echo " + report + ")",
+        ]
+    else:
+        script = [
+            'case "$*" in *count_frames*)',
+            *(["echo '" + decode_stderr + "' >&2"] if decode_stderr else []),
+            "echo '" + (decode_report or report) + "'",
+            ";;",
+            "*)",
+            "echo '" + report + "'",
+            ";;",
+            "esac",
+        ]
+    return write_stub(path, "\n".join(line for line in script if line))
 
 
 class TempDirCase(unittest.TestCase):

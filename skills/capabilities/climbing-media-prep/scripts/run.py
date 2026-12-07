@@ -23,10 +23,10 @@ EXIT_TOOL = 3
 EXIT_VERIFY = 4
 
 # 条目式查询：只问要用的字段。本机 ffprobe 的 `--show_format --show_streams` 组合会 exit 1 且无输出。
-# 带上 -count_packets：顺手把视频包数完，和索引声明的帧数对一遍，截断的文件在这里露馅。
+# 带上 -count_packets / -count_frames：顺手把全文件读一遍，读到的视频包数、解出的帧数和索引声明的帧数对一遍。
 SHOW_ENTRIES = (
     "format=duration"
-    ":stream=width,height,duration,r_frame_rate,avg_frame_rate,nb_frames,nb_read_packets"
+    ":stream=width,height,duration,r_frame_rate,avg_frame_rate,nb_frames,nb_read_packets,nb_read_frames"
     ":stream_tags=rotate:stream_side_data=rotation"
 )
 
@@ -70,18 +70,21 @@ def checked_output(run: subprocess.CompletedProcess, tool: str) -> str:
 
 
 def check_complete(stream: dict) -> None:
-    """索引声明了多少个视频包，就要读到多少个：少了说明文件被截断。
+    """索引声明了多少帧，就要读到多少个视频包、解出多少帧：少了说明文件被截断或丢帧。
 
     只对带帧数索引的容器有效（mp4 / mov）；没有 nb_frames 的容器这里不判。
     """
     try:
-        declared = int(stream.get("nb_frames"))
-        counted = int(stream.get("nb_read_packets"))
-    except (TypeError, ValueError):
+        declared = int(stream["nb_frames"])
+    except (KeyError, TypeError, ValueError):
         return
-    if counted < declared:
-        raise PrepError(
-            EXIT_TOOL, "视频不完整：索引声明 %s 个视频包，只读到 %s 个（文件可能被截断）" % (declared, counted))
+    for key, what in (("nb_read_packets", "视频包"), ("nb_read_frames", "解出的帧")):
+        try:
+            seen = int(stream[key])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if seen < declared:
+            raise PrepError(EXIT_TOOL, "视频不完整：索引声明 %s 帧，%s只有 %s 个（文件可能被截断）" % (declared, what, seen))
 
 
 def frame_rate(stream: dict) -> float:
@@ -115,24 +118,17 @@ def display_size(stream: dict) -> tuple[int, int]:
     return width, height
 
 
-def check_decodable(video: Path, ffmpeg: str) -> None:
-    """整段解码一遍（只解码视频）：解码器在 error 级别写了任何东西都算失败。
-
-    包数核对只看包在不在，看不出包里的字节坏了（映射盘坏读就是这一种）；
-    需要确认能完整解码时加 --decode。慢：4K HEVC 每分钟片长约几十秒。
-    """
-    cmd = [ffmpeg, "-v", "error", "-i", str(video), "-map", "0:v:0", "-f", "null", "-"]
-    checked_output(run_tool(cmd, "ffmpeg"), "ffmpeg")
-
-
-def probe_media(video: Path, ffprobe: str, decode: bool = False, ffmpeg: str = "ffmpeg") -> dict:
+def probe_media(video: Path, ffprobe: str, decode: bool = False) -> dict:
     """探测一个媒体文件，返回媒体描述（契约 media_description）。
 
-    查返回码、核对视频包数与索引声明一致；decode=True 时再整段解码一遍。
+    一次 ffprobe 调用读遍全文件：默认只数视频包（-count_packets，秒级）；
+    decode=True 时整段解码（-count_frames，多线程，4K HEVC 约半个片长），解码器报任何错都算失败。
+    两条路都看三样：返回码、stderr 里有没有东西、读到的包 / 解出的帧对不对索引声明。
     """
     if not video.is_file():
         raise PrepError(EXIT_INPUT, "不是存在的文件：%s" % video)
-    cmd = [ffprobe, "-v", "error", "-select_streams", "v:0", "-count_packets",
+    cmd = [ffprobe, "-v", "error", "-select_streams", "v:0", "-threads", "0",
+           "-count_frames" if decode else "-count_packets",
            "-show_entries", SHOW_ENTRIES, "-of", "json", str(video)]
     output = checked_output(run_tool(cmd, "ffprobe"), "ffprobe")
     try:
@@ -144,8 +140,6 @@ def probe_media(video: Path, ffprobe: str, decode: bool = False, ffmpeg: str = "
         raise PrepError(EXIT_TOOL, "ffprobe 没有找到视频流：%s" % video)
     stream = streams[0]
     check_complete(stream)
-    if decode:
-        check_decodable(video, ffmpeg)
     duration = float((data.get("format") or {}).get("duration") or stream.get("duration") or 0)
     if duration <= 0:
         raise PrepError(EXIT_TOOL, "ffprobe 没有报出时长，无法描述这个视频：%s" % video)
@@ -166,7 +160,7 @@ def emit(document) -> None:
 
 
 def cmd_probe(args: argparse.Namespace) -> int:
-    emit(probe_media(Path(args.video), args.ffprobe or "ffprobe", args.decode, args.ffmpeg or "ffmpeg"))
+    emit(probe_media(Path(args.video), args.ffprobe or "ffprobe", args.decode))
     return 0
 
 
@@ -242,7 +236,7 @@ def cmd_copy(args: argparse.Namespace) -> int:
         local_sha = sha256_file(target)
         if local_sha != source_sha:
             raise PrepError(EXIT_VERIFY, "副本与源片的 sha256 不一致：源 %s，副本 %s" % (source_sha, local_sha))
-        media = probe_media(target, args.ffprobe or "ffprobe")
+        media = probe_media(target, args.ffprobe or "ffprobe", args.decode)
     except PrepError:
         if copied:
             target.unlink(missing_ok=True)
@@ -335,8 +329,7 @@ def build_parser() -> argparse.ArgumentParser:
     probe.add_argument("video")
     probe.add_argument("--ffprobe", default=None, help="ffprobe 可执行文件（默认取 PATH 上的）")
     probe.add_argument("--decode", action="store_true",
-                       help="再整段解码一遍，解码器报任何错都算失败（慢；查包里字节的坏读）")
-    probe.add_argument("--ffmpeg", default=None, help="ffmpeg 可执行文件（默认取 PATH 上的）")
+                       help="整段解码一遍，解码器报任何错都算失败（慢；默认只数视频包，看不出包里的坏字节）")
     probe.set_defaults(handler=cmd_probe)
     copy = commands.add_parser("copy", help="复制源片为本地副本并核对，写出身份记录")
     copy.add_argument("source", help="源片")
@@ -346,6 +339,8 @@ def build_parser() -> argparse.ArgumentParser:
     copy.add_argument("--ffprobe", default=None, help="ffprobe 可执行文件（默认取 PATH 上的）")
     copy.add_argument("--overwrite", action="store_true",
                       help="目标已存在且与源片不同内容时照常覆盖（默认拒绝，退出码 4）")
+    copy.add_argument("--decode", action="store_true",
+                      help="对刚复制的本地副本整段解码，解码器报任何错就不出身份记录（源片在映射盘上时用）")
     copy.set_defaults(handler=cmd_copy)
     frames = commands.add_parser("frames", help="按时间点列表取帧，每个时间点一张 PNG")
     frames.add_argument("video")
