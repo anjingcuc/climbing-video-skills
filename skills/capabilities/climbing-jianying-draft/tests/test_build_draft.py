@@ -1,0 +1,194 @@
+# -*- coding: utf-8 -*-
+"""build_draft.py：章节计划 → 暂存草稿。
+
+装配只信 plan：媒体描述里的时长就是它用的时长，不开打、不探测媒体
+（测试里的「视频」是几字节假文件，照样装得出草稿）。
+"""
+import copy
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+import _support
+
+FPS = 30
+ONE_FRAME_US = 1_000_000 // FPS
+
+
+def us(seconds):
+    return seconds * 1_000_000
+
+
+class BuildDraftCliTest(unittest.TestCase):
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root, self.plan = _support.make_project(
+            Path(self._tmp.name) / "project")
+        self.plan_path = self.root / "draft" / "plan.json"
+        self.staging = self.root / "draft" / "staging"
+
+    def build(self, *extra):
+        return _support.run_cli("build_draft.py", "--plan", self.plan_path,
+                                "--out", self.staging, *extra)
+
+    def save_plan(self):
+        _support.write_json(self.plan_path, self.plan)
+
+    def content(self):
+        return _support.read_json(self.staging / "draft_content.json")
+
+    def track(self, content, name):
+        return next(item for item in content["tracks"] if item["name"] == name)
+
+    def texts(self, content):
+        """原生字幕轨：(文案, 起始微秒, 时长微秒, 纵向位置)。"""
+        materials = {item["id"]: item
+                     for item in content["materials"]["texts"]}
+        segments = self.track(content, "Subtitles")["segments"]
+        return [(json.loads(materials[segment["material_id"]]["content"])["text"],
+                 segment["target_timerange"]["start"],
+                 segment["target_timerange"]["duration"],
+                 segment["clip"]["transform"]["y"])
+                for segment in segments]
+
+    def test_media_are_linked_by_absolute_path_and_cut_by_in_out(self):
+        """零转码：媒体按绝对路径链接，裁剪只落在入出点上，暂存草稿里没有副本。"""
+        result = self.build()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+        for name in ("draft_content.json", "draft_info.json",
+                     "draft_meta_info.json"):
+            self.assertTrue((self.staging / name).is_file(), name)
+        self.assertFalse([path for path in self.staging.rglob("*.mp4")])
+
+        content = self.content()
+        footage = self.track(content, "footage")
+        self.assertEqual(len(footage["segments"]), 8)
+        hook = footage["segments"][0]
+        self.assertEqual(hook["source_timerange"],
+                         {"start": 55_000_000, "duration": 3_600_000})
+        self.assertEqual(hook["target_timerange"],
+                         {"start": 0, "duration": 3_600_000})
+        source = self.root / "assets" / "source.mp4"
+        self.assertEqual(
+            [item["path"] for item in content["materials"]["videos"]
+             if item["type"] == "video" and item["path"].endswith("source.mp4")],
+            [str(source)])
+
+    def test_segments_run_back_to_back_to_the_end_of_the_timeline(self):
+        """时间线段首尾相接；out=null 的段用到媒体描述里的时长。"""
+        self.assertEqual(self.build().returncode, 0)
+        footage = self.track(self.content(), "footage")["segments"]
+        def frame_of(microseconds):
+            return round(microseconds * FPS / 1_000_000)
+        bounds = [(frame_of(segment["target_timerange"]["start"]),
+                   frame_of(segment["target_timerange"]["start"]
+                            + segment["target_timerange"]["duration"]))
+                  for segment in footage]
+        self.assertEqual(bounds, [(0, 108), (108, 186), (186, 871), (871, 1425),
+                                  (1425, 1785), (1785, 1884), (1884, 2124),
+                                  (2124, 3099)])
+        self.assertEqual(self.content()["duration"], us(3099 / FPS))
+
+    def test_title_card_is_a_muted_still_and_speech_keeps_its_audio(self):
+        self.assertEqual(self.build().returncode, 0)
+        content = self.content()
+        segments = self.track(content, "footage")["segments"]
+        videos = {item["id"]: item for item in content["materials"]["videos"]}
+        title = segments[1]
+        self.assertEqual(videos[title["material_id"]]["type"], "photo")
+        self.assertEqual(title["volume"], 0)
+        self.assertEqual([segment["volume"] for segment in segments],
+                         [1, 0, 1, 1, 1, 1, 1, 1])
+
+    def test_captions_become_native_subtitles_in_film_time(self):
+        """字幕进原生文本轨：源片本地时间映射到成片时间；源片口播在 72% 线，
+        讲解段口播在 88% 线；钩子里预告的那一句，正片里再出现一次。"""
+        self.assertEqual(self.build().returncode, 0)
+        content = self.content()
+        self.assertEqual(content["tracks"][-1]["name"], "Subtitles")
+
+        texts = self.texts(content)
+        self.assertEqual([text for text, _, _, _ in texts], [
+            "这一甩", "力量就流动起来了", "这条线其实没有大动态", "起步挂脚要高",
+            "重心先压到左脚", "再反手去抓这个点", "回放这一下",
+            "做得好的是重心压得低", "可以改进的是出手再果断一点",
+            "这一甩", "力量就流动起来了", "站起来"])
+
+        def assert_starts(text, seconds, line):
+            for index, (label, start, _, y) in enumerate(texts):
+                if index == text:
+                    self.assertAlmostEqual(start, us(seconds), delta=ONE_FRAME_US)
+                    self.assertAlmostEqual(y, line, places=5)
+                    return label
+            self.fail(texts)
+
+        source_line = -0.8 + 345.6 / 960
+        explain_line = -0.8 + 38.4 / 960
+        self.assertEqual(assert_starts(0, 0.10, source_line), "这一甩")
+        assert_starts(2, 186 / FPS + 5.95 - 166 / FPS, source_line)
+        assert_starts(3, 871 / FPS + 31.0 - 851 / FPS, source_line)
+        assert_starts(4, 1425 / FPS + 0.2, explain_line)
+        assert_starts(7, 1884 / FPS + 0.1, explain_line)
+        assert_starts(11, 2124 / FPS + 30.0, source_line)
+
+        spans = [(start, start + duration) for _, start, duration, _ in texts]
+        self.assertEqual(spans, sorted(spans))
+        for (_, end), (next_start, _) in zip(spans, spans[1:]):
+            self.assertLessEqual(end, next_start)
+
+    def test_speed_shortens_the_timeline_but_not_the_source_range(self):
+        self.plan["segments"][2]["speed"] = 2
+        self.save_plan()
+        self.assertEqual(self.build().returncode, 0)
+        content = self.content()
+        segment = self.track(content, "footage")["segments"][2]
+        speeds = {item["id"]: item["speed"]
+                  for item in content["materials"]["speeds"]}
+        self.assertEqual(segment["speed"], 2.0)
+        self.assertEqual([speeds[ref] for ref in segment["extra_material_refs"]],
+                         [2.0])
+        # 源片上的入出点不变，成片上的时长减半，后面的段整体前移
+        self.assertAlmostEqual(segment["source_timerange"]["duration"],
+                               us(685 / FPS), delta=ONE_FRAME_US)
+        self.assertAlmostEqual(segment["target_timerange"]["duration"],
+                               us((28.38 - 5.55) / 2), delta=ONE_FRAME_US)
+        following = self.track(content, "footage")["segments"][3]
+        self.assertAlmostEqual(following["target_timerange"]["start"],
+                               us(186 / FPS + (28.38 - 5.55) / 2),
+                               delta=ONE_FRAME_US)
+
+    def test_broken_plan_stops_the_build_before_anything_is_written(self):
+        self.plan.pop("chapters")
+        self.save_plan()
+        result = self.build()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("chapters", result.stdout)
+        self.assertFalse(self.staging.exists())
+    def test_unreadable_caption_file_is_an_input_error(self):
+        (self.root / "narration" / "cues_crux_01.json").write_text(
+            "not json", encoding="utf-8")
+        result = self.build()
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("cues_crux_01.json", result.stdout)
+
+    def test_defaults_put_staging_next_to_the_plan_under_the_route_id(self):
+        result = _support.run_cli("build_draft.py", "--plan", self.plan_path)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue((self.staging / "draft_content.json").is_file())
+        self.assertEqual(self.content()["name"], "mellow-black-v3-example")
+        self.assertEqual(
+            _support.read_json(self.staging / "draft_meta_info.json")["draft_name"],
+            "mellow-black-v3-example")
+
+        result = _support.run_cli("build_draft.py", "--plan", self.plan_path,
+                                  "--name", "冒烟草稿")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.content()["name"], "冒烟草稿")
+
+
+if __name__ == "__main__":
+    unittest.main()
