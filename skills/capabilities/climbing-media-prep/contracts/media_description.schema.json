@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "climbing-media-prep/contracts/media_description.schema.json",
+  "title": "媒体描述",
+  "description": "一个媒体文件对外的描述：在哪、是哪一份字节、多长、显示多大、每秒几帧。由 climbing-media-prep 产出；草稿 plan 按源片内嵌它。字段固定为这六个，不多不少。",
+  "type": "object",
+  "properties": {
+    "path": {
+      "type": "string",
+      "minLength": 1,
+      "description": "文件的绝对路径；探测的是哪个文件就写哪个文件。"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "文件全部字节的 SHA-256，小写十六进制；媒体描述的身份键。"
+    },
+    "duration": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "时长，秒；取容器时长，缺时取视频流时长。"
+    },
+    "width": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "显示宽度（像素），已应用旋转。"
+    },
+    "height": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "显示高度（像素），已应用旋转。"
+    },
+    "fps": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "平均帧率（帧数 ÷ 时长）；缺时取基础帧率。"
+    }
+  },
+  "required": ["path", "sha256", "duration", "width", "height", "fps"],
+  "additionalProperties": false
+}
