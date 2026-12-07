@@ -9,7 +9,8 @@ from pathlib import Path
 
 from PIL import Image
 
-from support import FIXTURES, make_project, read_json, run_cli, write_json
+from support import (FIXTURES, bar_mid_row, make_project, opaque_span, read_json,
+                     run_cli, single_route_list, write_json)
 
 
 class GenCardsTests(unittest.TestCase):
@@ -21,12 +22,24 @@ class GenCardsTests(unittest.TestCase):
         self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
         self.out = self.project["assets_dir"]
 
+    def rebuild(self, collection):
+        """换一份清单：重写 collection.json，重出不带卡的 plan。"""
+        write_json(self.project["list_path"], collection)
+        built = run_cli("build_plan", self.project["list_path"])
+        self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
+
     def render(self, *extra):
         return run_cli("gen_cards", "--list", self.project["list_path"],
                        "--plan", self.project["plan_path"], "--out", self.out, *extra)
 
     def pngs(self, prefix):
         return sorted(self.out.glob("%s*.png" % prefix))
+
+    def card(self, prefix):
+        """按角色取那一张卡（断言只有一张），打开后返回。"""
+        paths = self.pngs(prefix)
+        self.assertEqual(len(paths), 1, "期望 %s* 恰好一张，实际 %s" % (prefix, paths))
+        return Image.open(paths[0])
 
     def test_cards_are_full_canvas(self):
         """章节卡都是全画布 1080×1920：叠加图层是透明 RGBA，片头标题卡是不透明 RGB。
@@ -52,6 +65,52 @@ class GenCardsTests(unittest.TestCase):
         with Image.open(self.out / "title_card.png") as card:
             self.assertEqual((card.width, card.height), (1080, 1920))
             self.assertEqual(card.mode, "RGB")
+
+    def test_two_equal_routes_split_the_bar_in_half(self):
+        """进度条左右各留 48 px，按各章的计划时长等比分宽：两条等长的线路各占一半。"""
+        collection = read_json(FIXTURES / "collection_list.valid.json")
+        # 第二章取 41.3 s（3.0–44.3），与第一章两段之和（22.83 + 18.47）等长
+        collection["routes"][1]["cuts"] = [
+            {"source": "difficulty", "in": 3.0, "out": 44.3}]
+        self.rebuild(collection)
+        result = self.render()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+        with self.card("bar_fill_black-v3") as first:
+            left, right = opaque_span(first)
+            self.assertEqual((left, right), (48, 538))
+        with self.card("bar_fill_white-510c") as second:
+            self.assertEqual(opaque_span(second)[0], 540)       # 画布正中
+
+    def test_one_route_fills_the_whole_bar(self):
+        """只有一条线路：填充条铺满 48 到 1032（末尾留 1.5 px 的段间隙），没有已播层。"""
+        self.rebuild(single_route_list())
+        result = self.render()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(sorted(path.name for path in self.out.glob("*.png")),
+                         ["bar_base.png", "bar_chip_black-v3.png",
+                          "bar_fill_black-v3.png"])
+        with self.card("bar_fill_black-v3") as fill:
+            self.assertIn(opaque_span(fill)[1], (1030, 1031))
+
+    def test_the_same_segment_at_three_stages(self):
+        """底图是未播（线路颜色、半透明 92），已播层与填充条是已播（242）；颜色取清单的 color。"""
+        result = self.render()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        y = bar_mid_row()
+        black, white = (0x1F, 0x1F, 0x1F), (0xF4, 0xF4, 0xF4)     # #1F1F1F、#F4F4F4
+        with self.card("bar_base") as base:
+            self.assertEqual(base.getpixel((100, y)), black + (92,))
+            self.assertEqual(base.getpixel((700, y)), white + (92,))
+        with self.card("bar_fill_black-v3") as first:
+            self.assertEqual(first.getpixel((100, y)), black + (242,))
+            self.assertEqual(first.getpixel((700, y))[3], 0)      # 填充条只画自己这一段
+        with self.card("bar_cum_white-510c") as played:
+            self.assertEqual(played.getpixel((100, y)), black + (242,))
+            self.assertEqual(played.getpixel((700, y))[3], 0)     # 第二章的已播层只画第一章
+        with self.card("bar_fill_white-510c") as second:
+            self.assertEqual(second.getpixel((700, y)), white + (242,))
+            self.assertEqual(second.getpixel((100, y))[3], 0)
 
 
 if __name__ == "__main__":

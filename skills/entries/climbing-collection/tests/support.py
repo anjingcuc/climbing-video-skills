@@ -130,3 +130,29 @@ def make_project(root: Path) -> dict:
         "plan_path": root / "draft" / "plan.json",
         "assets_dir": root / "draft" / "assets",
     }
+
+
+def single_route_list():
+    """只有一条线路、一个保留区间、没有开场的最小清单。"""
+    return {
+        "schema": "climbing_collection_list_v1",
+        "collection_id": "mellow-new-1207",
+        "series": "MELLOW · 新线",
+        "sources": [{"id": "boulder", "media": "assets/route-boulder.mp4",
+                     "subs": "subs/boulder"}],
+        "routes": [{"id": "black-v3", "title": "黑 V3", "short": "黑 V3",
+                    "color": "#1F1F1F",
+                    "cuts": [{"source": "boulder", "in": 5.55, "out": 28.38}]}],
+    }
+
+
+def bar_mid_row() -> int:
+    """进度条在画布顶部 y=34..51，取正中一行看各段的左右边界。"""
+    return 42
+
+
+def opaque_span(image, y=None):
+    """这一行里不透明像素的 (最左, 最右)；一行全透明返回 None。"""
+    y = bar_mid_row() if y is None else y
+    xs = [x for x in range(image.width) if image.getpixel((x, y))[3] > 0]
+    return (xs[0], xs[-1]) if xs else None

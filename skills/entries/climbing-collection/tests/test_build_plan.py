@@ -9,21 +9,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from support import FIXTURES, make_project, norm, read_json, run_cli, schema, validate, write_json
-
-
-def single_route_list():
-    """只有一条线路、一个保留区间的最小清单。"""
-    return {
-        "schema": "climbing_collection_list_v1",
-        "collection_id": "mellow-new-1207",
-        "series": "MELLOW · 新线",
-        "sources": [{"id": "boulder", "media": "assets/route-boulder.mp4",
-                     "subs": "subs/boulder"}],
-        "routes": [{"id": "black-v3", "title": "黑 V3", "short": "黑 V3",
-                    "color": "#1F1F1F",
-                    "cuts": [{"source": "boulder", "in": 5.55, "out": 28.38}]}],
-    }
+from support import (FIXTURES, make_project, norm, read_json, run_cli, schema,
+                     single_route_list, validate, write_json)
 
 
 class BuildPlanTests(unittest.TestCase):
