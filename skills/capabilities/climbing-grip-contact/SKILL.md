@@ -12,6 +12,7 @@ description: GRIP 引擎识别全线岩点与颜色候选，结合姿态输出�
 
 - 源片固定机位。岩点、姿态账本、视频是同一画面尺寸；坐标一律是显示像素，原点在左上，y 向下。
 - 取一帧岩壁完整可见、攀爬者不在墙上的画面（通常是起步前的第一帧）：`climbing-media-prep` 的 `frames`。
+- 姿态：`climbing-pose-tracking` 的 `pose/biomech.json`（已过它的 `check biomech`）。
 - GRIP 引擎 `climb-cli`：`--grip-cli` 显式给，缺省回退环境变量 `CLIMBING_GRIP_CLI`；本机位置见运行工作区 AGENTS.md 的依赖表。
 - 一律经 `scripts/run.py`：`python scripts/run.py <命令> …`，`<命令> --help` 看参数。需要 numpy、OpenCV、jsonschema。
 - 产物写进项目目录的 `holds/`，下文记作 `<项目>/holds/`。
@@ -20,13 +21,17 @@ description: GRIP 引擎识别全线岩点与颜色候选，结合姿态输出�
 
 1. **识点**：`python scripts/run.py holds <帧> -o <项目>/holds/holds.json --session <项目>/work/grip_session`。
    完成判据：退出码 0；打印的岩点数与颜色簇合理（整面墙几十到几百个点、颜色名对得上墙上真实的线路色）。
-2. **过门禁**：`python scripts/run.py check holds <项目>/holds/holds.json`，打印 OK。
+2. **判接触**：`python scripts/run.py contacts <项目>/holds/holds.json <项目>/pose/biomech.json -o <项目>/holds/contacts.jsonl --ledger <项目>/pose/pose.jsonl`。
+   完成判据：退出码 0；打印的 unknown 不占大头（攀爬者全程在画面里时通常一两成），on 多于 off。
+   垫子在画面更低处、脚站在垫上却被记成离开：加 `--ground-frac`（踝低于画面高度的这一比例算站在垫上）。
+3. **过门禁**：`python scripts/run.py check holds <项目>/holds/holds.json`、`check contacts <项目>/holds/contacts.jsonl --holds <项目>/holds/holds.json`，两个都打印 OK。
 
 ## 契约
 
 schema 在 `contracts/`，字段含义、来源与例外写在 references/contract.md（何时读：写消费这些产物的代码时；要改 schema 时）。
 
 - `contracts/holds.schema.json`——岩点：一帧上全部岩点与颜色候选，显示像素坐标。`holds` 的输出。
+- `contracts/contacts.schema.json`——接触：逐帧逐肢的接触三态，JSON Lines（首行 meta，之后每帧一行）。**接触三态只在这里定义**；`contacts` 的输出。
 
 退出码：0 成功；1 门禁不过（`check`）；2 输入错误（参数、文件不存在、画面尺寸对不上）；3 工具失败（GRIP 退出非零、会话的分析参数不是 3200）。
 
@@ -37,10 +42,13 @@ schema 在 `contracts/`，字段含义、来源与例外写在 references/contra
 
 ## 核对
 
-- `holds.json` 过 `check`；抽看一帧叠加图：岩点框落在岩点上，线路颜色的簇里是那条线的点。
+- 两个产物都过 `check`。
+- 抽看几帧叠加图：岩点框落在岩点上；判「接触」的时刻手脚在点上，判「离开」的时刻手脚确实悬空，判「未知」的时刻是没检出关节。
 
 ## 排错
 
 - `GRIP analyze exited …`：引擎本身失败，看括号里的 stderr；多半是帧文件不是 RGB 图片。
 - `the session was analysed with --max-dim 1600`：会话是旧的，加 `--reanalyse`。
 - 岩点数是 0 或只有个位数：取的帧不对（人挡住了墙、特写、地面），换一帧。
+- `the pose ledger is …x… but the holds frame is …x…`：姿态与岩点帧不是同一画面，检查取帧与姿态是否来自同一条源片。
+- `only …% of the frames have a pose`：主跟踪跟丢了或选错了，回 `climbing-pose-tracking` 重选。

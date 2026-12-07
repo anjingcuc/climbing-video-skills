@@ -16,9 +16,17 @@ try:
 except ImportError:  # pragma: no cover - the base interpreter has it
     jsonschema = None
 
+import grip_common  # noqa: E402
+import grip_validate  # noqa: E402
+
 
 def fixture(name):
     return json.loads((FIXTURES / name).read_text(encoding="utf-8"))
+
+
+def fixture_lines(name):
+    text = (FIXTURES / name).read_text(encoding="utf-8")
+    return [json.loads(line) for line in text.splitlines() if line.strip()]
 
 
 def schema(name):
@@ -62,6 +70,58 @@ class HoldsContract(unittest.TestCase):
         doc = fixture("holds.valid.json")
         doc["holds"][0]["area"] = 0
         self.assertTrue(self.errors(doc))
+
+
+@unittest.skipUnless(jsonschema, "needs jsonschema (base interpreter)")
+class ContactsContract(unittest.TestCase):
+    def setUp(self):
+        self.lines = fixture_lines("contacts.valid.jsonl")
+        self.validator = jsonschema.Draft202012Validator(schema("contacts.schema.json"))
+
+    def errors(self, line):
+        return [e.message for e in self.validator.iter_errors(line)]
+
+    def changed(self, index, mutate):
+        lines = copy.deepcopy(self.lines)
+        mutate(lines[index])
+        return self.errors(lines[index])
+
+    def test_good_sample_passes_line_by_line(self):
+        self.assertEqual([self.errors(line) for line in self.lines], [[], [], [], []])
+
+    def test_bad_sample_is_rejected(self):
+        lines = fixture_lines("contacts.invalid.jsonl")
+        self.assertEqual(self.errors(lines[0]), [])                      # the meta line itself is fine
+        self.assertTrue(self.errors(lines[1]))
+
+    def test_unknown_is_never_off_and_on_needs_a_hold(self):
+        self.assertTrue(self.changed(2, lambda f: f["rh"].update(status="off", reason="no_pose")))   # frame 1: no pose is not flight
+        self.assertTrue(self.changed(2, lambda f: f["lh"].update(hold_id=None)))                    # on, on nothing
+        self.assertTrue(self.changed(2, lambda f: f["lf"].update(reason="grip")))                   # ground under a grip label
+        self.assertEqual(self.changed(3, lambda f: f["lf"].update(hold_id="inf_rf_9")), [])      # frame 2: the schema cannot see which limb; the gate can
+        meta, *frames = copy.deepcopy(self.lines)
+        frames[2]["lf"]["hold_id"] = "inf_rf_9"
+        meta["anchors"].append({"id": "inf_rf_9", "limb": "rf", "t0": 0.0, "t1": 0.5, "x": 1.0, "y": 1.0,
+                                "r": 1.0, "bbox": [0.0, 0.0, 2.0, 2.0], "n_frames": 1})
+        self.assertTrue(any("belongs to rf" in err for err in grip_validate.validate_contacts(meta, frames)))
+        self.assertEqual(self.changed(3, lambda f: f["rh"].update(reason="pass_through")), [])      # an honest relabel
+
+    def test_without_a_pose_nothing_is_claimed(self):
+        self.assertTrue(self.changed(1, lambda f: f["lf"].update(status="on", reason="ground", hold_id="ground")))
+        self.assertTrue(self.changed(1, lambda f: f.update(climbing=True)))
+        self.assertTrue(self.changed(1, lambda f: f["lh"].update(reason="keypoint")))              # one reason for the whole frame
+
+    def test_every_threshold_is_recorded(self):
+        self.assertTrue(self.changed(0, lambda m: m["params"].pop("ground_frac")))
+        self.assertTrue(self.changed(0, lambda m: m["stats"]["limbs"].pop("rf")))
+        self.assertTrue(self.changed(0, lambda m: m.update(reviewed=[])))                          # no field nobody defined
+
+    def test_good_sample_passes_the_gate(self):
+        meta, *frames = self.lines
+        self.assertEqual(grip_validate.validate_contacts(meta, frames), [])
+        frames[2]["lh"] = {"status": "on", "reason": "ground", "hold_id": "ground",
+                           "nearest_hold_id": 96, "edge_d": 10.0}                                   # a hand has no ground: the gate's job
+        self.assertTrue(any("lh has no ground" in err for err in grip_validate.validate_contacts(meta, frames)))
 
 
 if __name__ == "__main__":

@@ -18,6 +18,7 @@ import sys
 import grip_common as common
 
 MIN_HOLDS = 10      # fewer usable holds than this means GRIP saw the wrong thing (a person, the floor, a close-up)
+MIN_POSE = 0.5      # the climber must be in at least this share of the frames for contacts to mean anything
 
 
 def main(argv=None):
@@ -29,6 +30,11 @@ def main(argv=None):
     holds = sub.add_parser("holds", help="岩点清单 holds.json")
     holds.add_argument("path")
     holds.add_argument("--min-holds", type=int, default=MIN_HOLDS, help=f"至少多少个可用岩点（默认 {MIN_HOLDS}）")
+    contacts = sub.add_parser("contacts", help="逐肢接触三态 contacts.jsonl")
+    contacts.add_argument("path")
+    contacts.add_argument("--holds", help="holds.json：核对接触到的岩点 id 都是它的可用岩点")
+    contacts.add_argument("--min-pose", type=float, default=MIN_POSE,
+                          help=f"有姿态的帧至少占多少（默认 {MIN_POSE}）")
     args = parser.parse_args(argv)
     try:
         if args.product == "holds":
@@ -38,13 +44,23 @@ def main(argv=None):
             if usable < args.min_holds:
                 errs.append(f"holds: only {usable} usable holds < {args.min_holds}: GRIP did not see the wall "
                             "(wrong frame, the climber covering it, or a close-up)")
-            label, summary = "holds", f"{len(doc.get('holds') or [])} holds, {usable} usable, {len(doc.get('clusters') or [])} clusters"
+            label = "holds"
+            summary = f"{len(doc.get('holds') or [])} holds, {usable} usable, {len(doc.get('clusters') or [])} clusters"
+        else:
+            meta, *frames = common.read_jsonl(args.path)
+            errs = validate_contacts(meta, frames, common.read_json(args.holds) if args.holds else None, args.min_pose)
+            stats = meta.get("stats") if isinstance(meta, dict) else None
+            label = "contacts"
+            summary = f"{len(frames)} frames, {stats.get('pose_frames') if stats else '?'} with pose"
     except common.InputError as exc:
         print(f"run.py check: {exc}", file=sys.stderr)
         return 2
     except common.ToolError as exc:
         print(f"run.py check: {exc}", file=sys.stderr)
         return 3
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        print(f"run.py check: malformed product ({exc!r})", file=sys.stderr)
+        return 2
     if errs:
         for err in errs:
             print(f"FAIL {err}")
@@ -90,4 +106,65 @@ def validate_holds(doc):
     analysis = doc["source"]["size"]["analysis"]
     if max(analysis) > doc["source"]["params"]["max_dim"] or min(analysis) <= 0:
         errs.append(f"holds: analysis size {analysis} exceeds max_dim {doc['source']['params']['max_dim']}")
+    return errs
+
+
+def validate_contacts(meta, frames, holds_doc=None, min_pose=0.5):
+    """Every line conforms, lines are in order, hold ids resolve, an anchor is
+    used only by its own limb within its span, stats tally, the climber is seen enough."""
+    validator = common.schema_validator(common.load_schema("contacts.schema.json"))
+    errs = [f"contacts: {m}" for m in (f"{'/'.join(str(p) for p in e.absolute_path) or '<root>'}: {e.message}"
+                                        for e in validator.iter_errors(meta))]
+    for i, frame in enumerate(frames):
+        if frame.get("kind") != "frame" or frame.get("i") != i:
+            errs.append(f"contacts: line {i + 2} is not frame {i} (kind {frame.get('kind')!r}, i {frame.get('i')!r})")
+        errs += [f"contacts: line {i + 2}: {m}" for m in (f"{'/'.join(str(p) for p in e.absolute_path) or '<root>'}: {e.message}"
+                                                          for e in validator.iter_errors(frame))]
+    if errs or meta.get("kind") != "meta":
+        return errs
+    if meta["n_frames"] != len(frames):
+        errs.append(f"contacts: meta n_frames {meta['n_frames']} != {len(frames)} frame lines")
+    usable = {h["id"] for h in holds_doc["holds"] if h["usable"]} if holds_doc else None
+    anchors = {a["id"]: a for a in meta["anchors"]}
+    counts = {c: {"on": 0, "off": 0, "unknown": 0} for c in common.LIMBS}
+    ground, dwell, pose_frames = {"lf": 0, "rf": 0}, {"lf": 0, "rf": 0}, 0
+    for i, frame in enumerate(frames):
+        pose_frames += bool(frame["pose"])
+        for limb, e in ((c, frame[c]) for c in common.LIMBS):
+            counts[limb][e["status"]] += 1
+            if limb in ground:
+                ground[limb] += e["reason"] == "ground"
+                dwell[limb] += e["reason"] == "dwell"
+            hid = e["hold_id"]
+            if isinstance(hid, int) and usable is not None and hid not in usable:
+                errs.append(f"contacts: frame {i}: {limb} is on hold {hid}, which is not a usable hold of holds.json")
+            if isinstance(hid, str) and hid.startswith("inf_"):
+                anchor = anchors.get(hid)
+                if anchor is None:
+                    errs.append(f"contacts: frame {i}: {limb} is on anchor {hid}, which the meta record does not list")
+                elif anchor["limb"] != limb:
+                    errs.append(f"contacts: frame {i}: {limb} is on anchor {hid}, which belongs to {anchor['limb']}")
+                elif not anchor["t0"] - 1e-6 <= frame["t"] <= anchor["t1"] + 1e-6:
+                    errs.append(f"contacts: frame {i} (t={frame['t']}) is on anchor {hid} outside its span {anchor['t0']}-{anchor['t1']}")
+            if hid == "ground" and limb not in ground:
+                errs.append(f"contacts: frame {i}: {limb} has no ground")
+            near = e["nearest_hold_id"]
+            if near is not None and usable is not None and near not in usable:
+                errs.append(f"contacts: frame {i}: {limb} names nearest hold {near}, which is not a usable hold of holds.json")
+    stats = meta["stats"]
+    if stats["pose_frames"] != pose_frames:
+        errs.append(f"contacts: stats.pose_frames {stats['pose_frames']} != {pose_frames} frames with a pose")
+    for limb in common.LIMBS:
+        if stats["limbs"][limb] != counts[limb]:
+            errs.append(f"contacts: stats.limbs.{limb} {stats['limbs'][limb]} != counted {counts[limb]}")
+    if stats["ground_frames"] != ground:
+        errs.append(f"contacts: stats.ground_frames {stats['ground_frames']} != counted {ground}")
+    if stats["dwell_frames"] != dwell:
+        errs.append(f"contacts: stats.dwell_frames {stats['dwell_frames']} != counted {dwell}")
+    for anchor in meta["anchors"]:
+        if anchor["t0"] > anchor["t1"]:
+            errs.append(f"contacts: anchor {anchor['id']} ends before it begins ({anchor['t0']} > {anchor['t1']})")
+    if frames and pose_frames / len(frames) < min_pose:
+        errs.append(f"contacts: only {pose_frames / len(frames):.0%} of the frames have a pose < {min_pose:.0%}: "
+                    "the climber is absent for most of the clip (another track, or the track broke in two)")
     return errs

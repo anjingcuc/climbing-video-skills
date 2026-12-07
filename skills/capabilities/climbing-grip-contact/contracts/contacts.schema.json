@@ -1,0 +1,219 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:climbing-grip-contact:contacts",
+  "title": "contacts",
+  "description": "The contact tri-state of each limb in every frame of a clip, as JSON Lines: the first line is the meta record, every following line is one frame (frame i is line i+1). Each line validates against this schema on its own; the order of the lines is the job of `check contacts`. The tri-state: on = the limb's tip is on a hold (grip), on the mat (ground), or parked where no hold was found (dwell); off = a localised tip is out of reach of every usable hold (away) or passing one too fast to be planted (pass_through); unknown = nothing can be said (no_pose, keypoint, no_holds). Unknown is never off: it counts for nothing when deciding whether a limb left the wall.",
+  "oneOf": [ { "$ref": "#/$defs/meta" }, { "$ref": "#/$defs/frame" } ],
+  "$defs": {
+    "size": { "type": "integer", "minimum": 1 },
+    "xy": {
+      "type": "array",
+      "prefixItems": [ { "type": "number" }, { "type": "number" } ],
+      "items": false,
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "bbox": {
+      "description": "[x0, y0, x1, y1] in display px",
+      "type": "array",
+      "prefixItems": [ { "type": "number" }, { "type": "number" }, { "type": "number" }, { "type": "number" } ],
+      "items": false,
+      "minItems": 4,
+      "maxItems": 4
+    },
+    "evidence": {
+      "description": "What one limb did in one frame",
+      "type": "object",
+      "properties": {
+        "status": { "enum": [ "on", "off", "unknown" ] },
+        "reason": {
+          "description": "on: grip = tip on a GRIP hold; ground = foot below the mat line; dwell = foot parked off every hold. off: away = localised tip out of reach of every usable hold; pass_through = over a hold but too fast to be planted. unknown: no_pose = the frame has no pose; keypoint = that joint was not localised; no_holds = no usable hold to measure against",
+          "enum": [ "grip", "ground", "dwell", "away", "pass_through", "no_pose", "keypoint", "no_holds" ]
+        },
+        "hold_id": {
+          "description": "What the limb is on when status is on; null otherwise. An integer is a GRIP hold id (holds.json); \"ground\" is the mat; inf_<limb>_<frame> is an inferred foothold listed in the meta record's anchors",
+          "oneOf": [
+            { "type": "null" },
+            { "type": "integer", "minimum": 0 },
+            { "const": "ground" },
+            { "type": "string", "pattern": "^inf_(lh|rh|lf|rf)_[0-9]+$" }
+          ]
+        },
+        "nearest_hold_id": {
+          "description": "The usable GRIP hold closest to the tip in this frame, for the audit; null when the tip is not localised or there is no usable hold",
+          "type": [ "integer", "null" ],
+          "minimum": 0
+        },
+        "edge_d": {
+          "description": "Distance in px from the tip to the box of nearest_hold_id (0 inside it); null when nearest_hold_id is null",
+          "type": [ "number", "null" ],
+          "minimum": 0
+        }
+      },
+      "required": [ "status", "reason", "hold_id", "nearest_hold_id", "edge_d" ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": { "properties": { "status": { "const": "on" } }, "required": [ "status" ] },
+          "then": { "properties": { "hold_id": { "not": { "type": "null" } }, "reason": { "enum": [ "grip", "ground", "dwell" ] } } },
+          "else": { "properties": { "hold_id": { "type": "null" } } }
+        },
+        {
+          "if": { "properties": { "status": { "const": "off" } }, "required": [ "status" ] },
+          "then": { "properties": { "reason": { "enum": [ "away", "pass_through" ] } } }
+        },
+        {
+          "if": { "properties": { "status": { "const": "unknown" } }, "required": [ "status" ] },
+          "then": { "properties": { "reason": { "enum": [ "no_pose", "keypoint", "no_holds" ] }, "nearest_hold_id": { "type": "null" }, "edge_d": { "type": "null" } } }
+        },
+        {
+          "if": { "properties": { "hold_id": { "type": "integer" } }, "required": [ "hold_id" ] },
+          "then": { "properties": { "reason": { "const": "grip" } } }
+        },
+        {
+          "if": { "properties": { "hold_id": { "const": "ground" } }, "required": [ "hold_id" ] },
+          "then": { "properties": { "reason": { "const": "ground" } } }
+        },
+        {
+          "if": { "properties": { "hold_id": { "type": "string", "pattern": "^inf_" } }, "required": [ "hold_id" ] },
+          "then": { "properties": { "reason": { "const": "dwell" } } }
+        }
+      ]
+    },
+    "noPose": {
+      "description": "Without a pose every limb is unknown for that reason and nothing else is claimed",
+      "type": "object",
+      "properties": {
+        "status": { "const": "unknown" },
+        "reason": { "const": "no_pose" },
+        "hold_id": { "type": "null" },
+        "nearest_hold_id": { "type": "null" },
+        "edge_d": { "type": "null" }
+      }
+    },
+    "limbs": {
+      "type": "object",
+      "properties": { "lh": { "$ref": "#/$defs/evidence" }, "rh": { "$ref": "#/$defs/evidence" }, "lf": { "$ref": "#/$defs/evidence" }, "rf": { "$ref": "#/$defs/evidence" } },
+      "required": [ "lh", "rh", "lf", "rf" ],
+      "additionalProperties": false
+    },
+    "frame": {
+      "type": "object",
+      "properties": {
+        "kind": { "const": "frame" },
+        "i": { "description": "Frame number; line i+2 of the file", "type": "integer", "minimum": 0 },
+        "t": { "description": "Time in seconds, as in the biomechanics summary", "type": "number", "minimum": 0 },
+        "pose": { "description": "Whether the main track has a pose in this frame", "type": "boolean" },
+        "climbing": { "description": "Whether the climber is on the wall in this frame (the biomechanics summary's climbing); false on the mat or without a pose", "type": "boolean" },
+        "lh": { "$ref": "#/$defs/evidence" },
+        "rh": { "$ref": "#/$defs/evidence" },
+        "lf": { "$ref": "#/$defs/evidence" },
+        "rf": { "$ref": "#/$defs/evidence" }
+      },
+      "required": [ "kind", "i", "t", "pose", "climbing", "lh", "rh", "lf", "rf" ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": { "properties": { "pose": { "const": false } }, "required": [ "pose" ] },
+          "then": {
+            "properties": {
+              "climbing": { "const": false },
+              "lh": { "$ref": "#/$defs/noPose" },
+              "rh": { "$ref": "#/$defs/noPose" },
+              "lf": { "$ref": "#/$defs/noPose" },
+              "rf": { "$ref": "#/$defs/noPose" }
+            }
+          }
+        }
+      ]
+    },
+    "anchor": {
+      "description": "An inferred foothold: where a foot was parked for at least dwell_window_s without any usable hold there",
+      "type": "object",
+      "properties": {
+        "id": { "description": "inf_<limb>_<first frame>; contacts refer to it as hold_id", "type": "string", "pattern": "^inf_(lh|rh|lf|rf)_[0-9]+$" },
+        "limb": { "enum": [ "lf", "rf" ] },
+        "t0": { "description": "When the foot settled", "type": "number", "minimum": 0 },
+        "t1": { "description": "When it left (end of the last run merged into this anchor)", "type": "number", "minimum": 0 },
+        "x": { "description": "Median tip position while parked", "type": "number" },
+        "y": { "type": "number" },
+        "r": { "description": "Radius to draw around it, 0.12 torso lengths", "type": "number", "exclusiveMinimum": 0 },
+        "bbox": { "description": "The square of that radius around (x, y)", "$ref": "#/$defs/bbox" },
+        "n_frames": { "description": "Frames counted as parked on it", "type": "integer", "minimum": 1 }
+      },
+      "required": [ "id", "limb", "t0", "t1", "x", "y", "r", "bbox", "n_frames" ],
+      "additionalProperties": false
+    },
+    "feetCounts": {
+      "type": "object",
+      "properties": { "lf": { "type": "integer", "minimum": 0 }, "rf": { "type": "integer", "minimum": 0 } },
+      "required": [ "lf", "rf" ],
+      "additionalProperties": false
+    },
+    "statusCounts": {
+      "type": "object",
+      "properties": { "on": { "type": "integer", "minimum": 0 }, "off": { "type": "integer", "minimum": 0 }, "unknown": { "type": "integer", "minimum": 0 } },
+      "required": [ "on", "off", "unknown" ],
+      "additionalProperties": false
+    },
+    "meta": {
+      "type": "object",
+      "properties": {
+        "kind": { "const": "meta" },
+        "schema": { "const": "climbing_contacts_v1" },
+        "source": {
+          "type": "object",
+          "properties": {
+            "holds": { "type": "string", "minLength": 1 },
+            "biomech": { "type": "string", "minLength": 1 },
+            "ledger": { "description": "The pose ledger whose frame size and rate were checked against the holds frame; null when none was given", "type": [ "string", "null" ] }
+          },
+          "required": [ "holds", "biomech", "ledger" ],
+          "additionalProperties": false
+        },
+        "width": { "description": "Frame width in px (that of the holds); the unit of every coordinate", "$ref": "#/$defs/size" },
+        "height": { "description": "Frame height in px", "$ref": "#/$defs/size" },
+        "fps": { "description": "Frames per second of the pose ledger", "type": "number", "exclusiveMinimum": 0 },
+        "n_frames": { "description": "Number of frame lines that follow", "type": "integer", "minimum": 0 },
+        "torso_px": { "description": "Body unit (the biomechanics summary's torso_px) the radii are scaled by", "type": "number", "exclusiveMinimum": 0 },
+        "params": {
+          "description": "The thresholds the tri-state was computed with",
+          "type": "object",
+          "properties": {
+            "enter_hand": { "description": "How far in torso lengths a wrist may be from a hold's box and still be on it", "type": "number", "exclusiveMinimum": 0 },
+            "enter_foot": { "description": "The same for an ankle", "type": "number", "exclusiveMinimum": 0 },
+            "max_on_speed": { "description": "Fastest a tip may move (torso lengths / s) and still count as on, unless the support proxy is latched", "type": "number", "exclusiveMinimum": 0 },
+            "pass_speed": { "description": "A foot's touch on a hold that lasts at most pass_frames frames with the tip faster than this on every frame is a pass-through", "type": "number", "minimum": 0 },
+            "pass_frames": { "type": "integer", "minimum": 1 },
+            "bridge_frames": { "description": "Off frames between two contacts on the same hold, at most this many, become contacts too", "type": "integer", "minimum": 0 },
+            "ground_frac": { "description": "A foot whose ankle is below this fraction of the frame height is on the mat", "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+            "dwell_window_s": { "description": "A foot off every hold that stays within dwell_range for every window of this length is parked on an inferred foothold", "type": "number", "exclusiveMinimum": 0 },
+            "dwell_range": { "description": "Excursion allowed per axis inside a dwell window, in torso lengths", "type": "number", "exclusiveMinimum": 0 }
+          },
+          "required": [ "enter_hand", "enter_foot", "max_on_speed", "pass_speed", "pass_frames", "bridge_frames", "ground_frac", "dwell_window_s", "dwell_range" ],
+          "additionalProperties": false
+        },
+        "anchors": { "description": "Inferred footholds, by limb then time", "type": "array", "items": { "$ref": "#/$defs/anchor" } },
+        "stats": {
+          "type": "object",
+          "properties": {
+            "pose_frames": { "description": "Frames in which the main track has a pose", "type": "integer", "minimum": 0 },
+            "ground_frames": { "description": "Per foot, frames on the mat", "$ref": "#/$defs/feetCounts" },
+            "dwell_frames": { "description": "Per foot, frames on an inferred foothold", "$ref": "#/$defs/feetCounts" },
+            "limbs": {
+              "description": "Per limb, how many frames ended in each status (the three add up to n_frames)",
+              "type": "object",
+              "properties": { "lh": { "$ref": "#/$defs/statusCounts" }, "rh": { "$ref": "#/$defs/statusCounts" }, "lf": { "$ref": "#/$defs/statusCounts" }, "rf": { "$ref": "#/$defs/statusCounts" } },
+              "required": [ "lh", "rh", "lf", "rf" ],
+              "additionalProperties": false
+            }
+          },
+          "required": [ "pose_frames", "ground_frames", "dwell_frames", "limbs" ],
+          "additionalProperties": false
+        }
+      },
+      "required": [ "kind", "schema", "source", "width", "height", "fps", "n_frames", "torso_px", "params", "anchors", "stats" ],
+      "additionalProperties": false
+    }
+  }
+}

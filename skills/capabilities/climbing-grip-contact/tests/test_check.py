@@ -9,8 +9,10 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
-from support import FIXTURES, SKILL  # noqa: F401  (path setup)
+from support import FIXTURES, SKILL, biomech, holds_doc  # noqa: F401  (path setup)
 
+import grip_common  # noqa: E402  (support put scripts/ on sys.path)
+import grip_contacts  # noqa: E402
 import grip_validate  # noqa: E402  (support put scripts/ on sys.path)
 
 
@@ -25,6 +27,9 @@ def write(tmp, doc, name="holds.json"):
     path = Path(tmp) / name
     path.write_text(json.dumps(doc), encoding="utf-8")
     return path
+
+
+FAR = (20, 20, 0.0)              # 113 px from hold A: off every hold
 
 
 class CheckHolds(unittest.TestCase):
@@ -76,6 +81,84 @@ class CheckHolds(unittest.TestCase):
         code, text = run(["holds", Path(self.tmp) / "nope.json"])
         self.assertEqual(code, 2)
         self.assertIn("nope.json", text)
+
+
+class CheckContacts(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+
+    def product(self, spec, holds=None):
+        """A contacts.jsonl written by the engine from a hand-made clip; (path, holds path)."""
+        holds_path = write(self.tmp, holds or holds_doc())
+        biomech_path = write(self.tmp, biomech(spec), "biomech.json")
+        out = self.tmp / "contacts.jsonl"
+        buf_out, buf_err = io.StringIO(), io.StringIO()
+        with redirect_stdout(buf_out), redirect_stderr(buf_err):
+            code = grip_contacts.main([str(holds_path), str(biomech_path), "-o", str(out)])
+        self.assertEqual(code, 0, buf_out.getvalue() + buf_err.getvalue())
+        return out, holds_path
+
+    def rewrite(self, out, mutate):
+        lines = [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines()]
+        mutate(lines)
+        out.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
+
+    def gate(self, out, holds, *flags):
+        return run(["contacts", out, "--holds", holds, *flags])
+
+    def test_good_product_passes(self):
+        out, holds = self.product([{"lh": (110, 110, 0.0)}] * 12)
+        code, text = self.gate(out, holds)
+        self.assertEqual(code, 0, text)
+        self.assertIn("OK contacts: 12 frames, 12 with pose", text)
+
+    def test_lines_out_of_order_fail(self):
+        out, holds = self.product([{"lh": (110, 110, 0.0)}, {"lh": (20, 20, 0.0)}, {"rh": FAR}])
+        self.rewrite(out, lambda lines: lines.__setitem__(slice(2, 4), [lines[3], lines[2]]))
+        code, text = self.gate(out, holds, "--min-pose", "0")
+        self.assertEqual(code, 1)
+        self.assertIn("line 3 is not frame 1 (kind 'frame', i 2)", text)
+
+    def test_a_contact_on_a_hold_nobody_detected_fails(self):
+        out, holds = self.product([{"lh": (110, 110, 0.0)}] * 4)
+        self.rewrite(out, lambda lines: lines[1]["lh"].update(hold_id=99, nearest_hold_id=99))
+        code, text = self.gate(out, holds)
+        self.assertEqual(code, 1)
+        self.assertIn("frame 0: lh is on hold 99, which is not a usable hold of holds.json", text)
+
+    def test_an_anchor_nobody_listed_fails(self):
+        out, holds = self.product([{"lh": (110, 110, 0.0)}] * 4)
+        self.rewrite(out, lambda lines: lines[1]["rf"].update(status="on", reason="dwell", hold_id="inf_rf_0"))
+        code, text = self.gate(out, holds)
+        self.assertEqual(code, 1)
+        self.assertIn("frame 0: rf is on anchor inf_rf_0, which the meta record does not list", text)
+
+    def test_stats_that_do_not_tally_fail(self):
+        out, holds = self.product([{"lh": (110, 110, 0.0)}] * 4)
+        self.rewrite(out, lambda lines: lines[0]["stats"]["limbs"]["lh"].update(on=3, off=1))
+        code, text = self.gate(out, holds)
+        self.assertEqual(code, 1)
+        self.assertIn("stats.limbs.lh {'on': 3, 'off': 1, 'unknown': 0} != counted {'on': 4, 'off': 0, 'unknown': 0}", text)
+
+    def test_a_clip_mostly_without_pose_fails_the_bar(self):
+        out, holds = self.product([None] * 6 + [{"lh": (110, 110, 0.0)}] * 4)       # 4 of 10 frames have a pose
+        code, text = self.gate(out, holds)
+        self.assertEqual(code, 1)
+        self.assertIn("only 40% of the frames have a pose < 50%", text)
+        code, text = self.gate(out, holds, "--min-pose", "0.3")
+        self.assertEqual(code, 0, text)
+
+    def test_schema_breach_fails(self):
+        out, holds = self.product([{"lh": (110, 110, 0.0)}] * 4)
+        self.rewrite(out, lambda lines: lines[1]["lh"].update(status="off", reason="no_pose"))
+        code, text = self.gate(out, holds)
+        self.assertEqual(code, 1)
+        self.assertIn("line 2", text)
+
+    def test_missing_file_is_an_input_error(self):
+        code, text = run(["contacts", Path(self.tmp) / "nope.jsonl"])
+        self.assertEqual(code, 2)
+        self.assertIn("nope.jsonl", text)
 
 
 if __name__ == "__main__":

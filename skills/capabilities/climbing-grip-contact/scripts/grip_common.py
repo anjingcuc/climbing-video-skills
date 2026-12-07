@@ -19,6 +19,7 @@ LIMBS = ("lh", "rh", "lf", "rf")          # left hand, right hand, left foot, ri
 HOLDS_SCHEMA = "climbing_holds_v1"
 CONTACTS_SCHEMA = "climbing_contacts_v1"
 REVEAL_SCHEMA = "climbing_reveal_v1"
+BIOMECH_SCHEMA = "climbing_biomech_v1"    # climbing-pose-tracking's product this skill reads
 CONTRACTS = Path(__file__).resolve().parent.parent / "contracts"
 
 ENV_GRIP_CLI = "CLIMBING_GRIP_CLI"
@@ -56,7 +57,11 @@ def write_json(path, obj, indent=None):
 
 def read_jsonl(path):
     records = []
-    with open(path, "r", encoding="utf-8") as handle:
+    try:
+        handle = open(path, "r", encoding="utf-8")
+    except OSError as exc:
+        raise InputError(f"cannot read {path}: {exc.strerror or exc}") from exc
+    with handle:
         for number, line in enumerate(handle, 1):
             line = line.strip()
             if not line:
@@ -90,15 +95,20 @@ def load_schema(filename):
     return read_json(CONTRACTS / filename)
 
 
-def schema_errors(schema, instance):
-    """Messages for every way `instance` violates `schema`; empty when it conforms.
+def schema_validator(schema):
+    """A Draft 2020-12 validator built once (validate many records against it).
     Needs jsonschema (the base interpreter has it)."""
     try:
         import jsonschema
     except ImportError as exc:  # pragma: no cover - environment dependent
         raise ToolError("schema validation needs the jsonschema package in this Python") from exc
+    return jsonschema.Draft202012Validator(schema)
+
+
+def schema_errors(schema, instance):
+    """Messages for every way `instance` violates `schema`; empty when it conforms."""
     return [f"{'/'.join(str(p) for p in error.absolute_path) or '<root>'}: {error.message}"
-            for error in jsonschema.Draft202012Validator(schema).iter_errors(instance)]
+            for error in schema_validator(schema).iter_errors(instance)]
 
 
 def hex_color(rgb):

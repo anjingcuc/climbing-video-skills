@@ -127,3 +127,44 @@ def set_stub(folder, **kwargs):
         (folder / "state.json").write_text(json.dumps(kwargs["state"]), encoding="utf-8")
     if "stdout" in kwargs:
         (folder / "stdout.json").write_text(json.dumps(kwargs["stdout"], ensure_ascii=False), encoding="utf-8")
+
+
+# ---- synthetic pose + holds for the contact tests -------------------------
+# A 400x600 frame; the climber's torso is 100 px, so the enter radii are
+# 18 px for a hand and 27 px for a foot, and the mat starts at y = 540.
+B_WIDTH, B_HEIGHT, B_TORSO, B_FPS = 400, 600, 100.0, 10.0
+LIMBS = ("lh", "rh", "lf", "rf")
+HOLD_A, HOLD_B, HOLD_TINY, HOLD_LOW = (1, [100, 100, 120, 120]), (2, [200, 300, 220, 320]), \
+    (3, [300, 100, 302, 102]), (4, [190, 550, 210, 570])
+STANDARD_HOLDS = [HOLD_A, HOLD_B, (HOLD_TINY[0], HOLD_TINY[1], False), HOLD_LOW]
+
+
+def holds_doc(entries=STANDARD_HOLDS, width=B_WIDTH, height=B_HEIGHT):
+    """A holds document from (id, bbox[, usable]) triples, the way grip_analyze writes it."""
+    return {"schema": "climbing_holds_v1", "width": width, "height": height,
+            "source": {"params": {"max_dim": 3200, "min_area": 1.0}},
+            "clusters": [{"id": 0, "n_holds": len(entries)}],
+            "holds": [{"id": e[0], "cluster": 0, "bbox": [float(v) for v in e[1]],
+                       "usable": (e[2] if len(e) > 2 else True)} for e in entries]}
+
+
+def biomech(spec, fps=B_FPS, torso=B_TORSO):
+    """A biomechanics summary with only what contacts reads.
+
+    spec: one item per frame - None (no pose), or {limb: (x, y, speed[, support])};
+    a limb left out was not localised in that frame.
+    """
+    frames = []
+    for i, limbs in enumerate(spec):
+        support, tips = {}, {}
+        for code in LIMBS:
+            value = None if limbs is None else limbs.get(code)
+            if value is None:
+                support[code], tips[code] = False, {"xy": None, "speed": None}
+            else:
+                support[code] = bool(value[3]) if len(value) > 3 else False
+                tips[code] = {"xy": [float(value[0]), float(value[1])], "speed": float(value[2])}
+        frames.append({"i": i, "t": round(i / fps, 4), "state": None if limbs is None else "three_point",
+                       "climbing": limbs is not None, "support": support, "limbs": tips})
+    return {"schema": "climbing_biomech_v1", "source": {"main_track_id": 1}, "fps": fps,
+            "n_frames": len(frames), "torso_px": torso, "frames": frames}
