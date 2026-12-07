@@ -131,11 +131,12 @@ def extract(video, out_path, model, conf=DEFAULT_CONF, iou=DEFAULT_IOU,
     """Run the tracker over `video` and write the ledger; returns (meta, frames).
 
     `fps` is the source frame rate when it is already known (the identity record
-    of climbing-media-prep); otherwise it is measured from the file.
+    of climbing-media-prep); otherwise it is measured from the file. Either way
+    a jittery average is snapped to the nominal rate.
     """
     source = resolve_source(video)        # fail before the GPU run, not after it
     measured, width, height = probe_video(source)
-    fps = float(fps) if fps else measured
+    fps = nominal_fps(float(fps)) if fps else measured
     frames = list(collect(run_track(source, model, conf, iou, imgsz, device), fps))
     meta = {
         "kind": "meta", "schema": poseio.LEDGER_SCHEMA, "video": source,

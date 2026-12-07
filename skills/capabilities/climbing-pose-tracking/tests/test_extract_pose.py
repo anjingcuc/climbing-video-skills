@@ -135,3 +135,12 @@ def test_frame_times_follow_the_given_fps(tmp_path, monkeypatch):
     meta, frames = poseio.read_ledger(out)
     assert meta["fps"] == 25.0
     assert frames[50]["t"] == 2.0 and frames[1]["t"] == 0.04
+
+
+def test_a_jittery_average_passed_with_fps_is_snapped_too(tmp_path, monkeypatch):
+    """climbing-media-prep reports avg_frame_rate (30.034 for a 30 fps phone clip)."""
+    _patch_tracker(monkeypatch, [fake_result([1], [person(540, 800)])] * 91)
+    out = tmp_path / "pose.jsonl"
+    ep.main(["clip.mp4", "-o", str(out), "--model", "w.pt", "--fps", "30.034077"])
+    meta, frames = poseio.read_ledger(out)
+    assert meta["fps"] == 30.0 and frames[90]["t"] == 3.0    # not 2.997
