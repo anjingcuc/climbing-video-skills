@@ -1,0 +1,49 @@
+[
+ {
+  "id": 1,
+  "start": 0.0,
+  "end": 0.9,
+  "reason": "start",
+  "preroll": 0.612,
+  "words": [
+   {
+    "gid": 1,
+    "text": "贴墙",
+    "punct_after": "",
+    "start": 0.612,
+    "end": 0.9
+   }
+  ],
+  "text": "贴墙"
+ },
+ {
+  "id": 2,
+  "start": 1.0,
+  "end": 1.9,
+  "reason": "cut_pause",
+  "words": [
+   {
+    "gid": 2,
+    "text": "再",
+    "punct_after": "",
+    "start": 1.0,
+    "end": 1.1
+   },
+   {
+    "gid": 3,
+    "text": "蹬墙",
+    "punct_after": "，",
+    "start": 1.1,
+    "end": 1.4
+   },
+   {
+    "gid": 4,
+    "text": "上高脚",
+    "punct_after": "。",
+    "start": 1.5,
+    "end": 1.9
+   }
+  ],
+  "text": "再蹬墙，上高脚。"
+ }
+]

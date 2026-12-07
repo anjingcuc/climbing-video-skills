@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "narration_timed.schema.json",
+  "title": "climbing_narration_timed_v1",
+  "description": "口播时间轴（项目 narration/narration_timed.json，教练点评口播则是它自己目录下的同名文件）。由 timeline.py 把口播稿与逐句交付音频的实测时长排成：每句的 role、text、wav、dur、start、end。时长一律来自 WAV 实测，没有任何估算；end = start + dur、total = 最后一句的 end 由 timeline.py 保证。wav 是相对本文件所在目录的路径。字段含义见 references/tts.md。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "kind", "speed", "total", "cues"],
+  "properties": {
+    "schema": {"const": "climbing_narration_timed_v1"},
+    "kind": {"enum": ["principle", "review"], "description": "principle = 书源原理口播（来自 script.json）；review = 教练点评口播（来自 review.json）。"},
+    "principle_id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,39}$",
+      "description": "只出现在 kind = principle：与口播稿相同的原理 id（principle.json 的 id）。"
+    },
+    "citation": {"$ref": "#/$defs/line", "maxLength": 160, "description": "只出现在 kind = principle：与口播稿相同的来源串，HUD 原理来源条在 principle 这一句出现。"},
+    "speed": {"type": "number", "minimum": 0.5, "maximum": 2, "description": "交付音频实际使用的语速（全系列默认 1.15）；只作记录，消费方不必再变速。"},
+    "total": {"type": "number", "exclusiveMinimum": 0, "description": "最后一句的 end，也就是预览音频的时长（秒）。"},
+    "cues": {
+      "type": "array",
+      "minItems": 2,
+      "items": {"$ref": "#/$defs/cue"},
+      "description": "按口播顺序排列的句子，互不重叠。"
+    }
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"kind": {"const": "principle"}}, "required": ["kind"]},
+      "then": {
+        "required": ["principle_id", "citation"],
+        "properties": {
+          "cues": {
+            "items": {
+              "properties": {
+                "role": {
+                  "enum": ["hook", "step1", "step2", "zoom", "step3", "principle"],
+                  "description": "与口播稿同一套角色：hook 开场问句；step1–3 动作要点；zoom 教练口令；principle 原理句。"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {"properties": {"kind": {"const": "review"}}, "required": ["kind"]},
+      "then": {
+        "not": {"anyOf": [{"required": ["principle_id"]}, {"required": ["citation"]}]},
+        "properties": {
+          "cues": {
+            "items": {
+              "properties": {
+                "role": {
+                  "pattern": "^(?:r0|r9|g[1-9][0-9]*|f[1-9][0-9]*)$",
+                  "description": "教练点评的角色自带语义：r0 开场（报个数）、g1…gN 做得好的第 N 条、f1…fN 可以改进的第 N 条、r9 练习。"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "line": {"type": "string", "pattern": "^(?!\\s*$)[^\\r\\n]*$", "description": "非空的单行文本。"},
+    "wav": {
+      "type": "string",
+      "pattern": "^(?![A-Za-z]:)(?![\\\\/])(?!.*\\\\)[^\\r\\n]*\\.wav$",
+      "description": "相对 narration_timed.json 所在目录的路径，用正斜杠，如 wav/cue_hook.wav。"
+    },
+    "cue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["role", "text", "wav", "dur", "start", "end"],
+      "properties": {
+        "role": {"type": "string", "minLength": 1, "description": "句子的角色，唯一；决定 WAV 的文件名 cue_<role>.wav。"},
+        "text": {"$ref": "#/$defs/line", "maxLength": 160, "description": "这一句念出来的话，与口播稿逐字相同。"},
+        "wav": {"$ref": "#/$defs/wav"},
+        "dur": {"type": "number", "exclusiveMinimum": 0, "description": "交付音频实测的秒数。"},
+        "start": {"type": "number", "minimum": 0, "description": "在时间轴上的起点（秒）。"},
+        "end": {"type": "number", "exclusiveMinimum": 0, "description": "在时间轴上的终点（秒），等于 start + dur。"},
+        "focus": {
+          "description": "从口播稿原样带来的镜头元数据：这一句特写对准的身体部位。",
+          "oneOf": [
+            {"$ref": "#/$defs/focus_part"},
+            {"type": "array", "minItems": 1, "maxItems": 4, "uniqueItems": true, "items": {"$ref": "#/$defs/focus_part"}}
+          ]
+        },
+        "zoom": {"type": "number", "minimum": 1, "maximum": 2.25, "description": "从口播稿原样带来的镜头元数据：特写的线性放大倍率。"},
+        "focus_at": {"const": "peak", "description": "从口播稿原样带来的镜头元数据：特写对准这一步的关键帧。"}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"role": {"not": {"enum": ["step1", "step2", "step3"]}}}, "required": ["role"]},
+          "then": {"not": {"anyOf": [{"required": ["focus"]}, {"required": ["zoom"]}, {"required": ["focus_at"]}]}}
+        },
+        {
+          "if": {"anyOf": [{"required": ["zoom"]}, {"required": ["focus_at"]}]},
+          "then": {"required": ["focus"]}
+        }
+      ]
+    },
+    "focus_part": {"enum": ["lh", "rh", "lf", "rf", "hips", "com", "shoulders"]}
+  }
+}

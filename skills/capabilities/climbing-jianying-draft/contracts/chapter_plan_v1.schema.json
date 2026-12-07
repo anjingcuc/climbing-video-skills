@@ -1,0 +1,267 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "climbing-jianying-draft/contracts/chapter_plan_v1.schema.json",
+  "title": "chapter_plan_v1",
+  "description": "章节计划：把源片、讲解段与静帧按时间线段排成章节，是装配剪映草稿的唯一输入。字段含义、来源与例外见 climbing-jianying-draft 的 references/plan-contract.md；跨字段规则（章节覆盖、点评段顺序、入出点落在媒体时长内）由装配前的校验负责。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "route_id", "sources", "segments", "chapters"],
+  "properties": {
+    "schema": {
+      "const": "climbing_chapter_plan_v1",
+      "description": "契约名，固定为此值。"
+    },
+    "route_id": {
+      "$ref": "#/$defs/id",
+      "description": "这条计划的身份标签（线路或合集的 id）；装配出的暂存草稿默认用它当草稿名。"
+    },
+    "series": {
+      "type": "string",
+      "description": "系列名（给人看的，如「mellow 11月 · 黑 V3」）；装配不读。"
+    },
+    "sources": {
+      "type": "array",
+      "minItems": 1,
+      "description": "草稿引用的全部媒体。零转码：每个源只内嵌一份媒体描述，装配不开打、不探测媒体。",
+      "items": {"$ref": "#/$defs/source"}
+    },
+    "segments": {
+      "type": "array",
+      "minItems": 1,
+      "description": "时间线段，按播放顺序首尾相接成唯一的 footage 轨；每段引用一个源并给出源片上的入出点。",
+      "items": {"$ref": "#/$defs/segment"}
+    },
+    "chapters": {
+      "type": "array",
+      "minItems": 1,
+      "description": "章节：segment_ids 按顺序连续覆盖全部时间线段，各章恰好出现一次、不重不漏。",
+      "items": {"$ref": "#/$defs/chapter"}
+    },
+    "captions": {
+      "type": "array",
+      "description": "字幕：每个源一份字幕文件，时间是该源自己的本地时间（秒）；装配映射到成片时间并裁到段边界。",
+      "items": {"$ref": "#/$defs/caption"}
+    },
+    "breaths": {
+      "type": "object",
+      "description": "气口：源片 id → 词级转写账本的路径。有字幕的源片必须提供，切点按词界吸附。",
+      "propertyNames": {"$ref": "#/$defs/id"},
+      "additionalProperties": {"$ref": "#/$defs/path"}
+    },
+    "explain_subtitle_y": {
+      "type": "number",
+      "description": "讲解段字幕的纵向位置：相对默认底位的像素偏移（y 向上）；不写用默认的 88% 线。"
+    },
+    "overlays": {
+      "type": "array",
+      "description": "叠加图层：全画布透明 PNG 组成的独立视频轨，叠在 footage 之上、字幕之下；按数组顺序自底向上。",
+      "items": {"$ref": "#/$defs/overlay"}
+    },
+    "notes": {
+      "type": "object",
+      "description": "给人看的备注（修订记录等）；装配不读。"
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+      "description": "标识符：字母、数字、下划线、点、连字符。"
+    },
+    "path": {
+      "type": "string",
+      "minLength": 1,
+      "description": "文件路径。相对路径相对项目目录解析；装配时一律换成绝对路径交给剪映。"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "文件内容的 sha256，64 位小写十六进制。"
+    },
+    "media": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "媒体描述：climbing-media-prep 的产物，原样内嵌，须符合它的 contracts/media_description.schema.json。装配只信这六个字段，不自己 ffprobe。",
+      "required": ["path", "sha256", "duration", "width", "height", "fps"],
+      "properties": {
+        "path": {
+          "type": "string",
+          "pattern": "^([A-Za-z]:[/\\\\]|\\\\\\\\|/)",
+          "description": "文件的绝对路径（源片准备产出的就是绝对路径）：盘符、UNC 或以 / 开头。"
+        },
+        "sha256": {"$ref": "#/$defs/sha256"},
+        "duration": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "媒体时长，秒。"
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "显示宽度（像素），已应用旋转。"
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "显示高度（像素），已应用旋转。"
+        },
+        "fps": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "媒体帧率。"
+        }
+      }
+    },
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "图片描述：path、sha256、width、height。静帧与叠加图层用。",
+      "required": ["path", "sha256", "width", "height"],
+      "properties": {
+        "path": {"$ref": "#/$defs/path"},
+        "sha256": {"$ref": "#/$defs/sha256"},
+        "width": {"type": "integer", "minimum": 1},
+        "height": {"type": "integer", "minimum": 1}
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "media"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "kind": {
+          "enum": ["source", "explain", "still"],
+          "description": "source=源片原片（零转码接入）；explain=讲解段成片（已渲染的新媒体，同样按路径链接）；still=静帧（标题卡等图片）。"
+        },
+        "media": {
+          "description": "source 与 explain 带视频媒体描述，still 带图片描述。"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {"kind": {"enum": ["source", "explain"]}},
+            "required": ["kind"]
+          },
+          "then": {"properties": {"media": {"$ref": "#/$defs/media"}}}
+        },
+        {
+          "if": {
+            "properties": {"kind": {"enum": ["still"]}},
+            "required": ["kind"]
+          },
+          "then": {"properties": {"media": {"$ref": "#/$defs/image"}}}
+        }
+      ]
+    },
+    "segment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "src", "in", "role"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "src": {
+          "$ref": "#/$defs/id",
+          "description": "引用 sources 里的一个 id。"
+        },
+        "role": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "description": "时间线段的角色。保留角色有装配语义：hook、main、replay 只能引用源片（hook 与 replay 的窗口在气口吸附时只向外扩）；review 是教练点评段（讲解段，必须紧跟 replay，之后回到 main 或结束）；title 是静帧标题卡。其余角色名自由取。"
+        },
+        "in": {
+          "type": "number",
+          "minimum": 0,
+          "description": "入点，源片上的秒。"
+        },
+        "out": {
+          "type": ["number", "null"],
+          "exclusiveMinimum": 0,
+          "description": "出点，源片上的秒，必须大于 in；null 表示用到源尾（静帧必须写）。"
+        },
+        "speed": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "播放倍速，默认 1；只用于词级证据确认的静默区间。"
+        }
+      }
+    },
+    "chapter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "segment_ids"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "title": {"type": "string", "minLength": 1},
+        "short": {
+          "type": "string",
+          "minLength": 1,
+          "description": "章节短标，不写时用 title。"
+        },
+        "segment_ids": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref": "#/$defs/id"}
+        }
+      }
+    },
+    "caption": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["src", "file"],
+      "properties": {
+        "src": {"$ref": "#/$defs/id"},
+        "file": {
+          "$ref": "#/$defs/path",
+          "description": "字幕文件：JSON 数组，每项 start、end、text（秒，源片本地时间）。"
+        }
+      }
+    },
+    "overlay": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "clips"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]*$",
+          "not": {"enum": ["footage", "Subtitles"]},
+          "description": "图层（视频轨）名，各不相同，不占用 footage 与 Subtitles。"
+        },
+        "clips": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref": "#/$defs/overlay_clip"}
+        }
+      }
+    },
+    "overlay_clip": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "image"],
+      "description": "叠加图层的一段：chapter（铺满该章在成片上的窗口）与 span=all（铺满整条时间线）二选一。",
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "chapter": {"$ref": "#/$defs/id"},
+        "span": {"const": "all"},
+        "image": {"$ref": "#/$defs/image"},
+        "sweep_left": {
+          "type": "number",
+          "minimum": 0,
+          "description": "进度条填充：图层从这一左缘（画布像素）起随本章播放横向铺满，写成原生关键帧；只对按章铺设的片段有意义。"
+        }
+      },
+      "oneOf": [
+        {
+          "required": ["chapter"],
+          "not": {"required": ["span"]}
+        },
+        {
+          "required": ["span"],
+          "not": {"required": ["chapter"]}
+        }
+      ]
+    }
+  }
+}

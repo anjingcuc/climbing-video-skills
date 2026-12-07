@@ -1,0 +1,161 @@
+{
+  "schema": "climbing_chapter_plan_v1",
+  "route_id": "white-5.10c-113604",
+  "source_sha256": "5075bf10e8834930e7377f8aa9fa689eef9e9d9e518df9b540518b3408987d65",
+  "source_manifest": "source_manifest.json",
+  "source_manifest_sha256": "bd6d66eb893e464fb0ab4fa53ba8c066c89077dab0dfb98ca0164ecd3f4a8fd0",
+  "series": "白色 5.10c · 激光读线与实攀",
+  "sources": [
+    {
+      "id": "v01",
+      "path": "assets/video_20261127_113604.mp4",
+      "kind": "source"
+    },
+    {
+      "id": "readline",
+      "path": "anim3d/route_readline/final/readline.mp4",
+      "kind": "anim"
+    },
+    {
+      "id": "flow01",
+      "path": "anim3d/crux_white_weightshift_1201_cb1207/final",
+      "kind": "anim"
+    }
+  ],
+  "segments": [
+    {
+      "id": "readline_main",
+      "src": "readline",
+      "in": 0.0,
+      "out": 37.0,
+      "role": "laser_readline",
+      "speed": 1
+    },
+    {
+      "id": "readline_to_start_x4",
+      "src": "readline",
+      "in": 37.0,
+      "out": 43.1,
+      "role": "laser_readline",
+      "speed": 4
+    },
+    {
+      "id": "main_pre",
+      "src": "v01",
+      "in": 43.1,
+      "out": 82.0,
+      "role": "main",
+      "speed": 1
+    },
+    {
+      "id": "crux_weightshift_flow",
+      "src": "flow01",
+      "in": 0.0,
+      "out": null,
+      "role": "real_climb_explain",
+      "speed": 1
+    },
+    {
+      "id": "crux_replay",
+      "src": "v01",
+      "in": 80.5,
+      "out": 86.0,
+      "role": "replay",
+      "speed": 1
+    },
+    {
+      "id": "main_post",
+      "src": "v01",
+      "in": 86.0,
+      "out": 205.8,
+      "role": "main",
+      "speed": 1
+    },
+    {
+      "id": "top_descent_x4",
+      "src": "v01",
+      "in": 205.8,
+      "out": 222.6,
+      "role": "main",
+      "speed": 4
+    },
+    {
+      "id": "tail",
+      "src": "v01",
+      "in": 222.6,
+      "out": null,
+      "role": "main",
+      "speed": 1
+    }
+  ],
+  "captions": [
+    {
+      "src": "readline",
+      "file": "work/caps_final.json"
+    },
+    {
+      "src": "v01",
+      "file": "work/caps_final.json"
+    },
+    {
+      "src": "flow01",
+      "file": "anim3d/crux_white_weightshift_1201_cb1207/narration.json"
+    }
+  ],
+  "breaths": {
+    "v01": "work/words.json"
+  },
+  "anim_subtitle_y": 38.4,
+  "chapters": [
+    {
+      "id": "read",
+      "title": "激光读线",
+      "short": "全线原色基线",
+      "segment_ids": [
+        "readline_main",
+        "readline_to_start_x4"
+      ]
+    },
+    {
+      "id": "climb",
+      "title": "真实攀爬",
+      "short": "边爬边讲",
+      "segment_ids": [
+        "main_pre"
+      ]
+    },
+    {
+      "id": "crux",
+      "title": "唯一难点 · 转重心",
+      "short": "转重心",
+      "segment_ids": [
+        "crux_weightshift_flow",
+        "crux_replay"
+      ]
+    },
+    {
+      "id": "finish",
+      "title": "继续完攀",
+      "short": "重心转换",
+      "segment_ids": [
+        "main_post"
+      ]
+    },
+    {
+      "id": "descent",
+      "title": "落地与离场",
+      "short": "无口播区间四倍速",
+      "segment_ids": [
+        "top_descent_x4",
+        "tail"
+      ]
+    }
+  ],
+  "revision_v3": {
+    "date": "2026-12-07",
+    "narration": "narration/crux_white_weightshift_1201_cb1207/narr",
+    "style": "boulder arrows + annotations, no skeleton",
+    "principle": "knowledge/principles/weight_transfer.json",
+    "previous_draft_kept": true
+  }
+}
