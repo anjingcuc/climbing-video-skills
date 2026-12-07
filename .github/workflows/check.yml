@@ -13,5 +13,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Validate SKILL.md frontmatter
+      - name: Tool tests (stdlib unittest)
+        run: python -m unittest discover scripts/tests
+      - name: Validate skills (suite rules R1-R9)
         run: python scripts/check_skills.py

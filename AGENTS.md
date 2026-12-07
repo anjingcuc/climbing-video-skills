@@ -29,12 +29,14 @@ GLOSSARY.md               术语表
 在仓库里改；每条变更按下面的顺序走完再开始下一条：
 
 1. **改技能**：改 `skills/entries/<name>/` 或 `skills/capabilities/<name>/`。
-2. **测试**：跑该技能的 `tests/`，全过。
-3. **安装**：`python scripts/install.py`（只装一个用 `--skill <name>`），再跑 `python scripts/install.py --check`，退出码 0 即安装副本与仓库零漂移。
+2. **测试**：跑该技能的 `tests/`，全过；改了 `scripts/` 下的工具，再跑 `python -m unittest discover scripts/tests`（仓库工具自身的测试，标准库 unittest，不需要 pytest）。
+3. **安装**：`python scripts/install.py`（只装一个用 `--skill <name>`），再跑 `python scripts/install.py --check`，退出码 0 即安装副本与仓库零漂移。安装副本排除 `tests/` 与缓存，安装清单写在 `~/.agents/skills/.climbing-skills-install.json`。
 4. **校验**：`python scripts/check_skills.py`，退出码 0。它查技能的写法：name 等于目录名、description 不超过 150 字、`SKILL.md` 不超过 120 行、references 只一层且被点名、无孤儿文件、无缓存、无个人机器绝对路径；规则以脚本为准。
 5. **提交**：一条变更一条 commit，message 用 `技能名: 改了什么`。
 
-安装脚本的其余参数见 `python scripts/install.py --help`。
+安装脚本带同名保护：目标目录已存在、又不在安装清单里（旧技能、手工拷贝的目录）时拒绝覆盖；确认无误再用 `--replace`，它先把该目录完整 zip 到 `--backup-dir`（默认取环境变量 `CLIMBING_SKILLS_BACKUP_DIR`，否则 `~/.agents/skills/.climbing-skills-backup/install/`）再覆盖。`--check` 只把「已安装但仓库没有的 `climb*` 目录」列为 extra 提示，`--strict` 才算失败。其余参数见 `python scripts/install.py --help`。
+
+打包在运行工作区做（`tools/package_climbing_skills.py --repo <仓库路径>`）：先跑第 3 步的 `install.py --check` 与第 4 步的 `check_skills.py`，再从仓库的 `skills/entries`、`skills/capabilities` 出 `.skill` 包。
 
 ## 分类归属
 
