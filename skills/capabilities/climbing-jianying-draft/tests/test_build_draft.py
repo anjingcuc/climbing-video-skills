@@ -168,6 +168,89 @@ class BuildDraftCliTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("chapters", result.stdout)
         self.assertFalse(self.staging.exists())
+
+    def test_retired_nested_word_ledger_is_rejected_with_a_pointer(self):
+        """旧的 words.json（segments[].words 嵌套）已退役，错误要说清换成什么。"""
+        _support.write_json(self.root / "subs" / "transcript.json",
+                            {"segments": [{"words": [
+                                {"word": "起", "start": 5.9, "end": 6.1}]}]})
+        result = self.build()
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("嵌套", result.stdout)
+        self.assertIn("transcript.json", result.stdout)
+        self.assertFalse(self.staging.exists())
+
+    # 各切点附近的词（词首, 词尾）：46.85 是「主体 → 讲解段」的切出点，也是
+    # 「讲解段 → 回放」的切回点；50.15 是回放的出点；50.0 是点评之后回到主体的入点。
+    WORDS_NEAR_CUTS = [
+        (46.00, 46.62), (46.70, 47.30), (47.40, 47.90),
+        (49.80, 50.00), (50.30, 50.60), (50.70, 51.00), (51.10, 51.40),
+    ]
+
+    def write_words(self, spans):
+        _support.write_json(self.root / "subs" / "transcript.json", {
+            "engine": "test",
+            "words": [{"text": "词", "start": start, "end": end}
+                      for start, end in spans]})
+
+    def source_seconds(self, content, index):
+        timerange = self.track(content, "footage")["segments"][index][
+            "source_timerange"]
+        return timerange["start"] / 1_000_000, (
+            timerange["start"] + timerange["duration"]) / 1_000_000
+
+    def test_cuts_snap_to_word_boundaries_around_the_explain(self):
+        """气口：切出到讲解段，吸附到词尾之后（观众听完这句再进讲解段）；
+        切回源片，吸附到新词词首之前，且不早于同一源片上一段的出点；
+        回放的窗口只向外扩——离切点更近的那个词尾在窗口之外，不取。"""
+        self.write_words(self.WORDS_NEAR_CUTS)
+        result = self.build()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for line in ("breath: main_start:out 46.85->46.66",
+                     "breath: crux_replay:in 46.85->46.66",
+                     "breath: crux_replay:out 50.15->50.64",
+                     "breath: main_flow:in 50.0->50.66"):
+            self.assertIn(line, result.stdout)
+
+        content = self.content()
+        # 入出点落到帧上，比较时容一帧
+        self.assertAlmostEqual(self.source_seconds(content, 3)[1], 46.66, delta=1 / FPS)
+        replay_start, replay_end = self.source_seconds(content, 5)
+        self.assertAlmostEqual(replay_start, 46.66, delta=1 / FPS)
+        self.assertAlmostEqual(replay_end, 50.64, delta=1 / FPS)
+        self.assertAlmostEqual(self.source_seconds(content, 7)[0], 50.66, delta=1 / FPS)
+
+        timeline = _support.read_json(self.staging / "timeline.json")
+        self.assertEqual(timeline["breath_snaps"], [
+            {"segment": "main_start", "edge": "out", "from": 46.85, "to": 46.66},
+            {"segment": "crux_replay", "edge": "in", "from": 46.85, "to": 46.66},
+            {"segment": "crux_replay", "edge": "out", "from": 50.15, "to": 50.64},
+            {"segment": "main_flow", "edge": "in", "from": 50.0, "to": 50.66}])
+
+    def test_cuts_stay_put_without_a_word_boundary_in_the_search_window(self):
+        self.write_words([(10.0, 10.4)])
+        result = self.build()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("breath:", result.stdout)
+        timeline = _support.read_json(self.staging / "timeline.json")
+        self.assertEqual(timeline["breath_snaps"], [])
+        self.assertAlmostEqual(self.source_seconds(self.content(), 3)[1], 46.85,
+                               delta=1 / FPS)
+
+    def test_a_snap_that_would_empty_a_segment_is_an_input_error(self):
+        """切点附近只有一个更早的词尾时，主体段会被吸到早于自己的入点：
+        不悄悄装出一段空的，报错并点名时间线段。"""
+        self.write_words([(28.10, 28.30)])
+        plan = copy.deepcopy(self.plan)
+        plan["segments"][3].update(**{"out": 29.0})
+        plan["segments"][5].update(**{"in": 29.0, "out": 33.0})
+        _support.write_json(self.plan_path, plan)
+        result = self.build()
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("main_start", result.stdout)
+        self.assertIn("气口", result.stdout)
+        self.assertFalse(self.staging.exists())
+
     def test_unreadable_caption_file_is_an_input_error(self):
         (self.root / "narration" / "cues_crux_01.json").write_text(
             "not json", encoding="utf-8")

@@ -30,6 +30,11 @@ HEIGHT = audit_draft.HEIGHT
 # 一条字幕落在某段时间线段里的部分不足这么长就丢弃（切点附近的半句）。
 MIN_CAPTION_SECONDS = 0.3
 TIMELINE_NAME = "timeline.json"
+# 气口吸附：在计划切点前后 1.2 s 内找词界，吸附后留 0.04 s 余量。
+BREATH_WINDOW_SECONDS = 1.2
+BREATH_PAD_SECONDS = 0.04
+# 这些角色的窗口在气口吸附时只向外扩：钩子与回放不能吃掉动作。
+ROLES_THAT_ONLY_WIDEN = ("hook", "replay")
 
 
 class BuildInputError(Exception):
@@ -95,10 +100,21 @@ def assemble(plan, project):
     """纯装配：plan → (writer 的时间线, 装配报告)。不读媒体，只读字幕与词账本。"""
     project = Path(project)
     source_of = {source["id"]: source for source in plan["sources"]}
+    cuts = [dict(segment, kind=source_of[segment["src"]]["kind"])
+            for segment in plan["segments"]]
+    breath_snaps = []
+    if plan.get("breaths"):
+        words_of = {
+            source_id: load_words(audit_draft.resolve(written, project),
+                                  "气口词账本（%s）" % source_id)
+            for source_id, written in plan["breaths"].items()
+            if source_id in source_of}
+        breath_snaps = snap_breaths(cuts, words_of)
+
     files = []
     clips = []
     at = 0
-    for segment in plan["segments"]:
+    for index, segment in enumerate(cuts):
         source = source_of[segment["src"]]
         media = source["media"]
         still = source["kind"] == "still"
@@ -107,6 +123,12 @@ def assemble(plan, project):
                else float(segment["out"]))
         if not still:
             end = min(end, float(media["duration"]))
+        if end - start < audit_draft.MIN_SEGMENT_SECONDS - 1e-9:
+            raise BuildInputError(
+                "气口吸附后 segments[%d] (%s) 在源片上只剩 %.2fs（入点 %s，出点 %s），"
+                "不足 %ss：把 plan 的切点挪到词界附近，或检查词账本"
+                % (index, segment["id"], end - start, start, end,
+                   audit_draft.MIN_SEGMENT_SECONDS))
         speed = float(segment.get("speed", 1.0))
         files.append({
             "id": source["id"],
@@ -129,9 +151,83 @@ def assemble(plan, project):
     timeline = {"fps": FPS, "width": WIDTH, "height": HEIGHT,
                 "duration_frames": at, "files": files,
                 "video": [{"name": "footage", "enabled": True, "clips": clips}],
-                "audio": [], "texts": texts}
-    report = {"clips": len(clips), "duration_frames": at, "texts": len(texts)}
+                "audio": [], "texts": texts, "breath_snaps": breath_snaps}
+    report = {"clips": len(clips), "duration_frames": at, "texts": len(texts),
+              "breath_snaps": breath_snaps}
     return timeline, report
+
+
+def snap_breaths(segments, words_of):
+    """气口吸附：实拍与讲解段互切时，语句完整性优先于机械时间点。
+
+    就地改各时间线段的入出点，返回吸附记录。搜索窗是计划切点 ±1.2 s，
+    吸附后在词界外留 0.04 s。只在相邻段换了源片时才吸附（同源连续段、
+    前后是静帧的段都不动）：
+      - 切出到讲解段：出点吸附到最近的词尾之后，观众听完这句再进讲解段；
+      - 切回源片：入点吸附到最近的词首之前，新句起音时画面回来；
+      - 词界取离计划切点最近的那个，且不早于同一源片上一段的出点——
+        否则动画前刚说完的词会再响一遍；
+      - hook 与 replay 的窗口只向外扩，不吃掉动作。
+    """
+    adjustments = []
+
+    def nearest(values, low, high, reference):
+        candidates = [value for value in values if low <= value <= high]
+        if not candidates:
+            return None
+        return min(candidates, key=lambda value: (abs(value - reference), value))
+
+    def last_out_before(index, source_id):
+        for previous in reversed(segments[:index]):
+            if previous["src"] == source_id and previous.get("out") is not None:
+                return previous["out"]
+        return None
+
+    def cut_to(neighbour, source_id):
+        return (neighbour is not None and neighbour["kind"] != "still"
+                and neighbour["src"] != source_id)
+
+    for index, segment in enumerate(segments):
+        words = words_of.get(segment["src"])
+        if not words or segment["out"] is None:
+            continue                     # out=null 表示用到源尾，这里没有切点
+        following = segments[index + 1] if index + 1 < len(segments) else None
+        previous = segments[index - 1] if index else None
+        only_widens = segment.get("role") in ROLES_THAT_ONLY_WIDEN
+
+        # 入点：切回源片时吸附到新词词首之前（按时间顺序先记入点，再记出点）
+        low, high = segment["in"] - BREATH_WINDOW_SECONDS, segment["in"] + BREATH_WINDOW_SECONDS
+        if previous is not None and previous["src"] == segment["src"]:
+            low = max(low, previous["out"] + 0.1)
+        if only_widens:
+            high = segment["in"]
+        if cut_to(previous, segment["src"]):
+            planned = segment["in"]
+            seen_out = last_out_before(index, segment["src"])
+            if seen_out is not None:
+                low = max(low, seen_out)
+            value = nearest([start for start, _ in words], low, high, planned)
+            if value is not None and abs(value - planned) > 0.05:
+                segment["in"] = round(value - BREATH_PAD_SECONDS, 3)
+                adjustments.append(
+                    {"segment": segment["id"], "edge": "in",
+                     "from": planned, "to": segment["in"]})
+
+        # 出点：切出到讲解段时吸附到词尾之后
+        low, high = segment["out"] - BREATH_WINDOW_SECONDS, segment["out"] + BREATH_WINDOW_SECONDS
+        if following is not None and following["src"] == segment["src"]:
+            high = min(high, following["in"] - 0.1)
+        if only_widens:
+            low = segment["out"]
+        if cut_to(following, segment["src"]):
+            planned = segment["out"]
+            value = nearest([end for _, end in words], low, high, planned)
+            if value is not None and abs(value - planned) > 0.05:
+                segment["out"] = round(value + BREATH_PAD_SECONDS, 3)
+                adjustments.append(
+                    {"segment": segment["id"], "edge": "out",
+                     "from": planned, "to": segment["out"]})
+    return adjustments
 
 
 def place_captions(plan, project, clips, source_of):
@@ -217,6 +313,9 @@ def main(argv=None):
     print("tracks: %s" % " > ".join(
         track["name"] for track in timeline["video"]
         + ([{"name": "Subtitles"}] if timeline["texts"] else [])))
+    for snap in report["breath_snaps"]:
+        print("breath: %s:%s %s->%s" % (snap["segment"], snap["edge"],
+                                        snap["from"], snap["to"]))
     return 0
 
 

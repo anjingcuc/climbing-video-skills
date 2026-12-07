@@ -31,7 +31,7 @@ def load_fixture(name):
 CUES = [
     {"start": 5.95, "end": 8.45, "text": "这条线其实没有大动态"},
     {"start": 31.00, "end": 33.50, "text": "起步挂脚要高"},
-    {"start": 47.05, "end": 49.05, "text": "回放这一下"},
+    {"start": 48.10, "end": 49.90, "text": "回放这一下"},
     {"start": 55.10, "end": 56.40, "text": "这一甩"},
     {"start": 56.40, "end": 58.30, "text": "力量就流动起来了"},
     {"start": 80.00, "end": 82.30, "text": "站起来"},
