@@ -26,7 +26,7 @@ description: 把一批线路讲解视频剪成竖屏合集的零转码剪映草�
 
 ## 契约
 
-- 输入 `draft/collection.json`：合集清单，形状见 `contracts/collection_list.schema.json`。它是本技能自己的输入，别的技能不读；schema 管不了的规则（引用、切点、用到源尾、重名）由 `build_plan.py` 在写 plan 之前查。
+- 输入 `draft/collection.json`：合集清单，形状见 `contracts/collection_list.schema.json`（何时读：写清单或改契约）。它是本技能自己产出的清单类产物，按契约约定在本技能里定义，别的技能不读；schema 管不了的规则（引用、切点、用到源尾、重名）由 `build_plan.py` 在写 plan 之前查。
 - 消费（按技能名 + 契约名，字段只在生产者那里定义）：climbing-media-prep 的身份记录（`assets/identity.json`，取其中内嵌的媒体描述）；climbing-transcribe 的字幕条 `cues.json` 与词级账本 `transcript.json`。
 - 产出 `draft/plan.json`：章节计划，契约是 climbing-jianying-draft 的 `chapter_plan_v1`，本技能不另定义；字段与跨字段规则读该技能的 references/plan-contract.md。
 - 产出 `draft/assets/`：章节卡 PNG，文件名带内容哈希（剪映按路径缓存素材，内容变了文件名就变）。
