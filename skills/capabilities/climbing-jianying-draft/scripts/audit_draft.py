@@ -547,6 +547,9 @@ def track_errors(content, materials, summary):
                         errors.append("%s: 片段倍速 %s 与变速素材不一致（素材是 %s）"
                                       % (where, segment.get("speed"),
                                          speeds[reference]))
+                if is_footage:
+                    errors.extend(source_length_error(
+                        segment, length, content.get("fps"), where))
             errors.extend(keyframe_errors(
                 segment.get("common_keyframes"), length, where, summary))
             if kind == "text":
@@ -556,6 +559,25 @@ def track_errors(content, materials, summary):
             errors.append("tracks[%d] (%s): footage 末端 %d 必须等于草稿时长"
                           "（duration=%d）" % (index, name, cursor, duration))
     return missing + errors
+
+
+def source_length_error(segment, length, fps, where):
+    """源片上取的时长除以倍速，就是成片上应占的时长。
+
+    倍速为 1 时两边按帧算必须严格相等（只容微秒取整的 1–2 µs）——旧装配曾让
+    它们差一帧；倍速不为 1 时成片长度要取整到帧，容一帧。
+    """
+    source = (segment.get("source_timerange") or {}).get("duration")
+    speed = segment.get("speed", 1.0)
+    if not _is_frames(source) or not _positive(speed) or not _positive(fps):
+        return []
+    expected = source / speed
+    tolerance = 2 if speed == 1 else 1_000_000 / fps + 1
+    if abs(length - expected) <= tolerance:
+        return []
+    return ["%s: 源片上取 %.3fs、倍速 %s，成片上应占 %.3fs，现在是 %.3fs"
+            "——倍速为 1 的片段两边必须一样长，差出来的就是黑场或重叠"
+            % (where, source / 1e6, speed, expected / 1e6, length / 1e6)]
 
 
 def keyframe_errors(groups, length, where, summary):

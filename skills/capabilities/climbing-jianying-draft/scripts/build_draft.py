@@ -131,18 +131,22 @@ def assemble(plan, project):
                 % (index, segment["id"], end - start, start, end,
                    audit_draft.MIN_SEGMENT_SECONDS))
         speed = float(segment.get("speed", 1.0))
+        # 入出点先落到帧上，成片上的长度由帧数除以倍速得到：倍速为 1 时
+        # 源片上取多少帧、成片上就占多少帧，不留一帧的黑场或重叠。
+        in_frame = frames(start)
+        out_frame = max(in_frame + 1, frames(end))
+        length = max(1, frames((out_frame - in_frame) / FPS / speed))
         files.append({
             "id": source["id"],
             "path": str(audit_draft.resolve(media["path"], project)),
             "duration_frames": frames(end - start if still else media["duration"]),
             "video": {"w": media["width"], "h": media["height"], "still": still},
         })
-        length = frames((end - start) / speed)
         clips.append({
             "id": segment["id"], "name": source["id"], "file_id": source["id"],
             "role": segment["role"], "kind": source["kind"],
             "start": at, "end": at + length,
-            "in": frames(start), "out": frames(end),
+            "in": in_frame, "out": out_frame,
             "enabled": True, "volume": 0 if still else 1, "speed": speed,
             "transform": {"x": 0.0, "y": 0.0, "scale": 1.0},
         })
@@ -343,15 +347,18 @@ def snap_breaths(segments, words_of):
 
 def place_captions(plan, project, clips, source_of):
     """字幕从源片本地时间映射到成片时间，裁到所在段的边界；源片口播在
-    72% 线，讲解段口播在 explain_subtitle_y（默认 88% 线）。"""
-    texts = []
-    for index, caption in enumerate(plan.get("captions", [])):
+    72% 线，讲解段口播在 explain_subtitle_y（默认 88% 线）。
+
+    字幕条自己在源片时间上就重叠的，同一条轨上放不下，报输入错误。"""
+    placed = []
+    for caption in plan.get("captions", []):
         kind = source_of[caption["src"]]["kind"]
         y = (audit_draft.SUBTITLE_LINE["source"] if kind == "source" else
              float(plan.get("explain_subtitle_y",
                             audit_draft.SUBTITLE_LINE["explain"])))
-        what = "字幕（%s）" % caption["src"]
-        for cue in load_cues(audit_draft.resolve(caption["file"], project), what):
+        path = audit_draft.resolve(caption["file"], project)
+        what = "字幕（%s，%s）" % (caption["src"], caption["file"])
+        for cue in load_cues(path, what):
             for clip in clips:
                 if clip["file_id"] != caption["src"]:
                     continue
@@ -363,13 +370,23 @@ def place_captions(plan, project, clips, source_of):
                 speed = clip["speed"]
                 film_start = clip["start"] + frames((start - source_in) / speed)
                 film_end = clip["start"] + frames((end - source_in) / speed)
-                if film_end <= film_start:
-                    film_end = film_start + 1
-                texts.append({"text": cue["text"], "start": film_start,
-                              "end": film_end,
-                              "transform": {"x": 0.0, "y": y}})
-    texts.sort(key=lambda text: (text["start"], text["end"]))
-    return texts
+                # 被切点裁断的半句正好结束在这一段的最后一帧，不压到下一段上
+                film_end = min(max(film_end, film_start + 1), clip["end"])
+                placed.append(({"text": cue["text"], "start": film_start,
+                                "end": film_end,
+                                "transform": {"x": 0.0, "y": y}}, cue, what))
+    placed.sort(key=lambda item: (item[0]["start"], item[0]["end"]))
+    for (earlier, earlier_cue, what), (text, later_cue, _) in zip(
+            placed, placed[1:]):
+        if text["start"] < earlier["end"]:
+            raise BuildInputError(
+                "%s自身重叠：「%s」（%.2f–%.2f s）还没结束，「%s」（%.2f–%.2f s）"
+                "就开始了；同一条字幕轨上不能同时显示两条，回 climbing-transcribe "
+                "修字幕条"
+                % (what, earlier_cue["text"], float(earlier_cue["start"]),
+                   float(earlier_cue["end"]), later_cue["text"],
+                   float(later_cue["start"]), float(later_cue["end"])))
+    return [text for text, _, _ in placed]
 
 
 def main(argv=None):

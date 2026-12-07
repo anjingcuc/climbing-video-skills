@@ -140,6 +140,16 @@ class AuditDraftCliTest(unittest.TestCase):
         self.rewrite(target, shorten)
         self.assert_rejected(target, "footage", "duration")
 
+    def test_footage_clips_take_on_the_film_what_they_take_from_the_source(self):
+        """倍速为 1 的片段，源片上取多少帧、成片上就占多少帧——差出来的就是黑场或重叠。"""
+        target = self.draft_copy("frames")
+
+        def desync(content):
+            segment = self.track(content, "footage")["segments"][2]
+            segment["source_timerange"]["duration"] += 33_333
+        self.rewrite(target, desync)
+        self.assert_rejected(target, "footage", "源片")
+
     def test_overlay_layers_must_not_overlap(self):
         target = self.draft_copy("layer_overlap")
 

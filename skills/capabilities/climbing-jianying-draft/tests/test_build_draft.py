@@ -79,7 +79,8 @@ class BuildDraftCliTest(unittest.TestCase):
             [str(source)])
 
     def test_segments_run_back_to_back_to_the_end_of_the_timeline(self):
-        """时间线段首尾相接；out=null 的段用到媒体描述里的时长。"""
+        """时间线段首尾相接；out=null 的段用到媒体描述里的时长；
+        倍速为 1 的段，源片上取多少帧，成片上就占多少帧（不差一帧黑场）。"""
         self.assertEqual(self.build().returncode, 0)
         footage = self.track(self.content(), "footage")["segments"]
         def frame_of(microseconds):
@@ -88,10 +89,18 @@ class BuildDraftCliTest(unittest.TestCase):
                    frame_of(segment["target_timerange"]["start"]
                             + segment["target_timerange"]["duration"]))
                   for segment in footage]
-        self.assertEqual(bounds, [(0, 108), (108, 186), (186, 871), (871, 1425),
-                                  (1425, 1785), (1785, 1884), (1884, 2124),
+        self.assertEqual(bounds, [(0, 108), (108, 186), (186, 871), (871, 1426),
+                                  (1426, 1786), (1786, 1884), (1884, 2124),
                                   (2124, 3099)])
         self.assertEqual(self.content()["duration"], us(3099 / FPS))
+        for segment in footage:
+            self.assertEqual(
+                frame_of(segment["source_timerange"]["duration"]),
+                frame_of(segment["target_timerange"]["duration"]),
+                segment["extra_material_refs"])
+        # 28.38–46.85 落到帧上是 851–1406：源片上 555 帧，成片上也是 555 帧
+        self.assertEqual(frame_of(footage[3]["source_timerange"]["start"]), 851)
+        self.assertEqual(frame_of(footage[3]["target_timerange"]["duration"]), 555)
 
     def test_title_card_is_a_muted_still_and_speech_keeps_its_audio(self):
         self.assertEqual(self.build().returncode, 0)
@@ -131,7 +140,7 @@ class BuildDraftCliTest(unittest.TestCase):
         self.assertEqual(assert_starts(0, 0.10, source_line), "这一甩")
         assert_starts(2, 186 / FPS + 5.95 - 166 / FPS, source_line)
         assert_starts(3, 871 / FPS + 31.0 - 851 / FPS, source_line)
-        assert_starts(4, 1425 / FPS + 0.2, explain_line)
+        assert_starts(4, 1426 / FPS + 0.2, explain_line)
         assert_starts(7, 1884 / FPS + 0.1, explain_line)
         assert_starts(11, 2124 / FPS + 30.0, source_line)
 
@@ -139,6 +148,34 @@ class BuildDraftCliTest(unittest.TestCase):
         self.assertEqual(spans, sorted(spans))
         for (_, end), (next_start, _) in zip(spans, spans[1:]):
             self.assertLessEqual(end, next_start)
+
+    def write_cues(self, extra):
+        _support.write_json(self.root / "subs" / "cues.json",
+                            _support.CUES + extra)
+
+    def test_a_caption_cut_by_a_segment_ends_exactly_at_the_cut(self):
+        """跨过切点的半句裁到段边界：正好结束在这一段的最后一帧，
+        不会压到下一段的字幕上（实测：真实字幕条曾压后一条一帧）。"""
+        self.write_cues([{"start": 46.0, "end": 47.5, "text": "跨过切点的半句"}])
+        self.assertEqual(self.build().returncode, 0)
+        content = self.content()
+        footage = self.track(content, "footage")["segments"]
+        cut_end = footage[3]["target_timerange"]["start"] + footage[3]["target_timerange"]["duration"]
+        cut_start = footage[5]["target_timerange"]["start"]
+        halves = [(start, start + duration) for text, start, duration, _ in
+                  self.texts(content) if text == "跨过切点的半句"]
+        self.assertEqual(len(halves), 2)
+        self.assertEqual((halves[0][0] < cut_end, halves[0][1]), (True, cut_end))
+        self.assertEqual((halves[1][0], halves[1][1] > cut_start), (cut_start, True))
+
+    def test_overlapping_cue_files_are_an_input_error(self):
+        """字幕条自己在源片时间上就重叠的，同一轨上放不下：报错指回字幕条。"""
+        self.write_cues([{"start": 31.5, "end": 33.0, "text": "重叠的那条"}])
+        result = self.build()
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("重叠", result.stdout)
+        self.assertIn("cues.json", result.stdout)
+        self.assertIn("重叠的那条", result.stdout)
 
     def test_speed_shortens_the_timeline_but_not_the_source_range(self):
         self.plan["segments"][2]["speed"] = 2
@@ -262,8 +299,8 @@ class BuildDraftCliTest(unittest.TestCase):
         self.assertEqual([(chapter["id"], chapter["index"],
                            chapter["start"], chapter["end"])
                           for chapter in chapters], [
-            ("hook", 1, 0, 108), ("opening", 2, 108, 871), ("start", 3, 871, 1425),
-            ("crux", 4, 1425, 2124), ("flow", 5, 2124, 3099)])
+            ("hook", 1, 0, 108), ("opening", 2, 108, 871), ("start", 3, 871, 1426),
+            ("crux", 4, 1426, 2124), ("flow", 5, 2124, 3099)])
         self.assertEqual(chapters[2]["title"], "起步")
         self.assertEqual(chapters[2]["short"], "挂脚要高")
         self.assertAlmostEqual(chapters[2]["start_s"], 871 / FPS, places=3)
@@ -296,7 +333,7 @@ class BuildDraftCliTest(unittest.TestCase):
                           round((segment["target_timerange"]["start"]
                                  + segment["target_timerange"]["duration"])
                                 * FPS / 1_000_000))
-                         for segment in fills], [(871, 1425), (1425, 2124)])
+                         for segment in fills], [(871, 1426), (1426, 2124)])
         videos = {item["id"]: item for item in content["materials"]["videos"]}
         self.assertEqual(
             [videos[segment["material_id"]]["path"] for segment in fills],
