@@ -82,6 +82,10 @@ def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def sha256_file(path) -> str:
+    return sha256_bytes(Path(path).read_bytes())
+
+
 def identity_record(source: Path, local_copy: Path, data: bytes, media: dict) -> dict:
     """一条身份记录：副本是本地真实存在的文件，媒体描述取夹具视频的实测值。"""
     digest = sha256_bytes(data)

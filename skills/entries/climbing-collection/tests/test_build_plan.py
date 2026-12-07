@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 
 from support import (FIXTURES, make_project, norm, read_json, run_cli, schema,
-                     single_route_list, validate, write_json)
+                     sha256_file, single_route_list, validate, write_json)
 
 
 class BuildPlanTests(unittest.TestCase):
@@ -204,6 +204,64 @@ class BuildPlanTests(unittest.TestCase):
                 gone.unlink()
                 assert_stops("sources[1] (difficulty)", name, "climbing-transcribe")
                 gone.write_bytes(keep)
+
+    def test_without_cards_the_plan_says_it_has_none(self):
+        """不带 --cards 的 plan 没有章节卡：打印里说清它只用来给出图定几何。"""
+        result = self.build()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("未加 --cards", result.stdout)
+        self.assertNotIn("overlays", read_json(self.project["plan_path"]))
+
+    def test_cards_flag_lays_the_bar_and_the_title_card_into_the_plan(self):
+        """--cards：出章节卡并铺进 plan——四条叠加图层，每章的填充条带进度条左缘，
+        片头标题卡成为静帧源与一段 title。"""
+        result = self.build("--cards")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        plan = read_json(self.project["plan_path"])
+        validate(plan, schema("climbing-jianying-draft", "chapter_plan_v1.schema.json"))
+
+        self.assertEqual([overlay["name"] for overlay in plan["overlays"]],
+                         ["bar-base", "bar-cum", "bar-fill", "bar-chip"])
+        clips = {overlay["name"]: overlay["clips"] for overlay in plan["overlays"]}
+        self.assertEqual([(clip["id"], clip.get("span")) for clip in clips["bar-base"]],
+                         [("bar_base", "all")])
+        self.assertEqual([(clip["id"], clip["chapter"]) for clip in clips["bar-cum"]],
+                         [("bar_cum_white-510c", "white-510c")])     # 第一章没有已播的段
+        # 第一章 41.3 s、第二章 82.05 s：48 + 984 × 41.3 / 123.35 = 377
+        self.assertEqual(
+            [(clip["id"], clip["chapter"], clip["sweep_left"]) for clip in clips["bar-fill"]],
+            [("bar_fill_black-v3", "black-v3", 48),
+             ("bar_fill_white-510c", "white-510c", 377)])
+        self.assertEqual(
+            [(clip["id"], clip["chapter"]) for clip in clips["bar-chip"]],
+            [("bar_chip_black-v3", "black-v3"), ("bar_chip_white-510c", "white-510c")])
+
+        # 片头标题卡：静帧源 + 一段 role=title，排在钩子之后、线路之前
+        still = [source for source in plan["sources"] if source["id"] == "title_card"]
+        self.assertEqual(len(still), 1)
+        self.assertEqual(still[0]["kind"], "still")
+        self.assertEqual(
+            [(segment["id"], segment["role"]) for segment in plan["segments"]],
+            [("hook_01", "hook"), ("title_card", "title"), ("black-v3_c01", "main"),
+             ("black-v3_c02", "main"), ("white-510c_c01", "main")])
+        self.assertEqual((plan["segments"][1]["src"], plan["segments"][1]["in"],
+                          plan["segments"][1]["out"]), ("title_card", 0, 2.8))
+        self.assertEqual(plan["chapters"][0],
+                         {"id": "opening", "title": "开场",
+                          "segment_ids": ["hook_01", "title_card"]})
+        self.assertEqual([sid for chapter in plan["chapters"]
+                          for sid in chapter["segment_ids"]],
+                         [segment["id"] for segment in plan["segments"]])
+
+        # 每张图都在 draft/assets/ 里，描述与文件一致：路径、sha256、全画布尺寸
+        images = [clip["image"] for clips_ in clips.values() for clip in clips_]
+        images.append(still[0]["media"])
+        self.assertEqual(len(images), 7)
+        for image in images:
+            with self.subTest(image=image["path"]):
+                self.assertEqual(norm(Path(image["path"]).parent), norm(self.project["assets_dir"]))
+                self.assertEqual(sha256_file(image["path"]), image["sha256"])
+                self.assertEqual((image["width"], image["height"]), (1080, 1920))
 
 
 if __name__ == "__main__":
