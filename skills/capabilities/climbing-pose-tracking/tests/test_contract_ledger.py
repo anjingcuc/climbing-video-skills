@@ -55,7 +55,7 @@ class PoseLedgerContract(unittest.TestCase):
 
         out = FIXTURES.parent / "pose-ledger.from-extract.jsonl"
         try:
-            with mock.patch.object(extract_pose, "run_track", return_value=iter([
+            with mock.patch.object(extract_pose, "iter_tracks", return_value=iter([
                     fake_result([3, 14], [person(540, 800), person(540, 1500)]),
                     fake_result(None, [])])), \
                  mock.patch.object(extract_pose, "probe_video", return_value=(30.0, 1080, 1920)), \

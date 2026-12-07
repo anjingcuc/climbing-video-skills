@@ -82,9 +82,58 @@ def test_resolve_source_falls_back_to_the_absolute_path_when_still_locked(monkey
 
 
 def _patch_tracker(monkeypatch, results):
-    monkeypatch.setattr(ep, "run_track", lambda *a, **k: iter(results))
+    monkeypatch.setattr(ep, "iter_tracks", lambda *a, **k: iter(results))
     monkeypatch.setattr(ep, "probe_video", lambda video: (30.0, 1080, 1920))
     monkeypatch.setattr(ep, "resolve_source", lambda video, **k: str(video))
+
+
+class _FakeCapture:
+    """Duck-typed cv2.VideoCapture: grab advances to the next frame (False only at
+    the end of the stream), retrieve decodes the grabbed frame - with scripted
+    failures such as a 4K frame that could not be allocated."""
+
+    def __init__(self, n_frames, fail=None):
+        self.n_frames, self.fail, self.pos, self.released = n_frames, dict(fail or {}), -1, 0
+
+    def grab(self):
+        if self.pos + 1 >= self.n_frames:
+            return False
+        self.pos += 1
+        return True
+
+    def retrieve(self):
+        left = self.fail.get(self.pos, 0)
+        if left:
+            self.fail[self.pos] = left - 1
+            return False, None
+        return True, np.full((4, 4, 3), self.pos, np.uint8)
+
+    def release(self):
+        self.released += 1
+
+
+def test_decode_stops_cleanly_at_the_end_of_the_stream():
+    capture = _FakeCapture(3)
+    frames = list(ep.decode_frames(capture))
+    assert [i for i, _ in frames] == [0, 1, 2] and [int(f[0, 0, 0]) for _, f in frames] == [0, 1, 2]
+    assert capture.released == 1
+
+
+def test_decode_retries_a_frame_that_failed_once():
+    capture = _FakeCapture(3, fail={1: 2})        # frame 1 fails twice, then decodes
+    frames = list(ep.decode_frames(capture, retries=3))
+    assert [i for i, _ in frames] == [0, 1, 2]
+    assert int(frames[1][1][0, 0, 0]) == 1        # the real frame 1, nothing skipped or shifted
+
+
+def test_a_frame_that_cannot_be_decoded_is_an_error_not_a_shorter_clip():
+    """Seen in the smoke run: OpenCV could not allocate one 4K frame, the tracker's
+    own loader ended the stream early and a 2698-frame ledger came out of a
+    2703-frame clip with exit code 0 - every later frame time silently shifted."""
+    capture = _FakeCapture(5, fail={2: 99})
+    with pytest.raises(SystemExit, match="frame 2"):
+        list(ep.decode_frames(capture, retries=2))
+    assert capture.released == 1
 
 
 def test_extract_writes_a_complete_ledger(tmp_path, monkeypatch):

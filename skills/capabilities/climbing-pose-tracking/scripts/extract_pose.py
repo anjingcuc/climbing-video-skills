@@ -8,10 +8,16 @@ rotation metadata already applied), origin top-left, y down.
 The ledger keeps every detection on purpose: picking the main track is a
 separate, GPU-free step (select_subject.py), and the rejected tracks stay
 auditable.
+
+Frames are decoded by this script, one at a time, and handed to the tracker
+individually: the tracker's own video loader ends the stream silently when a
+frame fails to decode (seen under memory pressure), which would shift every
+later frame time. Here a failed frame is retried, then reported.
 """
 from __future__ import annotations
 
 import argparse
+import gc
 import os
 import sys
 import time
@@ -126,6 +132,47 @@ def run_track(source, model_path, conf, iou, imgsz, device):
         conf=conf, iou=iou, imgsz=imgsz, device=device, classes=[0], verbose=False)
 
 
+def decode_frames(capture, retries=3, retry_wait=0.5, video=""):
+    """Yield (index, frame) for every frame of an OpenCV capture, in order.
+
+    The frame loop is ours, not the tracker's: `grab()` false is the end of the
+    stream, a failed `retrieve()` is a decode or allocation error (a 4K frame
+    that could not be allocated happens under memory pressure). A failure is
+    retried a few times, then reported - never swallowed into a shorter clip,
+    which would shift every later frame time.
+    """
+    index = 0
+    while capture.grab():
+        for _ in range(retries + 1):
+            ok, frame = capture.retrieve()
+            if ok and frame is not None:
+                break
+            gc.collect()                      # the allocation may succeed once memory is back
+            time.sleep(retry_wait)
+        else:
+            capture.release()
+            raise SystemExit(
+                f"extract: cannot decode frame {index} of {video or 'the clip'}: the file is damaged "
+                "or memory is short. Free memory (or close other GPU / decoder jobs) and run again; "
+                "a ledger with missing frames is never written.")
+        yield index, frame
+        index += 1
+    capture.release()
+
+
+def iter_tracks(video, model_path, conf, iou, imgsz, device):
+    """One tracker result per decoded video frame (ultralytics is imported only here)."""
+    import cv2  # deferred: keeps unit tests import-light
+    from ultralytics import YOLO  # deferred: keeps unit tests import-light
+    capture = cv2.VideoCapture(str(video))
+    if not capture.isOpened():
+        raise SystemExit(f"extract: cannot open video: {video}")
+    model = YOLO(model_path)
+    for _, frame in decode_frames(capture, video=video):
+        yield model.track(frame, persist=True, tracker=TRACKER, conf=conf, iou=iou,
+                          imgsz=imgsz, device=device, classes=[0], verbose=False)[0]
+
+
 def extract(video, out_path, model, conf=DEFAULT_CONF, iou=DEFAULT_IOU,
             imgsz=DEFAULT_IMGSZ, device=DEFAULT_DEVICE, fps=None):
     """Run the tracker over `video` and write the ledger; returns (meta, frames).
@@ -137,7 +184,7 @@ def extract(video, out_path, model, conf=DEFAULT_CONF, iou=DEFAULT_IOU,
     source = resolve_source(video)        # fail before the GPU run, not after it
     measured, width, height = probe_video(source)
     fps = nominal_fps(float(fps)) if fps else measured
-    frames = list(collect(run_track(source, model, conf, iou, imgsz, device), fps))
+    frames = list(collect(iter_tracks(source, model, conf, iou, imgsz, device), fps))
     meta = {
         "kind": "meta", "schema": poseio.LEDGER_SCHEMA, "video": source,
         "fps": fps, "n_frames": len(frames), "width": width, "height": height,
