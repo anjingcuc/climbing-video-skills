@@ -29,7 +29,7 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures"
 BOULDER_MEDIA = {"duration": 90.001333, "width": 2160, "height": 3840,
                  "fps": 30.035024193954623}
 DIFFICULTY_MEDIA = {"duration": 85.054167, "width": 2160, "height": 3840,
-                    "fps": 30.035024193954623}
+                    "fps": 30.03495145631068}
 
 
 def schema(skill: str, name: str):
