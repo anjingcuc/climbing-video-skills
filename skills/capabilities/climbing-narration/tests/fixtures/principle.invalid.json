@@ -1,0 +1,14 @@
+{
+  "schema": "climbing_principle_v1",
+  "id": "example_move",
+  "name_zh": "示例动作",
+  "hook": "为什么这样做更稳？",
+  "principle_short": "重心落在支撑面内",
+  "principle": "重心落在支撑面内，手上分力随之下降。",
+  "steps": [],
+  "basis": "general_biomechanics",
+  "citations": [
+    {"book": "example-book", "page": 12, "quote": "This page number is fabricated: the basis says no book backs it."}
+  ],
+  "citation": "通用生物力学"
+}

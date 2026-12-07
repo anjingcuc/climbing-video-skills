@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "climbing-media-prep/contracts/identity.schema.json",
+  "title": "身份记录",
+  "description": "一条从源片到本地副本的身份链：副本是源片的逐字节复制，并且核对通过。由 climbing-media-prep 产出，项目目录 assets/identity.json 是身份记录的数组。身份记录存在即代表核对通过；核对不过时不出记录、非零退出。",
+  "type": "object",
+  "properties": {
+    "source": {
+      "type": "string",
+      "minLength": 1,
+      "description": "源片的绝对路径（网络盘或本地盘）。"
+    },
+    "local_copy": {
+      "type": "string",
+      "minLength": 1,
+      "description": "本地副本的绝对路径；分析、渲染、草稿只引用它。"
+    },
+    "bytes": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "字节数；源片与副本一致。"
+    },
+    "source_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "源片全部字节的 SHA-256，小写十六进制。"
+    },
+    "local_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "本地副本全部字节的 SHA-256，小写十六进制；与 source_sha256 相等。"
+    },
+    "match": {
+      "const": true,
+      "description": "两枚 sha256 相等才写记录，所以恒为 true；为兼容旧 source_manifest 的读法而保留。"
+    },
+    "copy_tool": {
+      "enum": ["robocopy /J", "python-stream", "reused"],
+      "description": "副本怎么来的：robocopy /J（无缓冲复制）、python-stream（流式复制的回退）、reused（已有逐字节相同的副本，未再复制）。"
+    },
+    "verified_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+-]\\d{2}:\\d{2})$",
+      "description": "本次核对通过并写入记录的时刻，ISO 8601 带时区。"
+    },
+    "source_mtime": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+-]\\d{2}:\\d{2})$",
+      "description": "源片的修改时间，ISO 8601 带时区；副本保留同一时间。"
+    },
+    "media": {
+      "description": "本地副本的媒体描述，与 media_description.schema.json 同一结构（六个字段固定）。",
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "本地副本的绝对路径。"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "与 local_sha256 相等。"
+        },
+        "duration": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "时长，秒；取容器时长，缺时取视频流时长。"
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "显示宽度（像素），已应用旋转。"
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "显示高度（像素），已应用旋转。"
+        },
+        "fps": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "平均帧率（帧数 ÷ 时长）；缺时取基础帧率。"
+        }
+      },
+      "required": ["path", "sha256", "duration", "width", "height", "fps"],
+      "additionalProperties": false
+    }
+  },
+  "required": ["source", "local_copy", "bytes", "source_sha256", "local_sha256", "match", "copy_tool", "verified_at", "source_mtime", "media"],
+  "additionalProperties": false
+}
