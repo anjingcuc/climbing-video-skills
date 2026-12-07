@@ -1,0 +1,125 @@
+{
+  "schema": "climbing_book_catalog_v1",
+  "note": "书源清单：book_pages.py 与 retrieve.py 唯一的书源依据。按 PDF 的 sha256 识别一本书，file 只是给人看的文件名。license 是登记结论，由人决定：all-rights-reserved（版权保留、本地合法持有，只在本机提取与检索）、public-domain（公版）、unregistered（查不到版权依据）。unregistered 的书不提取、不检索，--include 也拒绝。改动清单的同一刻改 references/books.md，tests/test_narration_catalog.py 盯着两处一致。",
+  "licenses": {
+    "all-rights-reserved": "版权保留；本地合法持有电子版，仅内部口播检索，提取内容不入公开仓",
+    "public-domain": "公版；可作技术溯源，不作现代技术教学的唯一权威",
+    "unregistered": "没有可查的版权依据；不是合法书源，不提取、不检索"
+  },
+  "books": {
+    "climbing-bible": {
+      "title": "The Climbing Bible",
+      "title_zh": "攀岩圣经",
+      "authors": "Martin Mobråten & Stian Christophersen",
+      "year": "2018（挪威语初版 Klatrebibelen）；英译数字版 2021，Vertebrate Publishing",
+      "language": "en",
+      "file": "_OceanofPDF.com_The_Climbing_Bible_-_Martin_Mobraten_Mobraten.pdf",
+      "sha256": "3f82243fd586d59965aad141badbbb2e5b14ea03c967caabfa51fde43328f5db",
+      "license": "all-rights-reserved",
+      "source": "运行工作区书源目录里的既有电子版（Vertebrate Publishing 英译数字版，ISBN 978-1-83981-033-6）。合法持有，只在本机提取与检索，提取内容不入公开仓。",
+      "default": true
+    },
+    "climbing-bible-practical-exercises": {
+      "title": "The Climbing Bible: Practical Exercises",
+      "title_zh": "攀岩圣经·实用练习",
+      "authors": "Martin Mobråten & Stian Christophersen",
+      "year": "2020（挪威语初版 Klatrebibelen Praktiske Øvelser）；英译版 2022，Vertebrate Publishing",
+      "language": "en",
+      "file": "_OceanofPDF.com_The_Climbing_Bible_-_Martin_Mobraten.pdf",
+      "sha256": "05ac9e210d873b5af3bc1ba07b5a049db2679eb2f8fca6f6873e49683c57c2ec",
+      "license": "all-rights-reserved",
+      "source": "运行工作区书源目录里的既有电子版（Vertebrate Publishing 英译数字版，ISBN 978-1-83981-104-3）。合法持有，只在本机提取与检索，提取内容不入公开仓。",
+      "default": true
+    },
+    "climbing-bible-managing-injuries": {
+      "title": "The Climbing Bible: Managing Injuries",
+      "title_zh": "攀岩圣经·伤病管理",
+      "authors": "Stian Christophersen",
+      "year": "2024，Vertebrate Publishing & Klatreboka AS（英挪同版首发）",
+      "language": "en",
+      "file": "_OceanofPDF.com_The_Climbing_Bible_Managing_Injuries_-_Stian_Christophersen.pdf",
+      "sha256": "f7ea62c5cd60b41b0edb164a3ec388638316ed236293033639d02b629f9b8ee7",
+      "license": "all-rights-reserved",
+      "source": "运行工作区书源目录里的既有电子版（Vertebrate Publishing 英译数字版，ISBN 978-1-83981-201-9）。合法持有，只在本机提取与检索，提取内容不入公开仓。",
+      "default": false,
+      "note": "伤病管理，不进技术口播检索；确要引用时显式 --include。"
+    },
+    "climbing-british-isles-1894": {
+      "title": "Climbing in the British Isles, Vol. I: England",
+      "authors": "W. P. Haskett Smith",
+      "year": "1894，Longmans, Green and Co.",
+      "language": "en",
+      "file": "en-HaskettSmith-Climbing-in-the-British-Isles-Vol1-England-1894-公版.pdf",
+      "sha256": "c4a5873d3ed6adbc9546122cc5bfcb237013fc51b9ecfb31aa905bfb70fcd790",
+      "license": "public-domain",
+      "source": "Internet Archive 扫描（identifier climbinginbritis01hask），1894 年出版，作者 1946 年离世，公版。",
+      "default": false
+    },
+    "scrambles-amongst-the-alps-1871": {
+      "title": "Scrambles amongst the Alps in the Years 1860–69",
+      "authors": "Edward Whymper",
+      "year": "1871，John Murray",
+      "language": "en",
+      "file": "en-Whymper-Scrambles-Amongst-the-Alps-1871-公版.pdf",
+      "sha256": "3a7b4c3c771ac2e5de314e1d7583ab6f07e4450ff49a43ead28b5cc765494e81",
+      "license": "public-domain",
+      "source": "Internet Archive 扫描（identifier scramblesamongst00whym），1871 年出版，作者 1911 年离世，公版。",
+      "default": false
+    },
+    "mountain-craft-1920": {
+      "title": "Mountain Craft",
+      "authors": "Geoffrey Winthrop Young",
+      "year": "1920，Methuen & Co.",
+      "language": "en",
+      "file": "en-Young-Mountain-Craft-1920-公版.pdf",
+      "sha256": "9f35ebafbc48933844c9d261249c3e79dcd19e9dde076fbf5150cadf46651fdc",
+      "license": "public-domain",
+      "source": "Internet Archive 扫描（identifier mountaincraft00younrich），1920 年出版，作者 1958 年离世，公版。",
+      "default": false
+    },
+    "training-for-bouldering-102": {
+      "title": "Training for Bouldering 102: A Guide to Self-Sufficient Training",
+      "authors": "Carlos Tkacz",
+      "year": "2019",
+      "language": "en",
+      "file": "training102.pdf",
+      "sha256": "bedcfce69f397bcf5a79e7d725c92966ba726c6faace9a725e47b74fb3c52fa9",
+      "license": "unregistered",
+      "source": "书内自述免费传播并要求保留作者署名，但全书没有正式许可文本，来源无可查证。",
+      "default": false
+    },
+    "youth-climbing-syllabus-2023": {
+      "title": "青少年攀岩教学训练大纲（试行）",
+      "authors": "国家体育总局登山运动管理中心",
+      "year": "2023",
+      "language": "zh",
+      "file": "zh-青少年攀岩教学训练大纲-试行-国家体育总局登山中心-2023.pdf",
+      "sha256": "7a6637922b78d6c5c9c1091a6fdaf9f221cc6f0d2359ffeb27996791fce332d1",
+      "license": "unregistered",
+      "source": "书源目录里的既有文件；发布机构与年份见文件名，未见转载与引用许可。",
+      "default": false
+    },
+    "chkmcu-training-manual-2023": {
+      "title": "攀岩訓練手冊",
+      "authors": "中國香港攀山及攀登總會",
+      "year": "2023（文件制作日期 2024-03）",
+      "language": "zh",
+      "file": "zh-香港中国攀山及攀登总会-攀岩训练手册-2023.pdf",
+      "sha256": "4a4c5b115b11f4a564b8c66e3482b5bb11f776177b131db4c645894582396836",
+      "license": "unregistered",
+      "source": "书源目录里的既有文件；总会发布的训练手册，未见转载与引用许可。",
+      "default": false
+    },
+    "chkmcu-training-manual-2023-consult-draft": {
+      "title": "攀岩訓練手冊（2023 咨询版 V2.1）",
+      "authors": "中國香港攀山及攀登總會攀岩委員會",
+      "year": "2023",
+      "language": "zh",
+      "file": "zh-香港中国攀山及攀登总会-攀岩训练手册-2023-咨询版V2.1.pdf",
+      "sha256": "1c8d6c7893713b5c0d84a325bb47275db64d95b62cc90f5feb9b17d5f85e06e0",
+      "license": "unregistered",
+      "source": "书源目录里的既有文件；总会出版的咨询版草稿，未见转载与引用许可。",
+      "default": false
+    }
+  }
+}
