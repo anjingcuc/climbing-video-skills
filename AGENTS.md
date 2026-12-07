@@ -10,11 +10,26 @@
 
 ## 维护流程
 
-1. 改技能：先改 `~/.agents/skills/<name>/`，跑该技能的测试（`pytest`），确认可用。
-2. 同步进仓库：把整个技能目录复制到对应的 `skills/<分类>/<name>/`
-   （排除 `__pycache__/`、`.pytest_cache/`、`*.pyc`）。
-3. 本地校验：`python scripts/check_skills.py`（CI 同款，frontmatter 与目录名一致性）。
-4. 提交推送：一条变更一条 commit，message 用 `技能名: 改了什么`。
+一条变更按固定顺序走完五步：改 → 测 → 装 → 校验 → 提交。
+
+1. 改：在仓库里改 `skills/entries/<name>/`（入口）或 `skills/capabilities/<name>/`
+   （能力），不要直接改安装副本。
+2. 测：`python -m unittest discover scripts/tests`（仓库工具自身的测试，标准库
+   unittest，不需要 pytest），再跑该技能自己的测试。
+3. 装：`python scripts/install.py`（全部）或 `python scripts/install.py --skill <name>`
+   （单个）。它把技能镜像到 `~/.agents/skills/<name>/`（排除 `tests/`、`__pycache__/`、
+   `.pytest_cache/`、`*.pyc`），并写安装清单 `~/.agents/skills/.climbing-skills-install.json`。
+4. 校验：`python scripts/check_skills.py`（套件规则，CI 同款）和
+   `python scripts/install.py --check`（安装副本与仓库逐文件哈希一致，漂移即非零退出）。
+5. 提交：一条变更一条 commit，message 用 `技能名: 改了什么`。
+
+安装脚本带同名保护：目标目录已存在、又不在安装清单里（旧技能、手工拷贝的目录）时拒绝
+覆盖；确认无误再用 `--replace`，它先把该目录完整 zip 到 `--backup-dir`（默认取环境变量
+`CLIMBING_SKILLS_BACKUP_DIR`，否则 `~/.agents/skills/.climbing-skills-backup/install/`）再覆盖。
+`--check` 只把「已安装但仓库没有的 `climb*` 目录」列为 extra 提示，`--strict` 才算失败。
+
+打包在运行工作区做（`tools/package_climbing_skills.py --repo <仓库路径>`）：先跑第 4 步的
+两条命令，再从仓库的 `skills/entries`、`skills/capabilities` 出 `.skill` 包。
 
 ## 分类归属
 
