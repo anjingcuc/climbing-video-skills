@@ -30,7 +30,6 @@
 - 要启用一本 `unregistered` 的书：在 `book_catalog.json` 补 `license` 与 `source`（写明依据来自哪里），同步改本页，再跑 tests。
 - 书按 PDF 的 sha256 识别，`file` 只是给人看的文件名：换了扫描件或版本就是另一本书，要重新登记。
 - 书源目录里不在清单上的 PDF 一律不提取、不检索。
-
 ## 清单（10 本）
 
 | 书 id | 书名 | 作者 · 年份 | 语言 | license | 默认 |
@@ -67,3 +66,14 @@
 - 引用要短，并且每条都能回溯到书 id 与 PDF 页码；不凭记忆摘录、改写或分配页码。
 - 角度、百分比、力量或研究结论，只有原文明确给出时才写；没有证据就不写数字，不以「教练经验」包装数字。
 - PDF 与书源目录本身不动：书源目录里只多出一个由本技能维护的提取缓存。
+
+## 共享缓存
+
+- 位置：书源目录下的 `extracted/`（`CLIMBING_WORKSPACE` 下的 `climbing-books/extracted/`，或 `--cache-dir`）。它跟着 PDF 走，不进项目目录，也不进公开仓；可以整体删掉重建，一次只要几秒。
+- `index.json`：每本书记 `file`、`sha256`、`pages`、`outline_entries`、`extracted_at`、`extract_seconds`、`extractor`（提取算法版本）。
+- `<书 id>.pages.jsonl`：每行一页 `{"book", "page", "chapter", "text"}`。
+  - `page` 是 PDF 页码（从 1 起），不是印刷页码；
+  - `chapter` 是 PDF 书签里该页所属的最深一级标题，没有书签的书是空串；
+  - `text` 按版面顺序取（从上到下、同一行从左到右）。
+- 只提取一次：`python scripts/book_pages.py extract` 把书源目录里所有登记过、license 有依据的书提一遍。同一份 PDF（sha256 相同）、同一版提取算法、页数对得上就只报告 `cached`，文件不动；换了版本或改了提取算法，重跑会自动重建，`--force` 强制重建。
+- 只读：缓存只有 `book_pages.py extract` 会写，别的脚本与智能体只读它。页图不在缓存里，按需渲染进项目 `knowledge/`。

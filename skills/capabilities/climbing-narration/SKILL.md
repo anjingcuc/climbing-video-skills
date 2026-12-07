@@ -6,6 +6,15 @@ description: 从共享书源缓存检索 The Climbing Bible 两卷的原理，�
 
 技术主题 → 可回溯到书页的 `principle.json` 与固定顺序口播稿 `script.json`。
 
+## 前置
+
+- 书源目录：`--books-dir` 显式给，回退环境变量 `CLIMBING_WORKSPACE`（书源目录 = 工作区下 `climbing-books/`）。
+- 建缓存要用装了 `pymupdf` 的 Python。各脚本共用的一份清单与缓存读写逻辑在 `scripts/book_cache.py`。
+
+## 步骤
+
+1. 建共享缓存（每个工作区只做一次）：`python scripts/book_pages.py extract`；已有缓存只报告 `cached`，完成判据是默认两卷都在缓存里。
+
 ## 契约
 
-- 书源清单与版权：登记一本书、改默认范围、查一本书能不能引时读 `references/books.md`；机器读的同一份是 `scripts/book_catalog.json`。
+- 书源清单与版权：登记一本书、改默认范围、查一本书能不能引、看缓存长什么样时读 `references/books.md`；机器读的同一份是 `scripts/book_catalog.json`。
