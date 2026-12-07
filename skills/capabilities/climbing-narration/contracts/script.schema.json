@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "script.schema.json",
+  "title": "climbing_narration_script_v1",
+  "description": "书源口播的口播稿（项目 narration/script.json），由 write_principle.py 从 principle.json 确定性组装，智能体只改原理里的文案。cue 的顺序固定：hook → step1 → step2 → zoom（可选，来自 coach.cue）→ step3（有三步时才有）→ principle；role 唯一。只有文本与镜头元数据，没有任何时长：时长一律来自合成后的实测（下一张票）。字段含义见 references/knowledge-schema.md。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "principle_id", "citation", "cues"],
+  "properties": {
+    "schema": {"const": "climbing_narration_script_v1"},
+    "principle_id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,39}$",
+      "description": "这份口播稿依据的原理 id（principle.json 的 id）。"
+    },
+    "citation": {"$ref": "#/$defs/line", "maxLength": 160, "description": "与 principle.json 的 citation 相同：HUD 原理来源条在 principle 这一句出现。"},
+    "cues": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 6,
+      "items": {"$ref": "#/$defs/cue"},
+      "description": "按口播顺序排列的 cue。"
+    }
+  },
+  "$defs": {
+    "line": {"type": "string", "pattern": "^(?!\\s*$)[^\\r\\n]*$", "description": "非空的单行文本。"},
+    "cue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["role", "text"],
+      "properties": {
+        "role": {
+          "enum": ["hook", "step1", "step2", "zoom", "step3", "principle"],
+          "description": "hook 开场问句；step1–3 动作要点；zoom 教练口令（特写一句）；principle 原理句。"
+        },
+        "text": {"$ref": "#/$defs/line", "maxLength": 120, "description": "这一句要念出来的话。"},
+        "focus": {
+          "description": "只出现在 step cue 上：这一句特写对准的身体部位。",
+          "oneOf": [
+            {"$ref": "#/$defs/focus_part"},
+            {"type": "array", "minItems": 1, "maxItems": 4, "uniqueItems": true, "items": {"$ref": "#/$defs/focus_part"}}
+          ]
+        },
+        "zoom": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 2.25,
+          "description": "只出现在 step cue 上：特写的线性放大倍率，可选；缺省由讲解段渲染决定。"
+        },
+        "focus_at": {"const": "peak", "description": "只出现在 step cue 上：特写对准这一步的关键帧。"}
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {"role": {"enum": ["hook", "zoom", "principle"]}},
+            "required": ["role"]
+          },
+          "then": {
+            "not": {"anyOf": [{"required": ["focus"]}, {"required": ["zoom"]}, {"required": ["focus_at"]}]}
+          }
+        },
+        {
+          "if": {"anyOf": [{"required": ["zoom"]}, {"required": ["focus_at"]}]},
+          "then": {"required": ["focus"]}
+        }
+      ]
+    },
+    "focus_part": {"enum": ["lh", "rh", "lf", "rf", "hips", "com", "shoulders"]}
+  }
+}

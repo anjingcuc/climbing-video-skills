@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "principle.schema.json",
+  "title": "climbing_principle_v1",
+  "description": "书源口播的原理（项目 narration/principle.json）。分三层：书源层（citations：书 id + PDF 页码 + 原文引文）、教练层（coach：提示、常见错误、练习，不冒充书源）、兜底层（basis = general_biomechanics：合法书源没有覆盖时用，不带任何书页）。citation 是给 HUD 原理来源条显示的来源串，由 write_principle.py 按 citations 生成。字段含义与旧契约的取舍见 references/knowledge-schema.md。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "id", "name_zh", "hook", "principle_short", "principle", "steps", "basis", "citations", "citation"],
+  "properties": {
+    "schema": {"const": "climbing_principle_v1"},
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,39}$",
+      "description": "技术主题 id（snake_case），与上游已确认的技术主题同名，如 drop_knee。"
+    },
+    "name_zh": {"$ref": "#/$defs/line", "maxLength": 20, "description": "技术主题的中文名。"},
+    "name_en": {"$ref": "#/$defs/line", "maxLength": 60, "description": "英文名，可省。"},
+    "hook": {"$ref": "#/$defs/line", "maxLength": 40, "description": "口播开场的一句问句。版面建议不超过 18 字。"},
+    "principle_short": {"$ref": "#/$defs/line", "maxLength": 30, "description": "HUD 原理来源条上的一句话原理。版面建议不超过 22 字。"},
+    "principle": {"$ref": "#/$defs/line", "maxLength": 150, "description": "口播收尾的原理句，一句话。版面建议不超过 60 字。"},
+    "steps": {
+      "type": "array",
+      "maxItems": 3,
+      "items": {"$ref": "#/$defs/step"},
+      "description": "动作要点，最多三条；顺序就是口播顺序。"
+    },
+    "basis": {
+      "enum": ["book", "general_biomechanics"],
+      "description": "原理靠什么支撑：book = 书源层至少一条可回溯的引用；general_biomechanics = 没有合法书源覆盖，用通用生物力学兜底，此时不带书页。"
+    },
+    "citations": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {"$ref": "#/$defs/citation"},
+      "description": "书源层：每条引用都能回到书 id 与 PDF 页码，原文引文必须真的在那一页上（write_principle.py 对照缓存核对）。"
+    },
+    "citation": {"$ref": "#/$defs/line", "maxLength": 160, "description": "HUD 原理来源条显示的来源串（书名 + 页码），由脚本按 citations 生成，不手写。"},
+    "coach": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cue": {"$ref": "#/$defs/line", "maxLength": 40, "description": "一句可执行的本体感觉提示。写了它，口播稿里就有 zoom 这一句。"},
+        "common_error": {"$ref": "#/$defs/line", "maxLength": 80, "description": "这个动作最高频的错误及其力学后果。"},
+        "drill": {"$ref": "#/$defs/line", "maxLength": 80, "description": "一个能落地的对比或训练练习，不虚构训练疗效。"}
+      },
+      "description": "教练层：以通用生物力学与书源原理为依据的演绎，不冒充书源；与书源冲突时以书源为准。"
+    }
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"basis": {"const": "book"}}, "required": ["basis"]},
+      "then": {
+        "properties": {
+          "citations": {"minItems": 1},
+          "citation": {"pattern": "p\\.\\d"}
+        }
+      }
+    },
+    {
+      "if": {"properties": {"basis": {"const": "general_biomechanics"}}, "required": ["basis"]},
+      "then": {
+        "properties": {
+          "citations": {"maxItems": 0},
+          "citation": {"const": "通用生物力学"}
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "line": {
+      "type": "string",
+      "pattern": "^(?!\\s*$)[^\\r\\n]*$",
+      "description": "非空的单行文本。"
+    },
+    "step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["t", "d"],
+      "properties": {
+        "t": {"$ref": "#/$defs/line", "maxLength": 16, "description": "步骤短标题，不进口播。版面建议不超过 8 字。"},
+        "d": {"$ref": "#/$defs/line", "maxLength": 60, "description": "这一步的完整口播句。版面建议不超过 20 字。"},
+        "focus": {
+          "description": "这一步特写对准的身体部位：一个，或最多四个。",
+          "oneOf": [
+            {"$ref": "#/$defs/focus_part"},
+            {"type": "array", "minItems": 1, "maxItems": 4, "uniqueItems": true, "items": {"$ref": "#/$defs/focus_part"}}
+          ]
+        },
+        "zoom": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 2.25,
+          "description": "这一步特写的线性放大倍率（1 = 不放大）。可选：缺省由讲解段渲染按它的设计取默认，不在原理里替它决定。上限 2.25 沿用旧三维分支的夹取范围。"
+        },
+        "focus_at": {"const": "peak", "description": "特写对准的时刻：peak = 这一步的关键帧。"}
+      },
+      "allOf": [
+        {
+          "if": {"anyOf": [{"required": ["zoom"]}, {"required": ["focus_at"]}]},
+          "then": {"required": ["focus"]}
+        }
+      ]
+    },
+    "focus_part": {
+      "enum": ["lh", "rh", "lf", "rf", "hips", "com", "shoulders"],
+      "description": "左手、右手、左脚、右脚、髋、重心、肩。"
+    },
+    "citation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["book", "page", "quote"],
+      "properties": {
+        "book": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+          "description": "书 id，取自 scripts/book_catalog.json，如 climbing-bible。"
+        },
+        "page": {"type": "integer", "minimum": 1, "description": "PDF 页码（从 1 起），不是印刷页码。"},
+        "page_to": {"type": "integer", "minimum": 1, "description": "引文跨页时写：到第几页为止（含）。"},
+        "quote": {
+          "type": "string",
+          "pattern": "\\S",
+          "maxLength": 500,
+          "description": "那一页（或那几页）上的原文，逐字照录；比对时忽略大小写、空白与连字符写法。引用要短。"
+        },
+        "note": {"$ref": "#/$defs/line", "maxLength": 200, "description": "这条引用支撑原理里的哪一句。"}
+      }
+    }
+  }
+}
