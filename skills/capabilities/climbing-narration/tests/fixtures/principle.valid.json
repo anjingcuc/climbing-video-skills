@@ -1,0 +1,29 @@
+{
+  "schema": "climbing_principle_v1",
+  "id": "drop_knee",
+  "name_zh": "折膝",
+  "name_en": "Drop knee",
+  "hook": "为什么折膝能让身体贴住岩壁？",
+  "principle_short": "髋转向岩壁，重心压回支撑面",
+  "principle": "折膝是把扭转做到极端：髋再往岩壁转过去，身体不必靠手臂硬拉就能贴近岩壁。",
+  "steps": [
+    {"t": "踩高脚点", "d": "脚尖踩上高处的脚点", "focus": ["lf"], "zoom": 1.8},
+    {"t": "膝盖内扣下压", "d": "膝盖向内向下转，越过脚点的高度", "focus": ["lf", "hips"], "focus_at": "peak"},
+    {"t": "重心回支撑面", "d": "重心落回脚点上方，手臂只负责贴墙", "focus": "com"}
+  ],
+  "basis": "book",
+  "citations": [
+    {
+      "book": "example-book",
+      "page": 12,
+      "quote": "Keep the weight over the feet and the hips close to the wall.",
+      "note": "支撑面与贴墙的关系"
+    }
+  ],
+  "citation": "《示例书》p.12",
+  "coach": {
+    "cue": "膝盖去找脚点，不是去找墙",
+    "common_error": "只转肩膀不转髋，重心还挂在门外",
+    "drill": "同一条线爬两遍，一遍正对、一遍折膝，对比手臂上的负荷"
+  }
+}

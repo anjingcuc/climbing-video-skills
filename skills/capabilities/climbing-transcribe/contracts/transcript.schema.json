@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "climbing-transcribe · transcript（词级账本）",
+  "description": "转写引擎 whisperx-subtitles 产出的全词账本 transcript.json。消费方（HUD、草稿装配、口播对齐）按 words 里的 gid/start/end 取词与时间；dropped 的词只留档不上屏。字段含义与例外见 climbing-transcribe 的 references/contract.md。",
+  "type": "object",
+  "required": ["engine", "model", "language", "audio", "duration", "stats", "inputs", "words"],
+  "properties": {
+    "engine": {"type": "string", "description": "转写引擎名，现为 whisperx"},
+    "model": {"type": "string", "description": "声学模型与对齐模型"},
+    "language": {"type": "string", "description": "语言码，现为 zh"},
+    "audio": {"type": "string", "description": "转写所用媒体的路径（引擎记绝对路径）"},
+    "duration": {"type": "number", "minimum": 0, "description": "媒体时长，秒"},
+    "stats": {
+      "type": "object",
+      "description": "引擎统计与审计摘要：词数、回退词数、文本层修字/删词计数、LLM 校对摘要、守卫结果",
+      "properties": {
+        "n_words": {"type": "integer", "minimum": 0}
+      }
+    },
+    "inputs": {
+      "type": "object",
+      "description": "这次转写用到的输入：glossary 原文、corrections（路径或内联 JSON）、文稿",
+      "properties": {
+        "glossary": {"type": "string"},
+        "corrections": {"type": "string"},
+        "text": {"type": "string"}
+      }
+    },
+    "words": {
+      "type": "array",
+      "description": "全词账本。时间戳单位为秒、3 位小数；start 不早于上一个词的 end（允许同词并列）；gid 从 0 起随数组递增",
+      "items": {"$ref": "#/$defs/word"}
+    }
+  },
+  "$defs": {
+    "word": {
+      "type": "object",
+      "required": ["gid", "text", "start", "end"],
+      "properties": {
+        "gid": {"type": "integer", "minimum": 0, "description": "词的全局序号；字幕条与术语高亮都用它指回账本"},
+        "text": {"type": "string", "description": "词文本，词尾标点跟在词里"},
+        "start": {"type": "number", "minimum": 0, "description": "起始时间，秒"},
+        "end": {"type": "number", "minimum": 0, "description": "结束时间，秒，不早于 start"},
+        "score": {"type": "number", "description": "对齐置信分；没有就省略"},
+        "fallback": {"type": "boolean", "description": "true 表示时间来自段级时间戳插值（对齐缺失时的回退）"},
+        "dropped": {"type": "boolean", "description": "true 表示不上屏（语气词、偏好删词、脱敏、短语并入的尾词）；行保留"},
+        "reason": {"type": "string", "description": "dropped 或 masked 的原因：filler_a、filler_b、pref_c、profanity、corrections_phrase"},
+        "masked": {"type": "boolean", "description": "true 表示显示时用 mask_text 替换"},
+        "mask_text": {"type": "string", "description": "脱敏后的显示文本；空串表示不显示"},
+        "punct_after": {"type": "string", "description": "词尾标点，由 LLM 校对层填；按它断句。逐词拼 text + punct_after 可还原字幕条文本"}
+      }
+    }
+  }
+}

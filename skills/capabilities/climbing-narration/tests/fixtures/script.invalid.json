@@ -1,0 +1,10 @@
+{
+  "schema": "climbing_narration_script_v1",
+  "principle_id": "drop_knee",
+  "citation": "《示例书》p.12",
+  "cues": [
+    {"role": "hook", "text": "为什么折膝能让身体贴住岩壁？", "dur": 2.4},
+    {"role": "step1", "text": "脚尖踩上高处的脚点"},
+    {"role": "principle", "text": "折膝是把扭转做到极端：髋再往岩壁转过去，身体不必靠手臂硬拉就能贴近岩壁。", "end": 9.1}
+  ]
+}
