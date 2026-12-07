@@ -29,3 +29,17 @@
 - 技能内引用的外部依赖（GRIP、IndexTTS2、Blender、剪映、libtv）保持路径可配置，
   不把个人机器路径写成唯一选项。
 - `SKILL.md` 的 `name` 必须等于目录名，`description` 必须含触发词与适用边界。
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in this repo's GitHub Issues (`anjingcuc/climbing-video-skills`), via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default five-role vocabulary (`needs-triage` / `needs-info` / `ready-for-agent` / `ready-for-human` / `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` at the repo root, ADRs under `docs/adr/`. See `docs/agents/domain.md`.
