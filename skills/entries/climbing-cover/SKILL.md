@@ -9,12 +9,17 @@ description: 用 libtv 图生图把攀岩照片或难点视频取帧做成小红
 
 ## 前置
 
+- 能力技能 **climbing-media-prep**：没有照片时取帧（它的 `frames`）。源片一律先由它 `copy` 出项目 `assets/` 的本地副本，取帧也只对本地副本。
 - Python 3.8+ 与 Pillow（`cover_manifest.py check` 另需 `jsonschema`）。脚本参数一律显式给出，本技能不需要环境变量。
-- 项目目录按运行工作区的项目目录契约：本技能只写 `work/cover/`（底图、画布、封面清单、排版报告）与 `dist/`（成图、文案）。
+- 项目目录按运行工作区的项目目录契约：本技能只写 `work/cover/`（源图、底图、画布、封面清单、排版报告）与 `dist/`（成图、文案）。
 
 ## 步骤
 
-1. **本地排版**：
+1. **定源图**（3:4）：
+   `python scripts/crop.py <帧或照片> --out <项目目录>/work/cover/source.png [--center x,y] [--height <比例或像素>] [--width <像素>]`
+   完成判据：退出码 0；stdout 的 `crop` 框记下来（原样进封面清单的 `source.crop`）；打开源图，攀岩者完整在框里且够大（人高约占画面一半）。整帧直接喂图生图会被迫裁切、把人推到边缘，所以先裁。
+
+2. **本地排版**：
    `python scripts/compose.py --plate <底图> --out <项目目录>/dist/<名>.png --focus <焦点词> [--lead <引导语>] [--subtitle <副标题>] [--series <系列名>] [--accent <线路色>] [--title-y <0–1>]`
    完成判据：退出码 0；成图 3:4（默认 2448×3264）；同名的 `.layout.json` 里每段文字与要写的逐字一致。打开成图看一眼：文字没遮住攀岩者的头、手、腿和脚下踩的岩点，遮了就调 `--title-y` 重排。
 
