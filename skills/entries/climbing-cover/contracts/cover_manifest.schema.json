@@ -1,0 +1,162 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "cover_manifest.schema.json",
+  "title": "climbing_cover_manifest_v1",
+  "description": "封面清单（项目 work/cover/cover_manifest.json）：一次封面交付的记录——所用帧或照片、底图、成图、封面文字、三平台文案与文案里有出处的动作说法。路径一律相对项目目录。中文排版由本地完成，成图里的文字与 text 逐字相同。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "route", "source", "plate", "cover", "text", "copy", "claims"],
+  "properties": {
+    "schema": {"const": "climbing_cover_manifest_v1"},
+    "route": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["color"],
+      "description": "线路信息；副标题与三平台文案里的线路说法与它一致。",
+      "properties": {
+        "color": {"$ref": "#/$defs/line", "maxLength": 8, "description": "线路的岩点颜色（黄/红/蓝…），决定描边与焦点词配色。"},
+        "gym": {"$ref": "#/$defs/line", "maxLength": 30, "description": "岩馆。"},
+        "area": {"$ref": "#/$defs/line", "maxLength": 30, "description": "区域（如 AB区）。"},
+        "grade": {"$ref": "#/$defs/line", "maxLength": 16, "description": "等级（如 V3、5.10c）。"},
+        "month": {"$ref": "#/$defs/line", "maxLength": 16, "description": "月份（如 十一月）。"}
+      }
+    },
+    "source": {
+      "description": "所用帧或照片（源图）：取帧带视频与帧时间，照片只有文件。视频写本地副本的路径（源片准备的产出），不写网络盘上的源片。",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "file", "video", "t"],
+          "properties": {
+            "kind": {"const": "frame"},
+            "file": {"$ref": "#/$defs/path", "description": "预裁成 3:4 的源图。"},
+            "video": {"$ref": "#/$defs/path", "description": "取帧用的视频（本地副本）。"},
+            "t": {"type": "number", "minimum": 0, "description": "帧时间（秒，视频内时间）。"},
+            "crop": {"$ref": "#/$defs/box", "description": "在原帧里的裁剪框（像素）；整帧就是 3:4 时可省。"}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "file"],
+          "properties": {
+            "kind": {"const": "photo"},
+            "file": {"$ref": "#/$defs/path", "description": "预裁成 3:4 的照片。"},
+            "crop": {"$ref": "#/$defs/box", "description": "在原照片里的裁剪框（像素）；整张就是 3:4 时可省。"}
+          }
+        }
+      ]
+    },
+    "plate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "origin", "width", "height"],
+      "description": "底图：不含任何文字的画面。",
+      "properties": {
+        "file": {"$ref": "#/$defs/path", "description": "底图文件（3:4）。"},
+        "origin": {
+          "enum": ["libtv", "photo", "reused"],
+          "description": "libtv=本次图生图出的底图；photo=源图直接当底图（保留原表情/原动作时不出图）；reused=复用已有的底图（同源图同提示词，未再计费）。"
+        },
+        "width": {"$ref": "#/$defs/pixels"},
+        "height": {"$ref": "#/$defs/pixels"},
+        "canvas_url": {"$ref": "#/$defs/line", "maxLength": 300, "description": "origin=libtv 时必填：画布链接，迭代时在同一画布改提示词。"},
+        "prompt": {"$ref": "#/$defs/line", "maxLength": 2000, "description": "origin=libtv 时必填：实际使用的完整提示词。"}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"origin": {"const": "libtv"}}, "required": ["origin"]},
+          "then": {"required": ["canvas_url", "prompt"]}
+        }
+      ]
+    },
+    "cover": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "width", "height", "layout"],
+      "description": "成图：底图 + 本地排版的文字。",
+      "properties": {
+        "file": {"$ref": "#/$defs/path", "description": "成图文件（dist/）。"},
+        "width": {"$ref": "#/$defs/pixels"},
+        "height": {"$ref": "#/$defs/pixels"},
+        "layout": {
+          "$ref": "#/$defs/line",
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "description": "版式名，与排版报告里的 layout 相同：simple-v1=简洁风（唯一默认）。"
+        }
+      }
+    },
+    "text": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["focus"],
+      "description": "画在封面上的文字，逐字与成图一致。",
+      "properties": {
+        "focus": {"$ref": "#/$defs/line", "maxLength": 8, "description": "焦点词：封面上唯一超大的那行字，写关键技术动作。"},
+        "lead": {"$ref": "#/$defs/line", "maxLength": 16, "description": "引导语：焦点词上方那行明显更小的技术要点。"},
+        "subtitle": {"$ref": "#/$defs/line", "maxLength": 30, "description": "副标题：底部小字，通常由 地点+月份+等级+颜色 压成一行。"},
+        "series": {"$ref": "#/$defs/line", "maxLength": 20, "description": "系列名：右下角很小的一行。"}
+      }
+    },
+    "copy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["xiaohongshu", "douyin", "weixin_channels"],
+      "description": "三平台文案，各一版。",
+      "properties": {
+        "xiaohongshu": {"$ref": "#/$defs/platform_copy"},
+        "douyin": {"$ref": "#/$defs/platform_copy"},
+        "weixin_channels": {"$ref": "#/$defs/platform_copy"}
+      },
+      "allOf": [
+        {
+          "if": {"required": ["xiaohongshu"]},
+          "then": {"properties": {"xiaohongshu": {"properties": {"title": {"maxLength": 20}}}}}
+        }
+      ]
+    },
+    "claims": {
+      "type": "array",
+      "minItems": 1,
+      "description": "文案里出现的动作说法与出处：只说片子里量得出来的动作。",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["action", "source"],
+        "properties": {
+          "action": {"$ref": "#/$defs/line", "maxLength": 30, "description": "一句动作说法，原样出现在至少一个平台的文案里。"},
+          "source": {"$ref": "#/$defs/line", "maxLength": 120, "description": "出处：口播时间码、接触或姿态证据的文件等。"}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "line": {"type": "string", "pattern": "^(?!\\s*$)[^\\r\\n]*$", "description": "非空的单行文本。"},
+    "text": {"type": "string", "pattern": "^(?!\\s*$)[^\\r]*$", "description": "非空的文本，可以用 \\n 分段（要点各占一行、段间空行）。"},
+    "path": {"type": "string", "pattern": "^(?!\\s*$)[^\\r\\n]+$", "description": "相对项目目录的文件路径，非空、不换行。"},
+    "pixels": {"type": "integer", "minimum": 1, "description": "像素，正整数。"},
+    "box": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y", "w", "h"],
+      "description": "裁剪框：左上角与宽高（像素）。",
+      "properties": {
+        "x": {"type": "integer", "minimum": 0, "description": "左上角横坐标，可以为 0。"},
+        "y": {"type": "integer", "minimum": 0, "description": "左上角纵坐标，可以为 0。"},
+        "w": {"$ref": "#/$defs/pixels"},
+        "h": {"$ref": "#/$defs/pixels"}
+      }
+    },
+    "platform_copy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "body", "hashtags"],
+      "properties": {
+        "title": {"$ref": "#/$defs/line", "maxLength": 60, "description": "平台标题。"},
+        "body": {"$ref": "#/$defs/text", "maxLength": 2000, "description": "正文或描述，非空，可分段。"},
+        "hashtags": {"type": "array", "maxItems": 20, "items": {"$ref": "#/$defs/line", "maxLength": 30}, "description": "话题标签，不带 # 号。"}
+      }
+    }
+  }
+}

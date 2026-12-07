@@ -4,7 +4,7 @@
 
 - 一个技能一个目录 `skills/entries/<name>/`，入口是 `SKILL.md`，它的 `name` 等于目录名。
 - 命名 `climbing-<交付物>`，如 `climbing-boulder-explainer`、`climbing-collection`。
-- 入口不定义契约的字段，只引用能力技能 `contracts/` 里的 schema；约定见[能力技能的契约约定](../capabilities/README.md#契约约定)。
+- 入口默认只引用能力技能 `contracts/` 里的 schema，不重定义字段；入口自己产出、被外部消费的清单类产物（如封面清单、合集清单）可以在自己的 `contracts/` 里定义一份 schema。约定见[能力技能的契约约定](../capabilities/README.md#契约约定)。
 - 每个 `SKILL.md` 开头写明自己交的是哪种交付形态：剪映草稿、渲染成片，还是封面图。
 
 用词以仓库根的 [GLOSSARY.md](../../GLOSSARY.md) 为准（入口技能、能力技能、交付形态、讲解段、难点精讲段）。

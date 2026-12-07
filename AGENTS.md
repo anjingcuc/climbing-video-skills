@@ -14,7 +14,7 @@ skills/
     references/           参考文档，只一层；每个文件都在 SKILL.md 里点名并写明何时读
     scripts/              本技能自己的引擎入口
     tests/                测试与契约夹具；不进安装副本，也不进包
-    contracts/            只有能力技能有：契约 <契约名>.schema.json，一契约一份
+    contracts/            产出契约的技能有：契约 <契约名>.schema.json，一契约一份（能力技能，以及产出清单类产物的入口）
   analysis/ narration/ visuals/ jianying/ covers/    旧镜像，迁移结束前原样保留
 scripts/install.py        两个目录组 → 智能体技能目录的安装副本；--check 做哈希比对
 scripts/check_skills.py   套件级校验
