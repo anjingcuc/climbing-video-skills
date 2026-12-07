@@ -9,9 +9,9 @@
     python build_plan.py <项目>/draft/collection.json [--project DIR] [--out plan.json]
 
 项目目录默认取清单所在目录的上一级（清单放在项目的 draft/ 里时）；写出
-<项目>/draft/plan.json。
+<项目>/draft/plan.json。这一遍不带章节卡（叠加图层与片头标题卡）。
 
-退出码：0 写出 plan；1 清单不合规（逐条列出，什么都不写）；2 上游产物读不了。
+退出码：0 写出 plan；1 清单不合规（逐条列出，什么都不写）；2 清单或上游产物读不了。
 """
 import argparse
 import json
@@ -19,7 +19,13 @@ import os
 import sys
 from pathlib import Path
 
+SCHEMA_PATH = Path(__file__).resolve().parents[1] / "contracts" / "collection_list.schema.json"
 PLAN_SCHEMA = "climbing_chapter_plan_v1"
+OPENING_CHAPTER_ID = "opening"
+OPENING_CHAPTER_TITLE = "开场"
+TITLE_CARD_ID = "title_card"
+CUES_FILE = "cues.json"
+TRANSCRIPT_FILE = "transcript.json"
 
 
 def resolve(path, project) -> Path:
@@ -40,21 +46,102 @@ def default_project(list_path: Path) -> Path:
     return folder.parent if folder.name == "draft" else folder
 
 
-def load_json(path, what):
+# ---------------------------------------------------------------- 清单校验
+
+def shape_error_lines(error):
+    """一条形状错误 → 说明行，带 JSON 路径。
+
+    多出的键逐个点名：jsonschema 把它们报在父对象上（「Additional properties are
+    not allowed」），照着路径改时还得自己找是哪个键。
+    """
+    if error.validator == "additionalProperties" and isinstance(error.instance, dict):
+        known = error.schema.get("properties", {})
+        return ["schema: %s.%s：多出的键，清单里没有这个字段"
+                % (error.json_path, key)
+                for key in sorted(set(error.instance) - set(known))]
+    return ["schema: %s：%s" % (error.json_path, error.message)]
+
+
+def schema_errors(collection, limit=20):
+    """按 contracts/collection_list.schema.json 查形状；错误带 JSON 路径。"""
     try:
-        return json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        raise SystemExit("%s读不了：%s（%s）" % (what, path, exc))
+        import jsonschema
+    except ImportError:
+        raise SystemExit(
+            "清单校验需要 jsonschema：请用带 jsonschema 的 Python 运行"
+            "（base Python 3.13 自带），或先 pip install jsonschema")
+    validator = jsonschema.Draft202012Validator(
+        json.loads(SCHEMA_PATH.read_text(encoding="utf-8")))
+    errors = [line for error in validator.iter_errors(collection)
+              for line in shape_error_lines(error)]
+    if len(errors) > limit:
+        errors = errors[:limit] + ["schema: ……另有 %d 条形状错误" % (len(errors) - limit)]
+    return errors
 
 
-OPENING_CHAPTER_ID = "opening"
-OPENING_CHAPTER_TITLE = "开场"
-CUES_FILE = "cues.json"
-TRANSCRIPT_FILE = "transcript.json"
+def repeated_ids(items, label):
+    ids = [item["id"] for item in items]
+    return sorted({value for value in ids if ids.count(value) > 1})
 
+
+def validate_list(collection):
+    """清单合规返回空表；形状不对时只报形状错误，跨字段规则在残缺的清单上无从查起。"""
+    errors = schema_errors(collection)
+    if errors:
+        return errors
+    sources = collection["sources"]
+    routes = collection["routes"]
+    source_ids = {source["id"] for source in sources}
+    hooks = collection.get("opening", {}).get("hooks", [])
+
+    # id 唯一；两个名字留给脚本自己生成的东西
+    for label, items in (("sources", sources), ("routes", routes)):
+        duplicated = repeated_ids(items, label)
+        if duplicated:
+            errors.append("%s: id 重复：%s" % (label, "、".join(duplicated)))
+    for index, source in enumerate(sources):
+        if source["id"] == TITLE_CARD_ID:
+            errors.append("sources[%d] (%s): id 留给片头标题卡，换一个"
+                          % (index, TITLE_CARD_ID))
+    for index, route in enumerate(routes):
+        if route["id"] == OPENING_CHAPTER_ID:
+            errors.append("routes[%d] (%s): id 留给开场这一章，换一个"
+                          % (index, OPENING_CHAPTER_ID))
+
+    # 保留区间引用的源必须已声明；出点必须大于入点；用到源尾之后不能再有同一源的区间
+    used = set()
+    ended = {}
+    for index, hook in enumerate(hooks):
+        where = "opening.hooks[%d]" % index
+        used.add(hook["source"])
+        if hook["source"] not in source_ids:
+            errors.append("%s: source 未在 sources 声明：%s" % (where, hook["source"]))
+    for r, route in enumerate(routes):
+        for c, cut in enumerate(route["cuts"]):
+            where = "routes[%d] (%s).cuts[%d]" % (r, route["id"], c)
+            used.add(cut["source"])
+            if cut["source"] not in source_ids:
+                errors.append("%s: source 未在 sources 声明：%s" % (where, cut["source"]))
+                continue
+            if cut["out"] is not None and cut["out"] <= cut["in"]:
+                errors.append("%s: 出点 %s 必须大于入点 %s"
+                              % (where, cut["out"], cut["in"]))
+            if cut["source"] in ended:
+                errors.append("%s: %s 已经用到源尾（%s），后面不能再有它的保留区间"
+                              % (where, cut["source"], ended[cut["source"]]))
+            elif cut["out"] is None:
+                ended[cut["source"]] = where
+    for index, source in enumerate(sources):
+        if source["id"] not in used:
+            errors.append("sources[%d] (%s): 没有被任何保留区间引用——用不到的源片不要列"
+                          % (index, source["id"]))
+    return errors
+
+
+# ---------------------------------------------------------------- 拼装
 
 def identity_record(records, media_path, project):
-    """按本地副本的路径找身份记录。"""
+    """按本地副本的路径找身份记录；找不到返回 None。"""
     wanted = os.path.normcase(os.path.normpath(str(resolve(media_path, project))))
     for record in records:
         local = os.path.normcase(os.path.normpath(str(record.get("local_copy", ""))))
@@ -127,11 +214,26 @@ def main(argv=None):
     parser.add_argument("--out", type=Path, help="章节计划的路径，默认 <项目>/draft/plan.json")
     args = parser.parse_args(argv)
 
-    collection = load_json(args.list, "合集清单")
-    project = args.project if args.project is not None else default_project(args.list)
-    project = Path(os.path.abspath(str(project)))
+    try:
+        collection = json.loads(args.list.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        print("合集清单读不了 %s：%s" % (args.list, exc))
+        return 2
+    errors = validate_list(collection)
+    if errors:
+        for error in errors:
+            print(error)
+        print("合集清单不合规，未写计划")
+        return 1
+
+    project = Path(os.path.abspath(str(
+        args.project if args.project is not None else default_project(args.list))))
     identity = project / "assets" / "identity.json"
-    records = load_json(identity, "身份记录")
+    try:
+        records = json.loads(identity.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        print("身份记录读不了 %s：%s" % (identity, exc))
+        return 2
     plan = assemble(collection, records, project)
 
     out = args.out if args.out is not None else project / "draft" / "plan.json"

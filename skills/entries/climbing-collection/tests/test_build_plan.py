@@ -90,6 +90,84 @@ class BuildPlanTests(unittest.TestCase):
             {"boulder": norm(subs / "boulder" / "transcript.json"),
              "difficulty": norm(subs / "difficulty" / "transcript.json")})
 
+    def assert_rejected(self, mutate, *fragments):
+        """把清单改坏一处：退出码 1、逐条说明里带着这几个片段、不写 plan。"""
+        collection = read_json(FIXTURES / "collection_list.valid.json")
+        mutate(collection)
+        write_json(self.project["list_path"], collection)
+        result = self.build()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        for fragment in fragments:
+            self.assertIn(fragment, result.stdout)
+        self.assertIn("合集清单不合规，未写计划", result.stdout)
+        self.assertFalse(self.project["plan_path"].exists())
+        return result
+
+    def test_cut_points_and_references_are_checked_before_writing(self):
+        """schema 表达不了的规则在这里查：切点、引用、用不到的源、重名、保留字。"""
+        def cut_out_not_after_in(c):
+            c["routes"][0]["cuts"][0]["out"] = 5.55
+        self.assert_rejected(
+            cut_out_not_after_in,
+            "routes[0] (black-v3).cuts[0]", "出点 5.55 必须大于入点 5.55")
+
+        def cut_from_undeclared_source(c):
+            c["routes"][1]["cuts"][0]["source"] = "nope"
+        self.assert_rejected(
+            cut_from_undeclared_source,
+            "routes[1] (white-510c).cuts[0]", "未在 sources 声明：nope")
+
+        def hook_from_undeclared_source(c):
+            c["opening"]["hooks"][0]["source"] = "nope"
+        self.assert_rejected(
+            hook_from_undeclared_source, "opening.hooks[0]", "未在 sources 声明：nope")
+
+        def source_used_past_its_end(c):
+            # 第二条线路用到了源尾，后面又有同一源的区间：源尾之后没有画面了
+            c["routes"][1]["cuts"].append(
+                {"source": "difficulty", "in": 10.0, "out": 20.0})
+        self.assert_rejected(
+            source_used_past_its_end,
+            "routes[1] (white-510c).cuts[1]", "difficulty 已经用到源尾")
+
+    def test_unused_or_clashing_ids_are_rejected(self):
+        def spare_source(c):
+            c["sources"].append({"id": "spare", "media": "assets/route-boulder.mp4",
+                                 "subs": "subs/boulder"})
+        self.assert_rejected(
+            spare_source, "sources[2] (spare)", "没有被任何保留区间引用")
+
+        def repeated_route_id(c):
+            c["routes"][1]["id"] = "black-v3"
+        self.assert_rejected(repeated_route_id, "routes: id 重复：black-v3")
+
+        def repeated_source_id(c):
+            c["sources"][1]["id"] = "boulder"
+        self.assert_rejected(repeated_source_id, "sources: id 重复：boulder")
+
+        def source_named_like_the_title_card(c):
+            c["sources"][0]["id"] = "title_card"
+            for cut in c["routes"][0]["cuts"]:
+                cut["source"] = "title_card"
+            c["opening"]["hooks"][0]["source"] = "title_card"
+        self.assert_rejected(
+            source_named_like_the_title_card, "sources[0] (title_card)", "留给片头标题卡")
+
+        def route_named_like_the_opening(c):
+            c["routes"][0]["id"] = "opening"
+        self.assert_rejected(
+            route_named_like_the_opening, "routes[0] (opening)", "留给开场")
+
+    def test_shape_errors_are_listed_with_their_json_path(self):
+        """形状不对只报形状错误，带 JSON 路径，方便照着改。"""
+        def unknown_key(c):
+            c["routes"][0]["colour"] = "#1F1F1F"
+        result = self.assert_rejected(unknown_key, "schema: $.routes[0].colour")
+
+        def not_an_object(c):
+            c["opening"] = ["hook"]
+        self.assert_rejected(not_an_object, "schema: $.opening")
+
 
 if __name__ == "__main__":
     unittest.main()
