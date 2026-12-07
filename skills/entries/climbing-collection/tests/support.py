@@ -63,6 +63,11 @@ def read_json(path: Path):
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
+def norm(path) -> str:
+    """比较两条路径是否同一个文件：大小写与斜杠方向不敏感。"""
+    return os.path.normcase(os.path.normpath(str(path)))
+
+
 def write_json(path: Path, doc) -> Path:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
