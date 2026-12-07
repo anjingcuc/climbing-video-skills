@@ -251,6 +251,80 @@ class BuildDraftCliTest(unittest.TestCase):
         self.assertIn("气口", result.stdout)
         self.assertFalse(self.staging.exists())
 
+    def keyframes(self, content, track_name):
+        return [group for segment in self.track(content, track_name)["segments"]
+                for group in segment["common_keyframes"]]
+
+    def test_timeline_records_each_chapter_window_on_the_film(self):
+        """章节窗口跟着实际装配走：气口吸附挪了切点，章节边界跟着挪。"""
+        self.assertEqual(self.build().returncode, 0)
+        chapters = _support.read_json(self.staging / "timeline.json")["chapters"]
+        self.assertEqual([(chapter["id"], chapter["index"],
+                           chapter["start"], chapter["end"])
+                          for chapter in chapters], [
+            ("hook", 1, 0, 108), ("opening", 2, 108, 871), ("start", 3, 871, 1425),
+            ("crux", 4, 1425, 2124), ("flow", 5, 2124, 3099)])
+        self.assertEqual(chapters[2]["title"], "起步")
+        self.assertEqual(chapters[2]["short"], "挂脚要高")
+        self.assertAlmostEqual(chapters[2]["start_s"], 871 / FPS, places=3)
+
+        self.write_words(self.WORDS_NEAR_CUTS)
+        self.assertEqual(self.build().returncode, 0)
+        chapters = _support.read_json(self.staging / "timeline.json")["chapters"]
+        self.assertAlmostEqual(chapters[2]["end_s"], 871 / FPS + 46.66 - 28.38,
+                               delta=1 / FPS)
+
+    def test_overlays_become_still_layers_above_the_footage(self):
+        """叠加图层各成一条静帧轨，叠在 footage 之上、字幕之下，次序同 plan。"""
+        result = self.build()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("tracks: footage > hud-base > hud-fill > Subtitles",
+                      result.stdout)
+        content = self.content()
+        self.assertEqual([track["name"] for track in content["tracks"]],
+                         ["footage", "hud-base", "hud-fill", "Subtitles"])
+
+        base = self.track(content, "hud-base")["segments"]
+        self.assertEqual(len(base), 1)
+        self.assertEqual(base[0]["target_timerange"],
+                         {"start": 0, "duration": 3099 * 1_000_000 // FPS})
+        self.assertEqual(base[0]["volume"], 0)
+        self.assertEqual(base[0]["common_keyframes"], [])
+
+        fills = self.track(content, "hud-fill")["segments"]
+        self.assertEqual([(round(segment["target_timerange"]["start"] * FPS / 1_000_000),
+                          round((segment["target_timerange"]["start"]
+                                 + segment["target_timerange"]["duration"])
+                                * FPS / 1_000_000))
+                         for segment in fills], [(871, 1425), (1425, 2124)])
+        videos = {item["id"]: item for item in content["materials"]["videos"]}
+        self.assertEqual(
+            [videos[segment["material_id"]]["path"] for segment in fills],
+            [str(self.root / "draft" / "assets" / "hud_fill_03_v1.png"),
+             str(self.root / "draft" / "assets" / "hud_fill_04_v1.png")])
+
+    def test_progress_fill_gets_native_left_pinned_sweep_keyframes(self):
+        """进度条填充是原生关键帧：每章两帧线性——ScaleX 0.001→1，
+        PositionX 把左缘钉在 sweep_left；两份草稿 JSON 都带上，不写 alpha。"""
+        self.assertEqual(self.build().returncode, 0)
+        content = self.content()
+        fills = self.track(content, "hud-fill")["segments"]
+        for segment, left in zip(fills, (48.0, 309.3)):
+            self.assertFalse(segment["uniform_scale"]["on"])
+            duration = segment["target_timerange"]["duration"]
+            groups = {group["property_type"]: group["keyframe_list"]
+                      for group in segment["common_keyframes"]}
+            self.assertEqual(sorted(groups), ["KFTypePositionX", "KFTypeScaleX"])
+            self.assertEqual([(frame["time_offset"], frame["values"])
+                              for frame in groups["KFTypeScaleX"]],
+                             [(0, [0.001]), (duration, [1.0])])
+            dx0 = round((left - 540.0) / 540.0, 6)
+            self.assertEqual([(frame["time_offset"], frame["values"])
+                              for frame in groups["KFTypePositionX"]],
+                             [(0, [dx0]), (duration, [0.0])])
+        self.assertEqual(_support.read_json(self.staging / "draft_info.json"),
+                         content)
+
     def test_unreadable_caption_file_is_an_input_error(self):
         (self.root / "narration" / "cues_crux_01.json").write_text(
             "not json", encoding="utf-8")

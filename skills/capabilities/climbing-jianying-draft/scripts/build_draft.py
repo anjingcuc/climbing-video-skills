@@ -19,6 +19,7 @@
 import argparse
 import json
 import sys
+import uuid
 from pathlib import Path
 
 import audit_draft
@@ -148,13 +149,123 @@ def assemble(plan, project):
         at += length
 
     texts = place_captions(plan, project, clips, source_of)
+    chapters = resolve_chapters(plan["chapters"], clips)
+    layers = overlay_tracks(plan.get("overlays", []), project, chapters, at)
+    for layer in layers:
+        files.extend(layer["files"])
     timeline = {"fps": FPS, "width": WIDTH, "height": HEIGHT,
                 "duration_frames": at, "files": files,
-                "video": [{"name": "footage", "enabled": True, "clips": clips}],
-                "audio": [], "texts": texts, "breath_snaps": breath_snaps}
+                "video": [{"name": "footage", "enabled": True, "clips": clips}]
+                + [layer["track"] for layer in layers],
+                "audio": [], "texts": texts, "chapters": chapters,
+                "breath_snaps": breath_snaps}
     report = {"clips": len(clips), "duration_frames": at, "texts": len(texts),
-              "breath_snaps": breath_snaps}
+              "chapters": len(chapters), "breath_snaps": breath_snaps,
+              "sweeps": [layer["sweeps"] for layer in layers]}
     return timeline, report
+
+
+def resolve_chapters(chapter_plan, clips):
+    """章节落到成片时间：各章的 segment_ids 按播放顺序连续覆盖全部时间线段
+    （装配前已校验），所以章的窗口就是它第一段的开头到最后一段的结尾。"""
+    clip_of = {clip["id"]: clip for clip in clips}
+    chapters = []
+    for index, chapter in enumerate(chapter_plan):
+        members = [clip_of[segment_id] for segment_id in chapter["segment_ids"]]
+        start, end = members[0]["start"], members[-1]["end"]
+        title = chapter["title"]
+        chapters.append({
+            "id": chapter["id"], "index": index + 1, "title": title,
+            "short": chapter.get("short", title),
+            "segment_ids": list(chapter["segment_ids"]),
+            "start": start, "end": end, "duration_frames": end - start,
+            "start_s": round(start / FPS, 3), "end_s": round(end / FPS, 3)})
+    return chapters
+
+
+def overlay_tracks(overlay_plan, project, chapters, total):
+    """叠加图层 → footage 之上的静帧轨。
+
+    每个片段是一张全画布透明 PNG（恒等变换落位）：chapter 的片段铺满该章
+    在成片上的窗口，span=all 的片段铺满整条时间线。带 sweep_left 的片段
+    记下来，.writer 写完后再注入进度条关键帧。
+    """
+    window_of = {chapter["id"]: chapter for chapter in chapters}
+    layers = []
+    serial = 0
+    for overlay in overlay_plan:
+        files = []
+        clips = []
+        lefts = []
+        for clip in overlay["clips"]:
+            image = clip["image"]
+            serial += 1
+            file_id = "overlay%02d" % serial
+            start, end = 0, total
+            if "chapter" in clip:
+                window = window_of[clip["chapter"]]
+                start, end = window["start"], window["end"]
+            files.append({
+                "id": file_id,
+                "path": str(audit_draft.resolve(image["path"], project)),
+                "duration_frames": total,
+                "video": {"w": image["width"], "h": image["height"],
+                          "still": True},
+            })
+            clips.append({
+                "id": clip["id"], "name": overlay["name"], "file_id": file_id,
+                "start": start, "end": end, "in": 0, "out": end - start,
+                "enabled": True, "volume": 0, "speed": 1.0,
+                "transform": {"x": 0.0, "y": 0.0, "scale": 1.0},
+            })
+            lefts.append(clip.get("sweep_left"))
+        layers.append({
+            "files": files,
+            "sweeps": {"track": overlay["name"], "lefts": lefts},
+            "track": {"name": overlay["name"], "enabled": True,
+                      "clips": clips}})
+    return layers
+
+
+def keyframe_group(property_type, points):
+    """一组关键帧：points 是 (段内微秒, 值) 的列表，两帧之间线性。"""
+    return {
+        "id": uuid.uuid4().hex, "material_id": "", "property_type": property_type,
+        "keyframe_list": [{
+            "curveType": "Line", "graphID": "",
+            "left_control": {"x": 0.0, "y": 0.0},
+            "right_control": {"x": 0.0, "y": 0.0},
+            "id": uuid.uuid4().hex, "time_offset": int(offset),
+            "values": [round(float(value), 6)],
+        } for offset, value in points],
+    }
+
+
+def jianying_draft_content(staging):
+    """writer 刚写出的 draft_content.json（注入关键帧前的原件）。"""
+    return json.loads((Path(staging) / "draft_content.json").read_text(
+        encoding="utf-8"))
+
+
+def inject_sweeps(content, sweeps):
+    """进度条填充写成剪映原生关键帧：每章两帧线性——ScaleX 0.001→1，
+    PositionX dx0→0。横向缩放以中心为锚，左缘要钉在 sweep_left 就得用
+    位置 dx = (x0 − cx) × (1 − s) 补偿。绝不写 KFTypeAlpha。"""
+    half = WIDTH / 2
+    for sweep in sweeps:
+        if all(left is None for left in sweep["lefts"]):
+            continue
+        track = next(item for item in content["tracks"]
+                     if item.get("name") == sweep["track"])
+        for segment, left in zip(track["segments"], sweep["lefts"]):
+            if left is None:
+                continue
+            duration = int(segment["target_timerange"]["duration"])
+            dx0 = round((float(left) - half) / half, 6)
+            segment["common_keyframes"] = segment["common_keyframes"] + [
+                keyframe_group("KFTypeScaleX", [(0, 0.001), (duration, 1.0)]),
+                keyframe_group("KFTypePositionX", [(0, dx0), (duration, 0.0)])]
+            segment["uniform_scale"]["on"] = False
 
 
 def snap_breaths(segments, words_of):
@@ -301,15 +412,21 @@ def main(argv=None):
 
     staging.mkdir(parents=True, exist_ok=True)
     jianying_writer.write_jianying_draft(timeline, name, staging, staging)
+    if report["sweeps"]:
+        # 关键帧在 writer 写完之后才注入，两份草稿 JSON 都要重写
+        content = jianying_draft_content(staging)
+        inject_sweeps(content, report["sweeps"])
+        for filename in ("draft_content.json", "draft_info.json"):
+            jianying_writer.write_json(staging / filename, content)
     timeline.update({"plan": str(args.plan.resolve()), "draft_name": name})
     (staging / TIMELINE_NAME).write_text(
         json.dumps(timeline, ensure_ascii=False, indent=1) + "\n",
         encoding="utf-8")
 
     print("staging: %s" % staging)
-    print("clips=%d total=%.1fs texts=%d"
+    print("clips=%d total=%.1fs texts=%d chapters=%d"
           % (report["clips"], report["duration_frames"] / FPS,
-             report["texts"]))
+             report["texts"], report["chapters"]))
     print("tracks: %s" % " > ".join(
         track["name"] for track in timeline["video"]
         + ([{"name": "Subtitles"}] if timeline["texts"] else [])))
