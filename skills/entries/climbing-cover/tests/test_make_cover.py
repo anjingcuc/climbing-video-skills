@@ -73,6 +73,7 @@ class MakeCoverCase(unittest.TestCase):
 
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), lambda *args, **kwargs: Quiet(*args, directory=str(self.served), **kwargs))
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)   # 清理按后进先出：先 shutdown 再 server_close
         self.addCleanup(self.server.shutdown)
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}/plate.png"
 
@@ -84,10 +85,14 @@ class MakeCoverCase(unittest.TestCase):
             COVER_STUB_URL=self.url,
             PYTHONIOENCODING="utf-8",
         )
-        return subprocess.run(
-            ["pwsh", "-NoProfile", "-File", str(SCRIPT), "-Image", str(self.image), "-Prompt", "描边突出攀岩者", "-OutDir", str(self.out), "-Name", "测试", "-Libtv", str(self.stub), *extra],
-            capture_output=True, text=True, encoding="utf-8", env=env,
-        )
+        try:
+            # 带超时：万一哪一步卡住，得到的是明确的失败而不是挂死的测试
+            return subprocess.run(
+                ["pwsh", "-NoProfile", "-File", str(SCRIPT), "-Image", str(self.image), "-Prompt", "描边突出攀岩者", "-OutDir", str(self.out), "-Name", "测试", "-Libtv", str(self.stub), *extra],
+                capture_output=True, text=True, encoding="utf-8", env=env, timeout=120, stdin=subprocess.DEVNULL,
+            )
+        except subprocess.TimeoutExpired as error:
+            self.fail(f"make-cover.ps1 120 秒没有结束：stdout={error.stdout!r} stderr={error.stderr!r}")
 
     def calls(self) -> list[list[str]]:
         # ConvertTo-Json 会把形似数字的参数（"520"）写成数字，读回时统一成字符串
@@ -108,10 +113,10 @@ class MakeCoverCase(unittest.TestCase):
         calls = self.calls()
         self.assertEqual(calls[0][:3], ["project", "create", "封面-测试"])
         self.assertEqual(calls[1][:3], ["project", "use", UUID])
-        self.assertEqual(calls[2][:4], ["upload", "原图", "-t", "image"])
+        self.assertEqual(calls[2][:4], ["upload", "源图", "-t", "image"])
         create = calls[3]
         self.assertEqual(create[:7], ["node", "--x", "520", "--y", "60", "create", "封面"])  # 坐标写在 create 前
-        for setting in ("-t", "image", "-s", "model=Lib Image 2.5 Pro", "-s", "modeType=image2image", "-s", "ratio=3:4", "-s", "quality=max", "-s", "resolution=4K", "--left", "原图"):
+        for setting in ("-t", "image", "-s", "model=Lib Image 2.5 Pro", "-s", "modeType=image2image", "-s", "ratio=3:4", "-s", "quality=max", "-s", "resolution=4K", "--left", "源图"):
             self.assertIn(setting, create, setting)
         self.assertEqual(create[create.index("--prompt") + 1], "描边突出攀岩者")
         runs = [call for call in calls if "--run" in call]

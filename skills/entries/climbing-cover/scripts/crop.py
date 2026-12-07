@@ -6,14 +6,14 @@
 为什么要预裁：攀岩者在一帧 9:16 里只占几个百分点，整帧喂给图生图会被迫裁切、把人推到画面边缘，
 所以源图必须先是 3:4。取帧用能力技能 climbing-media-prep 的 `frames`。
 
-  --center  关注点在原图里的位置（0–1，默认正中）：裁剪框尽量以它为中心
-  --height  裁剪框的高：0–1 按原图高的比例，大于 1 是像素；不给时取原图里能放下的最大 3:4 框
+  --center  关注点在输入图里的位置（0–1，默认正中）：裁剪框尽量以它为中心
+  --height  裁剪框的高：0–1 按输入图高的比例，大于 1 是像素；不给时取输入图里能放下的最大 3:4 框
   --width   裁剪后缩放到这个宽（等比）；不给就保留裁剪出来的像素
 
-裁剪框永远是 3:4、整数像素、不越出原图（贴边时夹回画幅）。stdout 是 JSON，其中的 crop
-（原图像素坐标 {x, y, w, h}）原样写进封面清单的 source.crop。
+裁剪框永远是 3:4、整数像素、不越出输入图（贴边时夹回画幅）。stdout 是 JSON，其中的 crop
+（输入图像素坐标 {x, y, w, h}）原样写进封面清单的 source.crop。
 
-退出码：0 成功；2 输入错误（原图读不到、参数越界）；4 缺 Pillow。
+退出码：0 成功；2 输入错误（输入图读不到、参数越界）；4 缺 Pillow。
 """
 from __future__ import annotations
 
@@ -26,11 +26,11 @@ EXIT_OK, EXIT_INPUT, EXIT_DEPENDENCY = 0, 2, 4
 
 
 class InputError(Exception):
-    """原图读不到，或参数越界。"""
+    """输入图读不到，或参数越界。"""
 
 
 def crop_box(source_width: int, source_height: int, center, height) -> tuple:
-    """3:4 裁剪框 (x, y, w, h)：框高是 4 的倍数、宽是 3 的倍数，最大不超过原图能放下的。"""
+    """3:4 裁剪框 (x, y, w, h)：框高是 4 的倍数、宽是 3 的倍数，最大不超过输入图能放下的。"""
     largest = min(source_height // 4, source_width // 3)
     if height is None:
         unit = largest
@@ -60,7 +60,7 @@ def parse_height(text: str) -> float:
     try:
         value = float(text)
     except ValueError as error:
-        raise InputError(f"--height 是原图高的比例（0–1）或像素（>1），现在是「{text}」") from error
+        raise InputError(f"--height 是输入图高的比例（0–1）或像素（>1），现在是「{text}」") from error
     if value <= 0:
         raise InputError(f"--height 必须大于 0，现在是「{text}」")
     return value
@@ -73,8 +73,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="把一帧或一张照片预裁成 3:4 源图。")
     parser.add_argument("source", type=Path, help="取帧得到的帧，或用户的照片")
     parser.add_argument("--out", type=Path, required=True, help="源图（3:4）；按后缀决定格式")
-    parser.add_argument("--center", default="0.5,0.5", help="关注点在原图里的位置 x,y（0–1）")
-    parser.add_argument("--height", help="裁剪框的高：0–1 按原图高的比例，>1 是像素")
+    parser.add_argument("--center", default="0.5,0.5", help="关注点在输入图里的位置 x,y（0–1）")
+    parser.add_argument("--height", help="裁剪框的高：0–1 按输入图高的比例，>1 是像素")
     parser.add_argument("--width", type=int, help="裁剪后缩放到这个宽（等比）")
     args = parser.parse_args(argv)
     try:
@@ -94,7 +94,7 @@ def main(argv: list[str] | None = None) -> int:
                 # 手机照片的方向记在 EXIF 里：先按它转正，裁剪框才是看到的画面
                 frame = ImageOps.exif_transpose(image).convert("RGB")
         except OSError as error:
-            raise InputError(f"读不到原图 {args.source}：{error}") from error
+            raise InputError(f"读不到输入图 {args.source}：{error}") from error
         box = crop_box(frame.width, frame.height, center, height)
         result = frame.crop((box[0], box[1], box[0] + box[2], box[1] + box[3]))
         if args.width is not None:

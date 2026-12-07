@@ -67,11 +67,11 @@ try {
   $null = & $Libtv project use $uuid 2> use.log
 
   # 2) 上传源图为资源节点
-  $null = & $Libtv upload "原图" -t image -f $Image --x 60 --y 60 2>&1 | Out-File upload.log -Encoding utf8
+  $null = & $Libtv upload "源图" -t image -f $Image --x 60 --y 60 2>&1 | Out-File upload.log -Encoding utf8
 
   # 3) 建图生图节点：modeType 必须显式给，否则参考图连线被校验拒绝。建成与否看输出里有没有 newNodeKey
   $created = & $Libtv node --x 520 --y 60 create "封面" -t image --prompt $Prompt `
-    -s "model=$Model" -s modeType=image2image -s ratio=3:4 -s quality=max -s resolution=4K --left 原图 2>&1
+    -s "model=$Model" -s modeType=image2image -s ratio=3:4 -s quality=max -s resolution=4K --left 源图 2>&1
   $created | Out-File create.log -Encoding utf8
   $nodeExists = (($created -join "`n") -match 'newNodeKey')
 

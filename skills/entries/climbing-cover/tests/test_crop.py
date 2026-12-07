@@ -6,9 +6,9 @@
 源图必须先裁成 3:4。stdout 的 crop 框原样进封面清单的 source.crop。
 
 规格：
-  裁剪框永远是 3:4，整数像素，且不越出原图（贴边时夹回画幅）；
-  --center 是关注点在原图里的位置（0–1），裁剪框尽量以它为中心；
-  --height 是裁剪框的高：0–1 按原图高的比例，>1 是像素；不给时取原图里能放下的最大 3:4 框；
+  裁剪框永远是 3:4，整数像素，且不越出输入图（贴边时夹回画幅）；
+  --center 是关注点在输入图里的位置（0–1），裁剪框尽量以它为中心；
+  --height 是裁剪框的高：0–1 按输入图高的比例，>1 是像素；不给时取输入图里能放下的最大 3:4 框；
   --width 给了就在裁剪后缩放到这个宽（等比），不给就保留裁剪出来的像素。
 """
 from __future__ import annotations
@@ -74,8 +74,8 @@ class CropCase(unittest.TestCase):
         # 高 960 → 宽 720；中心 x=270 → 左边越界，夹回 0；中心 y=1728 → 下边越界，夹到贴底 960
         self.assertEqual(result["crop"], {"x": 0, "y": 960, "w": 720, "h": 960})
         self.assertEqual((result["width"], result["height"]), (720, 960))
-        self.assertEqual(self.color_at(535, 950), RED)   # 原图左半（x<540）
-        self.assertEqual(self.color_at(545, 950), BLUE)  # 原图右半：裁框从 x=0 起，540 处红蓝分界原样保留
+        self.assertEqual(self.color_at(535, 950), RED)   # 输入图左半（x<540）
+        self.assertEqual(self.color_at(545, 950), BLUE)  # 输入图右半：裁框从 x=0 起，540 处红蓝分界原样保留
 
     def test_height_in_pixels_and_output_width(self) -> None:
         frame = self.portrait_frame()

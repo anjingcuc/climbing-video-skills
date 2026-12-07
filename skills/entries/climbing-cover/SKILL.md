@@ -45,7 +45,7 @@ description: 用 libtv 图生图把攀岩照片或难点视频取帧做成小红
 
 - 没有照片、只有一条攀岩视频（取哪一帧、怎么裁、出图前确认、目检事实）：读 references/crux-cover.md
 - 组装出底图的提示词，或出图后在同一画布迭代：读 references/prompt-template.md
-- 定版式、配色、字体层级，或用户点名要别的版本（原图直排、爆款大字报风、灰调杂志风）：读 references/design-system.md
+- 定版式、配色、字体层级，或用户点名要别的版本（源图直排、爆款大字报风、灰调杂志风）：读 references/design-system.md
 - 起草焦点词备选、副标题，或写三平台文案：读 references/copy.md
 
 ## 核对
