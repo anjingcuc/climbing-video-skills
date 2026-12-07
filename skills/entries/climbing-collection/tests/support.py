@@ -50,13 +50,15 @@ def load_script(name: str):
     return module
 
 
-def run_cli(name: str, *args, cwd=None) -> subprocess.CompletedProcess:
-    """跑 scripts/<name>.py，返回完成结果（文本按 UTF-8 解码）。"""
-    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONDONTWRITEBYTECODE="1")
+def run_cli(name: str, *args, cwd=None, env: dict | None = None) -> subprocess.CompletedProcess:
+    """跑 scripts/<name>.py，返回完成结果（文本按 UTF-8 解码）；env 是要额外设置的环境变量。"""
+    merged = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONDONTWRITEBYTECODE="1")
+    if env:
+        merged.update(env)
     return subprocess.run(
         [sys.executable, "-B", str(SCRIPTS / ("%s.py" % name)), *map(str, args)],
         capture_output=True, text=True, encoding="utf-8", errors="replace",
-        env=env, cwd=cwd)
+        env=merged, cwd=cwd)
 
 
 def read_json(path: Path):

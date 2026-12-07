@@ -45,6 +45,10 @@ class InputError(Exception):
     """输入读不了：清单、计划、字体。"""
 
 
+class Mismatch(Exception):
+    """清单与计划对不上：plan 不是这份清单出的（分宽靠 plan 的章节）。"""
+
+
 def font_dirs():
     """系统字体目录：Windows 取 %WINDIR%\\Fonts，其余是各发行版与 macOS 的常见位置。"""
     folders = []
@@ -60,12 +64,12 @@ def font_dirs():
     return folders
 
 
-def font_file(explicit, env_name, candidates):
+def font_file(flag, explicit, env_name, candidates):
     """字体文件：显式参数 → 环境变量 → 系统字体目录里的候选；都没有返回 None。"""
     if explicit is not None:
         path = Path(explicit)
         if not path.is_file():
-            raise InputError("字体文件不存在：%s" % path)
+            raise InputError("%s 指的字体文件不存在：%s" % (flag, path))
         return path
     value = os.environ.get(env_name, "").strip()
     if value:
@@ -82,11 +86,12 @@ def font_file(explicit, env_name, candidates):
 
 def resolve_fonts(bold=None, light=None):
     """(粗体字体文件, 细体字体文件)；一个中文字体都找不到时抛 InputError。"""
-    bold = font_file(bold, FONT_ENV, BOLD_CANDIDATES)
+    bold = font_file("--font", bold, FONT_ENV, BOLD_CANDIDATES)
     if bold is None:
         raise InputError("找不到中文字体：用 --font 指到一个中文字体文件（.ttf / .ttc），"
                          "或设环境变量 %s" % FONT_ENV)
-    return bold, (font_file(light, FONT_LIGHT_ENV, LIGHT_CANDIDATES) or bold)
+    return bold, (font_file("--font-light", light, FONT_LIGHT_ENV, LIGHT_CANDIDATES)
+                  or bold)
 
 
 class Fonts:
@@ -236,6 +241,10 @@ def render_cards(collection, plan, out_dir, fonts):
     out_dir.mkdir(parents=True, exist_ok=True)
     routes = collection["routes"]
     seconds = planned_seconds(plan)
+    missing = [route["id"] for route in routes if route["id"] not in seconds]
+    if missing:
+        raise Mismatch("清单与计划对不上：routes 里的 %s 不是 plan 里的章——plan 不是这份"
+                       "清单出的，先重跑 build_plan.py" % "、".join(missing))
     boxes = bar_geometry([seconds[route["id"]] for route in routes])
     colours = [hex_rgb(route["color"]) for route in routes]
     series = collection.get("series", "")
@@ -295,7 +304,11 @@ def main(argv=None):
         print(exc)
         return 2
     out = args.out if args.out is not None else args.plan.parent / "assets"
-    cards = render_cards(collection, plan, out, fonts)["cards"]
+    try:
+        cards = render_cards(collection, plan, out, fonts)["cards"]
+    except Mismatch as exc:
+        print(exc)
+        return 1
     for name in sorted(cards):
         print("%s: %s" % (name, cards[name]["path"]))
     return 0

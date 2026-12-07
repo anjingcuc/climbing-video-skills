@@ -151,6 +151,30 @@ class GenCardsTests(unittest.TestCase):
         self.assertEqual(len(added), 1, added)
         self.assertTrue(next(iter(added)).startswith("bar_chip_white-510c_"), added)
 
+    def test_plan_from_another_list_is_refused(self):
+        """分宽靠 plan 的章节：清单改了却没重出 plan，就停（退出码 1）并指回 build_plan.py。"""
+        collection = read_json(self.project["list_path"])
+        collection["routes"].append({
+            "id": "pink-slab", "title": "粉 V2", "color": "#F0A0C0",
+            "cuts": [{"source": "boulder", "in": 60.0, "out": 70.0}]})
+        write_json(self.project["list_path"], collection)
+        result = self.render()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("pink-slab", result.stdout)
+        self.assertIn("build_plan", result.stdout)
+
+    def test_missing_font_exits_2(self):
+        """字体先看 --font，再看环境变量，再找系统字体；指的文件不存在就说清是哪一处。"""
+        missing = self.out / "nope.ttf"
+        result = self.render("--font", missing)
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("--font 指的字体文件不存在", result.stdout)
+        result = run_cli("gen_cards", "--list", self.project["list_path"],
+                         "--plan", self.project["plan_path"], "--out", self.out,
+                         env={"CLIMBING_CARD_FONT": str(missing)})
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("环境变量 CLIMBING_CARD_FONT 指的字体文件不存在", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
