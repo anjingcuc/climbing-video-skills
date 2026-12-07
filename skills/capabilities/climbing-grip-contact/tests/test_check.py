@@ -9,10 +9,11 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
-from support import FIXTURES, SKILL, biomech, holds_doc  # noqa: F401  (path setup)
+from support import COLOURED, FIXTURES, SKILL, biomech, holds_doc, write_climb  # noqa: F401  (path setup)
 
 import grip_common  # noqa: E402  (support put scripts/ on sys.path)
 import grip_contacts  # noqa: E402
+import grip_reveal  # noqa: E402
 import grip_validate  # noqa: E402  (support put scripts/ on sys.path)
 
 
@@ -159,6 +160,79 @@ class CheckContacts(unittest.TestCase):
         code, text = run(["contacts", Path(self.tmp) / "nope.jsonl"])
         self.assertEqual(code, 2)
         self.assertIn("nope.jsonl", text)
+
+
+class CheckReveal(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.holds, self.contacts = write_climb(self.tmp, **COLOURED)
+        self.out = self.tmp / "reveal.json"
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            code = grip_reveal.main([str(self.holds), str(self.contacts), "-o", str(self.out), "--color", "black"])
+        self.assertEqual(code, 0, buf.getvalue())
+        self.pristine = self.out.read_text(encoding="utf-8")
+
+    def gate(self, *flags):
+        return run(["reveal", self.out, *flags])
+
+    def rewrite(self, mutate):
+        """Apply `mutate` to the pristine product and write it back (mutations never pile up)."""
+        doc = json.loads(self.pristine)
+        mutate(doc)
+        self.out.write_text(json.dumps(doc), encoding="utf-8")
+
+    def test_good_product_passes_on_its_own_and_against_its_inputs(self):
+        code, text = self.gate()
+        self.assertEqual(code, 0, text)
+        self.assertIn("OK reveal: 1 of 2 colour candidates revealed", text)
+        code, text = self.gate("--holds", self.holds, "--contacts", self.contacts)
+        self.assertEqual(code, 0, text)
+
+    def test_a_hold_of_another_colour_cannot_be_revealed(self):
+        self.rewrite(lambda d: d["reveal_hold_ids"].append(1))
+        code, text = self.gate("--holds", self.holds)
+        self.assertEqual(code, 1)
+        self.assertIn("hold 1 is revealed but is not a colour candidate", text)
+
+    def test_the_events_and_the_set_must_name_the_same_holds(self):
+        self.rewrite(lambda d: d["reveal_hold_ids"].clear())
+        code, text = self.gate()
+        self.assertEqual(code, 1)
+        self.assertIn("event 1 names hold 2, which reveal_hold_ids does not list", text)
+        self.rewrite(lambda d: d["events"].clear())
+        code, text = self.gate()
+        self.assertEqual(code, 1)
+        self.assertIn("hold 2 is in reveal_hold_ids but has no event", text)
+
+    def test_a_moved_event_time_is_caught_from_the_contacts(self):
+        self.rewrite(lambda d: d["events"][0].update(t=9.9))
+        code, text = self.gate("--contacts", self.contacts)
+        self.assertEqual(code, 1)
+        self.assertIn("event for hold 2 starts at 9.9, but its first contact is at 1.0", text)
+
+    def test_events_must_run_in_order(self):
+        self.rewrite(lambda d: d["events"][0].update(order=2))
+        code, text = self.gate()
+        self.assertEqual(code, 1)
+        self.assertIn("event 1 has order 2", text)
+
+    def test_counts_must_match_the_lists(self):
+        self.rewrite(lambda d: d["counts"].update(reveal=5))
+        code, text = self.gate()
+        self.assertEqual(code, 1)
+        self.assertIn("counts.reveal 5 != 1 holds revealed", text)
+
+    def test_schema_breach_fails(self):
+        self.rewrite(lambda d: d["events"][0].pop("t_end"))
+        code, text = self.gate()
+        self.assertEqual(code, 1)
+        self.assertIn("t_end", text)
+
+    def test_missing_file_is_an_input_error(self):
+        code, text = run(["reveal", Path(self.tmp) / "nope.json"])
+        self.assertEqual(code, 2)
+        self.assertIn("nope.json", text)
 
 
 if __name__ == "__main__":

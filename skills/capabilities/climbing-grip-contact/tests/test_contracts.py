@@ -124,5 +124,43 @@ class ContactsContract(unittest.TestCase):
         self.assertTrue(any("lh has no ground" in err for err in grip_validate.validate_contacts(meta, frames)))
 
 
+@unittest.skipUnless(jsonschema, "needs jsonschema (base interpreter)")
+class RevealContract(unittest.TestCase):
+    def setUp(self):
+        self.validator = jsonschema.Draft202012Validator(schema("reveal.schema.json"))
+
+    def errors(self, doc):
+        return [e.message for e in self.validator.iter_errors(doc)]
+
+    def changed(self, mutate):
+        doc = fixture("reveal.valid.json")
+        mutate(doc)
+        return self.errors(doc)
+
+    def test_good_sample_passes(self):
+        self.assertEqual(self.errors(fixture("reveal.valid.json")), [])
+        self.assertEqual(grip_validate.validate_reveal(fixture("reveal.valid.json")), [])
+
+    def test_bad_sample_is_rejected(self):
+        messages = " ".join(self.errors(fixture("reveal.invalid.json")))
+        self.assertIn("'黑' is not of type 'null'", messages)               # by all carries no colour word
+        self.assertEqual(messages.count("has non-unique elements"), 2)      # a repeated id, a limb listed twice
+
+    def test_the_selection_record_tells_how_the_line_was_chosen(self):
+        self.assertTrue(self.changed(lambda d: d["selection"].update(by="cluster", value=2)))          # cluster ids come as a list
+        self.assertTrue(self.changed(lambda d: d["selection"].update(by="session", value=[2])))
+        self.assertTrue(self.changed(lambda d: d["selection"].update(by="all", value="黑")))
+        self.assertEqual(self.changed(lambda d: d["selection"].update(by="cluster", value=[2, 7])), [])
+        self.assertTrue(self.changed(lambda d: d["clusters"].clear()))                                     # no candidates is not a reveal
+        self.assertTrue(self.changed(lambda d: d["events"][0]["limbs"].clear()))
+
+    def test_events_out_of_time_order_are_the_gates_to_catch(self):
+        doc = fixture("reveal.valid.json")
+        doc["events"].reverse()                                           # still one event per hold; the times now run backwards
+        self.assertEqual(self.errors(doc), [])
+        self.assertTrue(any("order of first contact" in err or "has order" in err
+                            for err in grip_validate.validate_reveal(doc)))
+
+
 if __name__ == "__main__":
     unittest.main()

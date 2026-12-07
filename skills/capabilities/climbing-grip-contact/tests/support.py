@@ -9,7 +9,9 @@ raster, so every analysis coordinate maps to display pixels by x2.
 """
 from __future__ import annotations
 
+import contextlib
 import json
+import os
 import sys
 import textwrap
 from pathlib import Path
@@ -139,13 +141,58 @@ HOLD_A, HOLD_B, HOLD_TINY, HOLD_LOW = (1, [100, 100, 120, 120]), (2, [200, 300, 
 STANDARD_HOLDS = [HOLD_A, HOLD_B, (HOLD_TINY[0], HOLD_TINY[1], False), HOLD_LOW]
 
 
-def holds_doc(entries=STANDARD_HOLDS, width=B_WIDTH, height=B_HEIGHT):
-    """A holds document from (id, bbox[, usable]) triples, the way grip_analyze writes it."""
-    return {"schema": "climbing_holds_v1", "width": width, "height": height,
-            "source": {"params": {"max_dim": 3200, "min_area": 1.0}},
-            "clusters": [{"id": 0, "n_holds": len(entries)}],
-            "holds": [{"id": e[0], "cluster": 0, "bbox": [float(v) for v in e[1]],
-                       "usable": (e[2] if len(e) > 2 else True)} for e in entries]}
+def hex_of(rgb):
+    return "#%02x%02x%02x" % tuple(rgb)
+
+
+def holds_doc(entries=STANDARD_HOLDS, width=B_WIDTH, height=B_HEIGHT, clusters=None, of=None):
+    """A complete holds document from (id, bbox[, usable]) triples.
+
+    clusters: [(id, name, rgb)] colour clusters; of: {hold id: cluster id} (0 when left out).
+    """
+    own, clusters = of or {}, clusters or [(0, "Colored", [128, 128, 128])]
+    colour = {cid: hex_of(rgb) for cid, _, rgb in clusters}
+    holds = []
+    for entry in entries:
+        hid, (x0, y0, x1, y1) = entry[0], [float(v) for v in entry[1]]
+        holds.append({"id": hid, "cluster": own.get(hid, 0), "kind": "Colored",
+                      "x": (x0 + x1) / 2, "y": (y0 + y1) / 2, "bbox": [x0, y0, x1, y1],
+                      "area": (x1 - x0) * (y1 - y0), "usable": entry[2] if len(entry) > 2 else True,
+                      "color_hex": colour[own.get(hid, 0)], "contours": [], "outline_source": "bbox"})
+    return {"schema": "climbing_holds_v1", "width": width, "height": height, "n_holds": len(holds),
+            "source": {"image": "work/frames/frame.png", "image_sha256": "0" * 64, "session": "work/grip_session",
+                       "size": {"full": [width, height], "analysis": [width, height]},
+                       "params": {"max_dim": 3200, "min_area": 50.0}, "grip_params": {"analysis_max_dim": 3200},
+                       "selected_cluster": None, "n_excluded": 0},
+            "clusters": [{"id": cid, "name": name, "kind": "Colored", "rgb": list(rgb), "color_hex": hex_of(rgb),
+                          "n_holds": sum(1 for h in holds if h["cluster"] == cid), "area_frac": 0.0}
+                         for cid, name, rgb in clusters],
+            "holds": holds}
+
+
+# two coloured lines on the test wall: red = holds 1 and 4, black = holds 2 and the 3 px² sliver
+COLOURED = dict(clusters=[(0, "红 red", [224, 131, 135]), (1, "黑 black", [46, 46, 52])],
+                of={1: 0, 2: 1, 3: 1, 4: 0})
+A, B, LOW = {"lh": (110, 110, 0.0)}, {"lf": (210, 310, 0.0)}, {"rf": (200, 560, 0.0)}
+# a climb of the black line on the test wall: left hand parked on A for 10 frames; left foot on
+# B at 1.0-1.4 s and again at 2.2-2.5 s; right hand on A at 1.5-1.7 s; right foot on LOW for
+# only 3 frames (1.8-2.0 s); a right-hand sweep over B at 2.1 s
+CLIMB = [A] * 10 + [B] * 5 + [{"rh": (110, 110, 0.0)}] * 3 + [LOW] * 3 + [{"rh": (210, 310, 2.0)}] + [B] * 4
+
+
+def write_climb(tmp, spec=CLIMB, **holds_kwargs):
+    """(holds path, contacts path) for a hand-made climb: the holds document is
+    written directly, contacts.jsonl by the contacts engine."""
+    import grip_contacts
+    tmp = Path(tmp)
+    holds_path, summary_path = tmp / "holds.json", tmp / "biomech.json"
+    holds_path.write_text(json.dumps(holds_doc(**holds_kwargs)), encoding="utf-8")
+    summary_path.write_text(json.dumps(biomech(spec)), encoding="utf-8")
+    contacts = tmp / "contacts.jsonl"
+    with open(os.devnull, "w", encoding="utf-8") as sink, contextlib.redirect_stdout(sink):
+        code = grip_contacts.main([str(holds_path), str(summary_path), "-o", str(contacts)])
+    assert code == 0, "the contacts engine did not write the hand-made climb"
+    return holds_path, contacts
 
 
 def biomech(spec, fps=B_FPS, torso=B_TORSO):
