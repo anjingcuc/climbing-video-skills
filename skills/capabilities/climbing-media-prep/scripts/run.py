@@ -106,7 +106,11 @@ def display_size(stream: dict) -> tuple[int, int]:
     turns = [side.get("rotation") for side in stream.get("side_data_list") or []]
     turns.append((stream.get("tags") or {}).get("rotate"))
     for turn in turns:
-        if turn not in (None, "") and int(float(turn)) % 180:
+        try:
+            degrees = float(turn) if turn not in (None, "") else 0.0
+        except ValueError:
+            continue  # 读不懂的旋转值当没有
+        if degrees % 180:
             return height, width
     return width, height
 
@@ -130,7 +134,11 @@ def probe_media(video: Path, ffprobe: str, decode: bool = False, ffmpeg: str = "
         raise PrepError(EXIT_INPUT, "不是存在的文件：%s" % video)
     cmd = [ffprobe, "-v", "error", "-select_streams", "v:0", "-count_packets",
            "-show_entries", SHOW_ENTRIES, "-of", "json", str(video)]
-    data = json.loads(checked_output(run_tool(cmd, "ffprobe"), "ffprobe"))
+    output = checked_output(run_tool(cmd, "ffprobe"), "ffprobe")
+    try:
+        data = json.loads(output)
+    except ValueError as error:
+        raise PrepError(EXIT_TOOL, "ffprobe 的输出不是 JSON：%s" % output.strip()[-200:]) from error
     streams = data.get("streams") or []
     if not streams:
         raise PrepError(EXIT_TOOL, "ffprobe 没有找到视频流：%s" % video)
@@ -138,7 +146,9 @@ def probe_media(video: Path, ffprobe: str, decode: bool = False, ffmpeg: str = "
     check_complete(stream)
     if decode:
         check_decodable(video, ffmpeg)
-    duration = float((data.get("format") or {}).get("duration") or stream["duration"])
+    duration = float((data.get("format") or {}).get("duration") or stream.get("duration") or 0)
+    if duration <= 0:
+        raise PrepError(EXIT_TOOL, "ffprobe 没有报出时长，无法描述这个视频：%s" % video)
     width, height = display_size(stream)
     return {
         "path": str(video.resolve()),
@@ -186,17 +196,20 @@ def copy_bytes(source: Path, target: Path, tool: str) -> str:
 
 
 def load_identity(path: Path) -> list:
-    """读现有的 identity.json；不存在就当空数组，存在但不是数组就不碰它。"""
+    """读现有的 identity.json；不存在就当空数组，存在但不是身份记录的数组就不碰它。"""
     if not path.is_file():
         return []
-    document = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(document, list):
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError as error:
+        raise PrepError(EXIT_INPUT, "%s 不是合法的 JSON，没有改动它：%s" % (path, error)) from error
+    if not isinstance(document, list) or not all(isinstance(record, dict) for record in document):
         raise PrepError(EXIT_INPUT, "%s 不是身份记录的数组，没有改动它" % path)
     return document
 
 
-def same_path(left: str, right: str) -> bool:
-    return os.path.normcase(left) == os.path.normcase(right)
+def same_path(left, right) -> bool:
+    return os.path.normcase(str(left)) == os.path.normcase(str(right))
 
 
 def cmd_copy(args: argparse.Namespace) -> int:
@@ -208,8 +221,13 @@ def cmd_copy(args: argparse.Namespace) -> int:
     source = Path(args.source)
     if not source.is_file():
         raise PrepError(EXIT_INPUT, "不是存在的文件：%s" % source)
-    target = Path(args.dest) / source.name
-    identity_path = Path(args.dest) / "identity.json"
+    dest = Path(args.dest)
+    if dest.exists() and not dest.is_dir():
+        raise PrepError(EXIT_INPUT, "--dest 要是目录（项目目录的 assets/）：%s" % dest)
+    target = dest / source.name
+    if dest.exists() and same_path(target.resolve(), source.resolve()):
+        raise PrepError(EXIT_INPUT, "源片与副本是同一个文件：%s；副本要落在项目目录的 assets/ 里" % source)
+    identity_path = dest / "identity.json"
     records = load_identity(identity_path)
     source_sha = sha256_file(source)
     if is_same_bytes(target, source.stat().st_size, source_sha):
@@ -273,11 +291,19 @@ def extract_frame(video: Path, when: float, out: Path, media: dict, max_side: in
     return {"t": when, "path": str(out.resolve()), "width": width, "height": height}
 
 
+def parse_times(text: str) -> list[float]:
+    """--at 的一个值：一个秒数，或逗号分隔的几个秒数。"""
+    try:
+        return [float(piece) for piece in text.split(",") if piece.strip()]
+    except ValueError:
+        raise argparse.ArgumentTypeError("时间点要是秒数（可逗号分隔），如 --at 1 5.5,80；收到 %r" % text)
+
+
 def cmd_frames(args: argparse.Namespace) -> int:
     """按时间点列表取帧：每个时间点一张 PNG，文件名带序号与时间。"""
     video = Path(args.video)
     ffprobe, ffmpeg = args.ffprobe or "ffprobe", args.ffmpeg or "ffmpeg"
-    times = [float(piece) for value in args.at for piece in str(value).split(",") if piece.strip()]
+    times = [when for group in args.at for when in group]
     media = probe_media(video, ffprobe)  # 先探测：文件不可用就不取帧，时长也用来判时间点越界
     outside = [when for when in times if not 0 <= when < media["duration"]]
     if outside:
@@ -323,7 +349,8 @@ def build_parser() -> argparse.ArgumentParser:
     copy.set_defaults(handler=cmd_copy)
     frames = commands.add_parser("frames", help="按时间点列表取帧，每个时间点一张 PNG")
     frames.add_argument("video")
-    frames.add_argument("--at", nargs="+", required=True, help="时间点（秒），空格或逗号分隔，如 --at 1 5.5,80")
+    frames.add_argument("--at", nargs="+", type=parse_times, required=True,
+                        help="时间点（秒），空格或逗号分隔，如 --at 1 5.5,80")
     frames.add_argument("--out-dir", required=True, help="PNG 写到这个目录（项目目录内）")
     frames.add_argument("--prefix", default="frame", help="文件名前缀（默认 frame）：<前缀>_<序号>_<时间>s.png")
     frames.add_argument("--max-side", type=int, default=None, help="长边缩到这么多像素（默认原分辨率）")

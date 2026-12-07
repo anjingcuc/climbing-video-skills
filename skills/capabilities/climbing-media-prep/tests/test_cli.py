@@ -144,6 +144,32 @@ class ProbeTest(TempDirCase):
         self.assertIn("帧率", err)
         self.assertEqual(out, "")
 
+    def test_probe_rejects_unparseable_ffprobe_output(self) -> None:
+        video = make_video(self.tmp / "clip.mp4")
+        stub = write_stub(self.tmp / "tools" / "ffprobe", "echo not json")
+        code, out, err = run_cli("probe", str(video), "--ffprobe", str(stub))
+        self.assertEqual(code, 3, err)
+        self.assertIn("JSON", err)
+        self.assertEqual(out, "")
+
+    def test_probe_rejects_stream_without_duration(self) -> None:
+        video = make_video(self.tmp / "clip.mp4")
+        report = '{"streams": [{"width": 10, "height": 20, "r_frame_rate": "25/1", "avg_frame_rate": "25/1"}], "format": {}}'
+        stub = write_stub(self.tmp / "tools" / "ffprobe", "echo " + report)
+        code, out, err = run_cli("probe", str(video), "--ffprobe", str(stub))
+        self.assertEqual(code, 3, err)
+        self.assertIn("时长", err)
+        self.assertEqual(out, "")
+
+    def test_probe_ignores_unreadable_rotation_tag(self) -> None:
+        video = make_video(self.tmp / "clip.mp4")
+        report = ('{"streams": [{"width": 10, "height": 20, "r_frame_rate": "25/1", "avg_frame_rate": "25/1",'
+                  ' "tags": {"rotate": "abc"}}], "format": {"duration": "4.0"}}')
+        stub = write_stub(self.tmp / "tools" / "ffprobe", "echo " + report)
+        code, out, err = run_cli("probe", str(video), "--ffprobe", str(stub))
+        self.assertEqual(code, 0, err)
+        self.assertEqual((json.loads(out)["width"], json.loads(out)["height"]), (10, 20))
+
 
 @needs_media_tools
 class CopyTest(TempDirCase):
@@ -265,6 +291,30 @@ class CopyTest(TempDirCase):
         self.assertEqual(code, 2, err)
         self.assertEqual(identity.read_text(encoding="utf-8"), '{"route_id": "not-a-list"}')
 
+    def test_copy_refuses_a_broken_identity_file(self) -> None:
+        for broken in ("not json", "[1, 2]"):
+            self.assets.mkdir(parents=True, exist_ok=True)
+            identity = self.assets / "identity.json"
+            identity.write_text(broken, encoding="utf-8")
+            source = make_video(self.clips / "clip.mp4")
+            code, out, err = run_cli("copy", str(source), "--dest", str(self.assets))
+            self.assertEqual(code, 2, err)
+            self.assertEqual(identity.read_text(encoding="utf-8"), broken)
+
+    def test_copy_refuses_to_copy_a_file_onto_itself(self) -> None:
+        """副本必须落在项目目录里；把源片目录当目标，「副本」还是网络盘上那一份。"""
+        source = make_video(self.clips / "clip.mp4")
+        code, out, err = run_cli("copy", str(source), "--dest", str(self.clips))
+        self.assertEqual(code, 2, err)
+        self.assertFalse((self.clips / "identity.json").exists())
+
+    def test_copy_refuses_a_dest_that_is_a_file(self) -> None:
+        source = make_video(self.clips / "clip.mp4")
+        not_a_dir = self.tmp / "assets.txt"
+        not_a_dir.write_text("x", encoding="utf-8")
+        code, out, err = run_cli("copy", str(source), "--dest", str(not_a_dir))
+        self.assertEqual(code, 2, err)
+
 
 @needs_media_tools
 class FramesTest(TempDirCase):
@@ -304,6 +354,11 @@ class FramesTest(TempDirCase):
         self.assertEqual(code, 2, err)
         self.assertIn("5", err)
         self.assertFalse(self.frames.exists())
+
+    def test_frames_rejects_a_non_numeric_timestamp(self) -> None:
+        video = make_video(self.tmp / "clip.mp4")
+        code, out, err = run_cli("frames", str(video), "--at", "abc", "--out-dir", str(self.frames))
+        self.assertEqual(code, 2, err)
 
     def test_frames_reports_ffmpeg_failure(self) -> None:
         video = make_video(self.tmp / "clip.mp4")
