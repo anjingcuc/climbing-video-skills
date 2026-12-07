@@ -90,12 +90,18 @@ def make_project(root):
     return root, plan
 
 
-def run_cli(script, *args, cwd=None):
-    """跑 scripts/ 下的一个 CLI，返回 CompletedProcess（文本输出按 UTF-8 解码）。"""
-    env = dict(os.environ, PYTHONUTF8="1")
+def run_cli(script, *args, cwd=None, env=None):
+    """跑 scripts/ 下的一个 CLI，返回 CompletedProcess（文本输出按 UTF-8 解码）。
+    env 里给的变量会叠加到当前环境上（设为 None 表示移除）。"""
+    child_env = dict(os.environ, PYTHONUTF8="1")
+    for key, value in (env or {}).items():
+        if value is None:
+            child_env.pop(key, None)
+        else:
+            child_env[key] = value
     return subprocess.run([sys.executable, str(SCRIPTS / script), *map(str, args)],
                           capture_output=True, text=True, encoding="utf-8",
-                          errors="replace", cwd=cwd, env=env)
+                          errors="replace", cwd=cwd, env=child_env)
 
 
 def write_json(path, document):
