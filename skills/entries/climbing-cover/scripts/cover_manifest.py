@@ -161,7 +161,7 @@ def platform_section(label: str, platform_copy: dict) -> str:
 def render_markdown(manifest: dict) -> str:
     text = manifest["text"]
     lines = [f"# 三平台发布文案 · {route_line(manifest['route'])}「{text['focus']}」", ""]
-    main_copy = "".join(text[key] for key in ("lead", "focus") if text.get(key))
+    main_copy = " ".join(text[key] for key in ("lead", "focus") if text.get(key))  # 封面上是两行，稿里用空格分开
     lines.append(f"- 主文案（封面）：**{main_copy}**")
     for key, label in (("subtitle", "副标题"), ("series", "系列名")):
         if text.get(key):

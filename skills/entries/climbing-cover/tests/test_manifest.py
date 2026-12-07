@@ -172,7 +172,9 @@ class RenderTest(unittest.TestCase):
             self.assertIn(copy[platform]["title"], text)
             self.assertIn(copy[platform]["body"], text)
         self.assertIn("#攀岩 #抱石 #力量流动", text)
-        self.assertIn("力量流动", text.splitlines()[0])  # 首行点明主题词
+        header = text.splitlines()
+        self.assertIn("「力量流动」", header[0])  # 首行点明主题词
+        self.assertIn("**流畅衔接动作 力量流动**", header[2])  # 引导语与焦点词在封面上是两行，稿里用空格分开
 
     def test_refuses_a_manifest_that_fails_the_check_and_writes_nothing(self) -> None:
         self.manifest["copy"]["douyin"]["body"] = "这条黑V3没有焦点词。"
