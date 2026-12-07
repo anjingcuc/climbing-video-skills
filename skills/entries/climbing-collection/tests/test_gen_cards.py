@@ -3,6 +3,7 @@
 只测公开接口（命令行）与它的产物（PNG 文件）：不装草稿、不调 GPU。
 章节卡要按章节计划里各章的计划时长分宽，所以先用手边的清单出一份不带卡的 plan。
 """
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -47,11 +48,12 @@ class GenCardsTests(unittest.TestCase):
         """
         result = self.render()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        # 文件名 = 角色_线路_内容哈希；去掉哈希就是角色
         self.assertEqual(
-            sorted(path.name for path in self.out.glob("*.png")),
-            ["bar_base.png", "bar_chip_black-v3.png", "bar_chip_white-510c.png",
-             "bar_cum_white-510c.png", "bar_fill_black-v3.png",
-             "bar_fill_white-510c.png", "title_card.png"])
+            sorted(path.stem.rsplit("_", 1)[0] for path in self.out.glob("*.png")),
+            ["bar_base", "bar_chip_black-v3", "bar_chip_white-510c",
+             "bar_cum_white-510c", "bar_fill_black-v3",
+             "bar_fill_white-510c", "title_card"])
         for path in self.out.glob("bar_*.png"):
             with self.subTest(card=path.name), Image.open(path) as image:
                 self.assertEqual((image.width, image.height), (1080, 1920))
@@ -61,7 +63,7 @@ class GenCardsTests(unittest.TestCase):
                     [image.getpixel(point)[3] for point in
                      ((0, 0), (1079, 0), (0, 1919), (1079, 1919))],
                     [0, 0, 0, 0])
-        with Image.open(self.out / "title_card.png") as card:
+        with self.card("title_card") as card:
             self.assertEqual((card.width, card.height), (1080, 1920))
             self.assertEqual(card.mode, "RGB")
 
@@ -86,9 +88,9 @@ class GenCardsTests(unittest.TestCase):
         self.rebuild(single_route_list())
         result = self.render()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(sorted(path.name for path in self.out.glob("*.png")),
-                         ["bar_base.png", "bar_chip_black-v3.png",
-                          "bar_fill_black-v3.png"])
+        self.assertEqual(
+            sorted(path.stem.rsplit("_", 1)[0] for path in self.out.glob("*.png")),
+            ["bar_base", "bar_chip_black-v3", "bar_fill_black-v3"])
         with self.card("bar_fill_black-v3") as fill:
             self.assertIn(opaque_span(fill)[1], (1030, 1031))
 
@@ -123,9 +125,31 @@ class GenCardsTests(unittest.TestCase):
         with self.card("bar_base") as base:
             self.assertGreater(bright_pixels(base, (540, 61, 1032, 110)), 0)
         # 标题卡：主标题区（430 px 起）与副标题区（706 px 起）都比底色亮
-        with Image.open(self.out / "title_card.png") as card:
+        with self.card("title_card") as card:
             self.assertGreater(bright_pixels(card, (100, 430, 980, 700)), 0)
             self.assertGreater(bright_pixels(card, (100, 706, 980, 790)), 0)
+
+    def test_cards_are_named_by_their_content(self):
+        """文件名带内容哈希：剪映按路径缓存素材，改了文案的卡换一个文件名，没变的保持原名。
+
+        旧版的卡不删：早先装出去的草稿还引用着它。
+        """
+        card_name = re.compile(
+            r"(bar_base|bar_(cum|fill|chip)_[A-Za-z0-9_.-]+|title_card)_[0-9a-f]{8}\.png")
+        self.render()
+        before = {path.name for path in self.out.glob("*.png")}
+        self.assertEqual(len(before), 7)
+        self.assertTrue(all(card_name.fullmatch(name) for name in before), before)
+        self.render()                                   # 内容没变：重出还是这 7 个文件
+        self.assertEqual({path.name for path in self.out.glob("*.png")}, before)
+
+        collection = read_json(self.project["list_path"])
+        collection["routes"][1]["short"] = "白色 5.10c"  # 只动了第二章的章节牌
+        write_json(self.project["list_path"], collection)
+        self.render()
+        added = {path.name for path in self.out.glob("*.png")} - before
+        self.assertEqual(len(added), 1, added)
+        self.assertTrue(next(iter(added)).startswith("bar_chip_white-510c_"), added)
 
 
 if __name__ == "__main__":

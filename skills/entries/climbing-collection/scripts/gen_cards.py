@@ -15,6 +15,8 @@ climbing-jianying-draft 那边，这里只出图。
 退出码：0 出图；1 清单与计划对不上；2 输入读不了（清单、计划、字体）。
 """
 import argparse
+import hashlib
+import io
 import json
 import os
 import sys
@@ -102,10 +104,20 @@ def canvas():
     return Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
 
 
-def save(image, out_dir, name):
-    path = out_dir / name
-    image.save(path, format="PNG")
-    return path
+def save(image, out_dir, stem):
+    """写成 PNG，文件名带内容哈希的前 8 位；返回图片描述（path、sha256、width、height）。
+
+    带哈希是因为剪映按路径缓存素材：内容变了的卡换了文件名，新草稿才不会显示旧图；
+    旧版的卡不删，早先装出去的草稿还引用着它。
+    """
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    data = buffer.getvalue()
+    digest = hashlib.sha256(data).hexdigest()
+    path = out_dir / ("%s_%s.png" % (stem, digest[:8]))
+    path.write_bytes(data)
+    return {"path": str(path), "sha256": digest,
+            "width": image.width, "height": image.height}
 
 
 def planned_seconds(plan):
@@ -228,28 +240,30 @@ def render_cards(collection, plan, out_dir, fonts):
     colours = [hex_rgb(route["color"]) for route in routes]
     series = collection.get("series", "")
 
-    paths = {"bar_base": save(bar_base(boxes, colours, series, fonts),
-                              out_dir, "bar_base.png")}
+    cards = {"bar_base": save(bar_base(boxes, colours, series, fonts),
+                              out_dir, "bar_base")}
     for index, (route, box, rgb) in enumerate(zip(routes, boxes, colours)):
         route_id = route["id"]
         if index:
             played = canvas()
             draw_bar(played, boxes[:index], colours[:index], LIT)
-            paths["bar_cum_" + route_id] = save(
-                played, out_dir, "bar_cum_%s.png" % route_id)
+            cards["bar_cum_" + route_id] = save(
+                played, out_dir, "bar_cum_%s" % route_id)
         fill = canvas()
         draw_bar(fill, [box], [rgb], LIT)
-        paths["bar_fill_" + route_id] = save(
-            fill, out_dir, "bar_fill_%s.png" % route_id)
+        cards["bar_fill_" + route_id] = save(
+            fill, out_dir, "bar_fill_%s" % route_id)
         label = route.get("short", route["title"])
-        paths["bar_chip_" + route_id] = save(
+        cards["bar_chip_" + route_id] = save(
             bar_chip(index + 1, len(routes), label, rgb, fonts),
-            out_dir, "bar_chip_%s.png" % route_id)
+            out_dir, "bar_chip_%s" % route_id)
     card = collection.get("opening", {}).get("title_card")
     if card:
-        paths["title_card"] = save(title_card(card, series, fonts),
-                                   out_dir, "title_card.png")
-    return paths
+        cards["title_card"] = save(title_card(card, series, fonts),
+                                   out_dir, "title_card")
+    # lefts：每章填充条的左缘（画布像素），进度条关键帧以它为锚
+    return {"cards": cards,
+            "lefts": {route["id"]: box[0] for route, box in zip(routes, boxes)}}
 
 
 def read_json(path, what):
@@ -281,9 +295,9 @@ def main(argv=None):
         print(exc)
         return 2
     out = args.out if args.out is not None else args.plan.parent / "assets"
-    paths = render_cards(collection, plan, out, fonts)
-    for name in sorted(paths):
-        print("%s: %s" % (name, paths[name]))
+    cards = render_cards(collection, plan, out, fonts)["cards"]
+    for name in sorted(cards):
+        print("%s: %s" % (name, cards[name]["path"]))
     return 0
 
 
