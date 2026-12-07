@@ -316,6 +316,7 @@ def synthesize(lines: Any, out_dir: str | Path, *, speed: float = DEFAULT_SPEED,
     })
     return {"synthesized": [line["role"] for line in todo],
             "reused": [line["role"] for line in lines if line["role"] not in {item["role"] for item in todo}],
+            "speed": speed,
             "durations": durations}
 
 
