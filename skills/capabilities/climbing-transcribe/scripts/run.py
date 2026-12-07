@@ -10,7 +10,10 @@ corrections.json 连同媒体交给转写引擎，引擎的退出码原样返回
   python run.py <媒体> --outdir subs --glossary subs/lexicon/glossary.txt \
       --corrections subs/lexicon/corrections.json [--llm auto|never] [--config llm.json] \
       [--python <转写 venv 的 python>] [--engine-dir <whisperx-subtitles 技能目录>] \
-      [-- <引擎的其余参数，如 --head-context ... --tail-repair ...>]
+      [--speech-end <口播结束的秒数>] [-- <引擎的其余参数，如 --head-context ... --tail-repair ...>]
+
+--speech-end：口播在某刻之后没有了（落地声、环境音）。引擎会把末 30 秒里没转写出来的声音
+当成丢段而停线，所以先把声音截到那一刻再交给它；起点不动，账本的时间轴与源片一致。
 
 环境变量（参数优先）：
   CLIMBING_PYTHON_WHISPERX         转写 venv 的 python
@@ -22,6 +25,7 @@ corrections.json 连同媒体交给转写引擎，引擎的退出码原样返回
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import subprocess
 import sys
@@ -66,6 +70,8 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
         description="攀岩视频词级转写：转调 whisperx-subtitles，透传退出码，成功后出 terms.json")
     parser.add_argument("media", help="音视频文件")
+    parser.add_argument("--speech-end", type=float, default=None,
+                        help="口播结束的时刻（秒，媒体时间轴）：之后的声音不交给引擎；时间轴不变")
     parser.add_argument("--outdir", required=True, help="产物目录（项目内即 subs/）")
     parser.add_argument("--glossary", required=True, help="lexicon.py 产出的 glossary.txt")
     parser.add_argument("--corrections", required=True, help="lexicon.py 产出的 corrections.json")
@@ -87,6 +93,8 @@ def main(argv=None) -> int:
                         ("corrections", Path(args.corrections))):
         if not path.is_file():
             return fail(f"{label} 不存在：{path}")
+    if args.speech_end is not None and args.speech_end <= 0:
+        return fail(f"--speech-end 要是正数秒：{args.speech_end}")
     python = args.python or os.environ.get("CLIMBING_PYTHON_WHISPERX", "")
     if not python:
         return fail("没给 --python，环境变量 CLIMBING_PYTHON_WHISPERX 也没设："
@@ -105,7 +113,13 @@ def main(argv=None) -> int:
     stale = outdir / "terms.json"             # 上一次成功留下的高亮不能冒充这次的产物
     if stale.is_file():
         stale.unlink()
-    cmd = [python, str(runner), args.media, "--outdir", str(outdir),
+    media = args.media
+    if args.speech_end is not None:
+        try:
+            media = str(speech_cut(args.media, args.speech_end, outdir))
+        except (RuntimeError, OSError) as error:
+            return fail(str(error))
+    cmd = [python, str(runner), media, "--outdir", str(outdir),
            "--glossary", args.glossary, "--corrections", args.corrections,
            "--llm", args.llm]
     if args.config:
@@ -127,6 +141,35 @@ def main(argv=None) -> int:
     out = highlight.write(outdir, doc)
     print(f"[climbing-transcribe] 术语高亮 {len(doc['terms'])} 处 → {out}")
     return 0
+
+
+def speech_cut(media, end: float, outdir) -> Path:
+    """把媒体的声音从开头截到 end 秒，写给引擎；源片与截点都没变就沿用上一次的。
+
+    沿用是为了转写缓存：引擎按输入文件的时间与大小做键，每次重截都会让缓存失效。"""
+    outdir, media = Path(outdir), Path(media)
+    wav, note = outdir / "narration_cut.wav", outdir / "narration_cut.json"
+    status = media.stat()
+    key = {"source": str(media.resolve()), "size": status.st_size,
+           "mtime": int(status.st_mtime), "speech_end": round(end, 3)}
+    if wav.is_file() and note.is_file():
+        try:
+            if json.loads(note.read_text(encoding="utf-8")) == key:
+                return wav
+        except (OSError, ValueError):
+            pass
+    outdir.mkdir(parents=True, exist_ok=True)
+    try:
+        subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(media),
+                        "-t", f"{end:.3f}", "-vn", "-ac", "1", "-ar", "16000", str(wav)],
+                       check=True)
+    except FileNotFoundError:
+        raise RuntimeError("找不到 ffmpeg：按 --speech-end 截取口播要用它") from None
+    except subprocess.CalledProcessError as error:
+        raise RuntimeError(f"ffmpeg 按 --speech-end 截取失败（退出码 {error.returncode}）：{media}")
+    note.write_text(json.dumps(key, ensure_ascii=False, indent=1) + "\n",
+                    encoding="utf-8", newline="\n")
+    return wav
 
 
 def fail(message: str) -> int:

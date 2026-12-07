@@ -8,14 +8,26 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
+import wave
 from pathlib import Path
 
 from support import load_script, read_json, run_cli, write, write_json
 
 run = load_script("run")
+
+
+class CallMixin:
+    def call(self, *extra, env=None, media=None):
+        return run_cli(
+            "run", str(media or self.media), "--outdir", str(self.outdir),
+            "--glossary", str(self.glossary), "--corrections", str(self.corrections),
+            "--python", sys.executable, "--engine-dir", str(self.engine.parents[1]), *extra,
+            env=env or self.env)
 
 FAKE_ENGINE = '''import json, os, sys
 outdir = sys.argv[sys.argv.index("--outdir") + 1]
@@ -40,7 +52,7 @@ CUES = [{"id": 1, "start": 0.431, "end": 2.2, "reason": "start", "text": "我们
          "words": [dict(word, punct_after="") for word in WORDS]}]
 
 
-class RunCli(unittest.TestCase):
+class RunCli(CallMixin, unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
@@ -54,13 +66,6 @@ class RunCli(unittest.TestCase):
         self.engine = write(self.tmp / "engine" / "scripts" / "run_pipeline.py", fake_source)
         self.outdir = self.tmp / "subs"
         self.env = {**os.environ, "FAKE_ENGINE_EXIT": ""}
-
-    def call(self, *extra, env=None):
-        return run_cli(
-            "run", str(self.media), "--outdir", str(self.outdir),
-            "--glossary", str(self.glossary), "--corrections", str(self.corrections),
-            "--python", sys.executable, "--engine-dir", str(self.engine.parents[1]), *extra,
-            env=env or self.env)
 
     def engine_argv(self):
         return read_json(self.outdir / "engine_argv.json")
@@ -160,12 +165,62 @@ class RunCli(unittest.TestCase):
         self.assertIn("CLIMBING_PYTHON_WHISPERX", result.stderr)
         self.assertFalse((self.outdir / "engine_argv.json").exists())
 
+    @unittest.skipUnless(shutil.which("ffmpeg"), "需要 ffmpeg")
+    def test_speech_end_on_undecodable_media_exits_1_before_the_engine(self):
+        """媒体解不出声音：退出码 1，说得到 ffmpeg，引擎没被调用。"""
+        result = self.call("--speech-end", "2")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("ffmpeg", result.stderr)
+        self.assertFalse((self.outdir / "engine_argv.json").exists())
+
+    def test_rejected_speech_end_exits_1(self):
+        for bad in ("0", "-3"):
+            with self.subTest(bad):
+                self.assertEqual(self.call("--speech-end", bad).returncode, 1)
+
     def test_engine_dir_defaults_to_the_sibling_skill(self):
-        """引擎目录缺省是安装副本旁边的 whisperx-subtitles。"""
+        """引擎目录缺省是与本技能装在一起的 whisperx-subtitles。"""
         skill_dir = Path("/x/skills/climbing-transcribe")
         engine_dir = run.default_engine_dir(skill_dir)
         self.assertEqual(engine_dir.name, "whisperx-subtitles")
         self.assertEqual(engine_dir.parent, skill_dir.resolve().parent)
+
+
+def wav_seconds(path) -> float:
+    with wave.open(str(path)) as handle:
+        return handle.getnframes() / handle.getframerate()
+
+
+@unittest.skipUnless(shutil.which("ffmpeg"), "需要 ffmpeg")
+class SpeechEnd(RunCli):
+    """--speech-end：口播在某刻之后没有了（落地声、环境音），引擎只拿到截到那一刻的声音。"""
+
+    def narration(self) -> Path:
+        media = self.tmp / "narration.wav"
+        subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi",
+                        "-i", "sine=frequency=440:duration=3", str(media)], check=True)
+        return media
+
+    def test_engine_gets_a_cut_that_stops_at_speech_end(self):
+        """截出来的声音落在 outdir，起点不动（时间轴不变），终点就是给的时刻。"""
+        media = self.narration()
+        result = self.call("--speech-end", "2", media=media)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        given = Path(self.engine_argv()[0])
+        self.assertEqual((given.name, given.parent), ("narration_cut.wav", self.outdir))
+        self.assertAlmostEqual(wav_seconds(given), 2.0, delta=0.05)
+
+    def test_cut_is_reused_while_source_and_end_are_unchanged(self):
+        """转写缓存按文件的时间与大小做键：源片与截点没变就不重截，缓存才不失效。"""
+        media = self.narration()
+        self.assertEqual(self.call("--speech-end", "2", media=media).returncode, 0)
+        cut = self.outdir / "narration_cut.wav"
+        first = cut.stat().st_mtime_ns
+        self.assertEqual(self.call("--speech-end", "2", media=media).returncode, 0)
+        self.assertEqual(cut.stat().st_mtime_ns, first)
+        self.assertEqual(self.call("--speech-end", "1", media=media).returncode, 0)
+        self.assertNotEqual(cut.stat().st_mtime_ns, first)
+        self.assertAlmostEqual(wav_seconds(cut), 1.0, delta=0.05)
 
 
 if __name__ == "__main__":

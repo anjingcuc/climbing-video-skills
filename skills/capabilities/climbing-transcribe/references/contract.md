@@ -74,7 +74,7 @@ skills/capabilities/climbing-transcribe/contracts/<契约名>.schema.json
 |---|---|---|
 | 0 | 成功 | `subs/` 下四件齐：transcript.json、cues.json、subtitles.srt、terms.json |
 | 1 | 输入或预检失败 | 媒体读不出、近静音被拒识；本脚本自己发现的路径问题（媒体、glossary、corrections、引擎 python 与入口不存在）也是 1 |
-| 2 | 质量闸或一致性闸未过；LLM 配置缺失 | 违例的 gid 与原因打印在上面。首块幻觉用 `-- --head-context`，尾部复读环用 `-- --tail-repair`；`--llm auto` 缺配置就补上，或先用 `--llm never` |
+| 2 | 质量闸或一致性闸未过；LLM 配置缺失 | 违例的 gid 与原因打印在上面。首块幻觉用 `-- --head-context`，尾部复读环用 `-- --tail-repair`；只有 tail_coverage 且口播早已说完，是尾部的落地声、环境音被算成了没转写出来的语音，加 `--speech-end`；`--llm auto` 缺配置就补上，或先用 `--llm never` |
 | 3 | LLM 认证失败 | api_key 无效或过期；`--llm never` 不需要配置 |
 | 4 | 网络或超时 | 恢复后重跑，转写有缓存，不会重算 |
 
@@ -92,8 +92,12 @@ skills/capabilities/climbing-transcribe/contracts/<契约名>.schema.json
 | run.py | `--python`（转写 venv） | `CLIMBING_PYTHON_WHISPERX` | 无则报错 |
 | run.py | `--engine-dir` | `CLIMBING_WHISPERX_SUBTITLES_DIR` | 与本技能装在一起的 whisperx-subtitles |
 | run.py | `--llm`、`--config` | 无 | `--llm never` |
+| run.py | `--speech-end`（口播结束的秒数） | 无 | 不截，整段交给引擎 |
 | run.py | `--` 之后的参数 | 无 | 原样接在引擎命令末尾；同名时以它为准 |
 
+`--speech-end` 只截尾巴不动起点：run.py 用 ffmpeg 把媒体的声音截到这一刻（单声道 16k）写成 `subs/narration_cut.wav`，
+记下源片与截点（`narration_cut.json`），交给引擎的就是它，账本的时间轴与源片一致，`audio` 与 `duration` 记的是截断后的文件。
+源片与截点没变时沿用上一次的截断文件，转写缓存才不失效。
 `--llm never` 不调用 LLM，账本没有标点，字幕条只按停顿、静音和删词的位置切；要标点和逐词校对用 `--llm auto --config <llm.json>`。
 LLM 配置是含 `endpoint`、`api_key`、`model` 的 JSON，键名是 `endpoint` 不是 `base_url`。
 
