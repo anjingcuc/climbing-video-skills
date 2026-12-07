@@ -1,0 +1,149 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:climbing-grip-contact:holds",
+  "title": "holds",
+  "description": "Every hold GRIP found on one frame of a fixed-camera climbing video, in display pixel coordinates (origin top-left, y down), with the colour clusters that are the route colour candidates. One frame stands for the whole clip: the camera is locked off, so hold positions never change.",
+  "type": "object",
+  "properties": {
+    "schema": { "const": "climbing_holds_v1" },
+    "source": {
+      "description": "How and from what the list was made",
+      "$ref": "#/$defs/source"
+    },
+    "width": { "description": "Display width of the frame in pixels; the unit of every coordinate", "type": "integer", "minimum": 1 },
+    "height": { "description": "Display height of the frame in pixels", "type": "integer", "minimum": 1 },
+    "n_holds": { "description": "Number of entries in holds", "type": "integer", "minimum": 0 },
+    "clusters": {
+      "description": "GRIP colour clusters, by id. Each is a colour candidate: a route colour may match one or several of them (e.g. red ① and red ②); which of them is the line is decided by contact, not here",
+      "type": "array",
+      "items": { "$ref": "#/$defs/cluster" }
+    },
+    "holds": {
+      "description": "Holds by ascending id. The id is GRIP's stable integer for the session; hold 0 is not a route order",
+      "type": "array",
+      "items": { "$ref": "#/$defs/hold" }
+    }
+  },
+  "required": [ "schema", "source", "width", "height", "n_holds", "clusters", "holds" ],
+  "additionalProperties": false,
+  "$defs": {
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "size": {
+      "description": "[width, height] in pixels",
+      "type": "array",
+      "prefixItems": [ { "type": "integer", "minimum": 1 }, { "type": "integer", "minimum": 1 } ],
+      "items": false,
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "xy": {
+      "type": "array",
+      "prefixItems": [ { "type": "number" }, { "type": "number" } ],
+      "items": false,
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "bbox": {
+      "description": "Axis-aligned box [x0, y0, x1, y1]; x1 and y1 are exclusive",
+      "type": "array",
+      "prefixItems": [ { "type": "number" }, { "type": "number" }, { "type": "number" }, { "type": "number" } ],
+      "items": false,
+      "minItems": 4,
+      "maxItems": 4
+    },
+    "rgb": {
+      "type": "array",
+      "prefixItems": [ { "type": "integer", "minimum": 0, "maximum": 255 }, { "type": "integer", "minimum": 0, "maximum": 255 }, { "type": "integer", "minimum": 0, "maximum": 255 } ],
+      "items": false,
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "hex": { "type": "string", "pattern": "^#[0-9a-f]{6}$" },
+    "source": {
+      "type": "object",
+      "properties": {
+        "image": { "description": "The frame that was analysed, as given to GRIP", "type": "string", "minLength": 1 },
+        "image_sha256": { "description": "sha256 of the frame file: what makes this list valid for a clip", "$ref": "#/$defs/sha256" },
+        "session": { "description": "The GRIP session directory (state.json with the pixel masks lives here)", "type": "string", "minLength": 1 },
+        "size": {
+          "description": "full = display size of the frame; analysis = the raster GRIP actually worked on (long edge at most params.max_dim)",
+          "type": "object",
+          "properties": {
+            "full": { "$ref": "#/$defs/size" },
+            "analysis": { "$ref": "#/$defs/size" }
+          },
+          "required": [ "full", "analysis" ],
+          "additionalProperties": false
+        },
+        "params": {
+          "description": "The two knobs of this list",
+          "type": "object",
+          "properties": {
+            "max_dim": { "description": "Long edge of GRIP's analysis raster; fixed at 3200 (smaller misses holds on wide frames)", "type": "integer", "minimum": 1 },
+            "min_area": { "description": "Smallest area in display px² that may be a contact target (usable); smaller detections are bolt heads and slivers", "type": "number", "exclusiveMinimum": 0 }
+          },
+          "required": [ "max_dim", "min_area" ],
+          "additionalProperties": false
+        },
+        "grip_params": { "description": "GRIP's own analysis parameters as recorded in its session (GRIP's vocabulary, may change with its version)", "type": "object" },
+        "selected_cluster": {
+          "description": "The colour cluster selected in the GRIP session (grip edit --select), or null when none is; reveal falls back to it when no colour is given",
+          "type": [ "integer", "null" ],
+          "minimum": 0
+        },
+        "n_excluded": { "description": "How many GRIP detections were excluded by hand (grip edit --remove) and are not in holds", "type": "integer", "minimum": 0 }
+      },
+      "required": [ "image", "image_sha256", "session", "size", "params", "grip_params", "selected_cluster", "n_excluded" ],
+      "additionalProperties": false
+    },
+    "cluster": {
+      "type": "object",
+      "properties": {
+        "id": { "description": "GRIP cluster id; holds reference it", "type": "integer", "minimum": 0 },
+        "name": { "description": "GRIP's colour name, Chinese and English, with a circled digit when one colour was split into several clusters", "type": "string", "minLength": 1 },
+        "kind": { "description": "GRIP's class of the cluster (Colored, Black, Gray, White)", "type": "string", "minLength": 1 },
+        "rgb": { "description": "Mean colour of the cluster", "$ref": "#/$defs/rgb" },
+        "color_hex": { "description": "The same colour as #rrggbb", "$ref": "#/$defs/hex" },
+        "n_holds": { "description": "Holds in this list that belong to the cluster (excluded detections not counted)", "type": "integer", "minimum": 0 },
+        "area_frac": { "description": "Share of the wall area covered by the cluster, in percent, as GRIP reports it", "type": "number", "minimum": 0 }
+      },
+      "required": [ "id", "name", "kind", "rgb", "color_hex", "n_holds", "area_frac" ],
+      "additionalProperties": false
+    },
+    "hold": {
+      "type": "object",
+      "properties": {
+        "id": { "description": "GRIP's hold id; contacts and reveal refer to it", "type": "integer", "minimum": 0 },
+        "cluster": { "description": "The colour cluster the hold belongs to", "type": "integer", "minimum": 0 },
+        "kind": { "description": "GRIP's class of the hold (Colored, Black, Gray, White)", "type": "string", "minLength": 1 },
+        "x": { "description": "Centroid x in display px (pixel centres)", "type": "number" },
+        "y": { "description": "Centroid y in display px", "type": "number" },
+        "bbox": { "description": "Tight box of the hold's pixels in display px", "$ref": "#/$defs/bbox" },
+        "area": { "description": "Pixel count of the hold in display px²", "type": "number", "exclusiveMinimum": 0 },
+        "usable": {
+          "description": "True when area >= source.params.min_area: the hold may be a contact target. False means a detection too small to hold on to (bolt head, sliver); it stays listed for the audit but contacts never say on for it",
+          "type": "boolean"
+        },
+        "color_hex": { "description": "Mean colour of the hold's cluster; null when the hold has no cluster", "type": [ "string", "null" ], "pattern": "^#[0-9a-f]{6}$" },
+        "contours": {
+          "description": "Outlines of the hold's pixels, largest first, each a closed polygon in display px; empty when there were no pixels to trace",
+          "type": "array",
+          "items": { "type": "array", "minItems": 3, "items": { "$ref": "#/$defs/xy" } }
+        },
+        "outline_source": {
+          "description": "pixels = contours trace GRIP's own pixels; bbox = no outline, draw the box instead",
+          "enum": [ "pixels", "bbox" ]
+        }
+      },
+      "required": [ "id", "cluster", "kind", "x", "y", "bbox", "area", "usable", "color_hex", "contours", "outline_source" ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": { "properties": { "outline_source": { "const": "pixels" } }, "required": [ "outline_source" ] },
+          "then": { "properties": { "contours": { "minItems": 1 } } },
+          "else": { "properties": { "contours": { "maxItems": 0 } } }
+        }
+      ]
+    }
+  }
+}
