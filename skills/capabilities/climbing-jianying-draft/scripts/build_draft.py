@@ -423,6 +423,15 @@ def main(argv=None):
         json.dumps(timeline, ensure_ascii=False, indent=1) + "\n",
         encoding="utf-8")
 
+    # 建完就审：审计不过的草稿不交付
+    audit_errors, _summary = audit_draft.audit_draft(staging)
+    if audit_errors:
+        for error in audit_errors:
+            print(error)
+        print("装配产物未通过审计，不交付：%s" % staging)
+        return 1
+    print("audit: 通过")
+
     print("staging: %s" % staging)
     print("clips=%d total=%.1fs texts=%d chapters=%d"
           % (report["clips"], report["duration_frames"] / FPS,

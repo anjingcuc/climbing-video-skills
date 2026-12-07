@@ -1,0 +1,253 @@
+# -*- coding: utf-8 -*-
+"""草稿审计（audit_draft.py <草稿目录>）：装配产物要过同一份审计才能交付。
+
+被审的草稿由 build_draft.py 真实装配出来，再逐项改坏，确认每类问题都被点名。
+"""
+import contextlib
+import io
+import json
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+
+import _support
+import audit_draft
+import build_draft
+
+THREE = ("draft_content.json", "draft_info.json", "draft_meta_info.json")
+
+
+class AuditDraftCliTest(unittest.TestCase):
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root, self.plan = _support.make_project(
+            Path(self._tmp.name) / "project")
+        self.plan_path = self.root / "draft" / "plan.json"
+        self.staging = self.root / "draft" / "staging"
+        self.area = Path(self._tmp.name) / "drafts"
+        result = _support.run_cli("build_draft.py", "--plan", self.plan_path,
+                                  "--out", self.staging)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def draft_copy(self, label):
+        """暂存草稿三份 JSON 的副本，随便改。"""
+        target = self.area / label
+        target.mkdir(parents=True)
+        for name in THREE:
+            shutil.copy2(self.staging / name, target / name)
+        return target
+
+    def rewrite(self, target, mutate):
+        """改 draft_content.json 与 draft_info.json（两份必须一致）。"""
+        content = _support.read_json(target / "draft_content.json")
+        mutate(content)
+        for name in ("draft_content.json", "draft_info.json"):
+            (target / name).write_text(
+                json.dumps(content, ensure_ascii=False, separators=(",", ":")),
+                encoding="utf-8")
+
+    def audit(self, target, *extra):
+        return _support.run_cli("audit_draft.py", target, *extra)
+
+    def assert_rejected(self, target, *needles, **options):
+        result = self.audit(target, *options.pop("extra", ()))
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        for needle in needles:
+            self.assertIn(needle, result.stdout, result.stdout)
+        return result
+
+    def track(self, content, name):
+        return next(item for item in content["tracks"] if item["name"] == name)
+
+    def test_a_freshly_built_draft_passes(self):
+        result = self.audit(self.staging)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("通过", result.stdout)
+        self.assertIn("footage(video,8)", result.stdout)
+        self.assertIn("hud-fill(video,2)", result.stdout)
+        self.assertIn("Subtitles(text,12)", result.stdout)
+
+    def test_forbidden_keyframe_types_are_rejected(self):
+        """关键帧类型走白名单：KFTypeAlpha 禁用（实机黑场），没验证过的也不放行。"""
+        for property_type in ("KFTypeAlpha", "KFTypeSaturation"):
+            with self.subTest(property_type):
+                target = self.draft_copy("kf_" + property_type)
+
+                def plant(content, property_type=property_type):
+                    segment = self.track(content, "hud-fill")["segments"][0]
+                    segment["common_keyframes"].append(
+                        {"id": "x", "material_id": "",
+                         "property_type": property_type, "keyframe_list": []})
+                self.rewrite(target, plant)
+                needles = [property_type]
+                if property_type == "KFTypeAlpha":
+                    needles.append("黑场")
+                self.assert_rejected(target, *needles)
+
+    def test_keyframes_must_stay_inside_their_segment(self):
+        target = self.draft_copy("kf_outside")
+
+        def push_out(content):
+            segment = self.track(content, "hud-fill")["segments"][0]
+            segment["common_keyframes"][0]["keyframe_list"][1][
+                "time_offset"] += 1000
+        self.rewrite(target, push_out)
+        self.assert_rejected(target, "time_offset", "hud-fill")
+
+    def test_media_must_be_absolute_and_present(self):
+        target = self.draft_copy("media_relative")
+
+        def make_relative(content):
+            content["materials"]["videos"][0]["path"] = "assets/source.mp4"
+        self.rewrite(target, make_relative)
+        self.assert_rejected(target, "绝对路径")
+
+        target = self.draft_copy("media_missing")
+
+        def point_away(content):
+            for material in content["materials"]["videos"]:
+                material["path"] = str(self.area / "gone" / material["path"].replace(":", "").replace("\\", "_"))
+        self.rewrite(target, point_away)
+        self.assert_rejected(target, "不存在")
+        result = self.audit(target, "--skip-media")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_footage_must_be_gapless_and_end_at_the_duration(self):
+        target = self.draft_copy("gap")
+
+        def open_gap(content):
+            segment = self.track(content, "footage")["segments"][1]
+            segment["target_timerange"]["start"] += 40
+        self.rewrite(target, open_gap)
+        self.assert_rejected(target, "footage", "间隙")
+
+        target = self.draft_copy("overlap")
+
+        def overlap(content):
+            segment = self.track(content, "footage")["segments"][1]
+            segment["target_timerange"]["start"] -= 40
+        self.rewrite(target, overlap)
+        self.assert_rejected(target, "footage", "重叠")
+
+        target = self.draft_copy("short")
+
+        def shorten(content):
+            segment = self.track(content, "footage")["segments"][-1]
+            segment["target_timerange"]["duration"] -= 30
+        self.rewrite(target, shorten)
+        self.assert_rejected(target, "footage", "duration")
+
+    def test_overlay_layers_must_not_overlap(self):
+        target = self.draft_copy("layer_overlap")
+
+        def widen(content):
+            segment = self.track(content, "hud-fill")["segments"][0]
+            segment["target_timerange"]["duration"] += 30
+        self.rewrite(target, widen)
+        self.assert_rejected(target, "hud-fill", "重叠")
+
+    def test_subtitles_must_not_overlap_and_stay_on_the_canvas(self):
+        target = self.draft_copy("subs_overlap")
+
+        def stretch(content):
+            segment = self.track(content, "Subtitles")["segments"][0]
+            segment["target_timerange"]["duration"] += 2_000_000
+        self.rewrite(target, stretch)
+        self.assert_rejected(target, "Subtitles", "字幕", "重叠")
+
+        for label, axis in (("subs_below", "y"), ("subs_aside", "x")):
+            with self.subTest(label):
+                target = self.draft_copy(label)
+
+                def move(content, axis=axis):
+                    segment = self.track(content, "Subtitles")["segments"][0]
+                    segment["clip"]["transform"][axis] = -1.5
+                self.rewrite(target, move)
+                self.assert_rejected(target, "字幕", "画布")
+
+    def test_speed_material_must_match_the_segment(self):
+        target = self.draft_copy("speed")
+
+        def desync(content):
+            next(item for item in content["materials"]["speeds"])["speed"] = 4.0
+        self.rewrite(target, desync)
+        self.assert_rejected(target, "倍速")
+
+    def test_three_jsons_must_agree_and_parse(self):
+        target = self.draft_copy("name")
+        meta = _support.read_json(target / "draft_meta_info.json")
+        meta["draft_name"] = "别的名字"
+        _support.write_json(target / "draft_meta_info.json", meta)
+        self.assert_rejected(target, "草稿名")
+
+        target = self.draft_copy("broken")
+        (target / "draft_content.json").write_text("{", encoding="utf-8")
+        self.assert_rejected(target, "读不了")
+
+        (target / "draft_meta_info.json").unlink()
+        self.assert_rejected(target, "draft_meta_info.json")
+
+    def test_plan_cross_check_catches_stale_media_and_stray_clips(self):
+        """--plan：草稿引用的媒体必须正是 plan 描述的那些（哈希也要对得上），
+        footage 的段数必须等于 plan 的时间线段数。"""
+        result = self.audit(self.staging, "--plan", self.plan_path)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+        self.plan["sources"][0]["media"]["sha256"] = "ab" * 32
+        _support.write_json(self.plan_path, self.plan)
+        self.assert_rejected(self.staging, "sha256", extra=("--plan", self.plan_path))
+
+        self.plan["sources"][0]["media"]["sha256"] = _support.sha256_file(
+            self.root / "assets" / "source.mp4")
+        # plan 改了（一段拆成两段）而草稿没重装
+        last = self.plan["segments"][-1]
+        self.plan["segments"][-1] = dict(last, id="main_flow_a", **{"out": 60.0})
+        self.plan["segments"].append(dict(last, id="main_flow_b", **{"in": 60.0}))
+        self.plan["chapters"][4]["segment_ids"] = ["main_flow_a", "main_flow_b"]
+        _support.write_json(self.plan_path, self.plan)
+        self.assert_rejected(self.staging, "时间线段", extra=("--plan", self.plan_path))
+
+
+class BuildAuditsItsOwnStagingTest(unittest.TestCase):
+    """建完就审：审计不过的草稿不交付（纵深防御，即使 writer 出了错）。"""
+
+    def test_build_fails_when_its_staging_would_fail_the_audit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, _plan = _support.make_project(Path(tmp) / "project")
+            real_writer = build_draft.jianying_writer.write_jianying_draft
+
+            def leaky_writer(timeline, name, folder, draft_root):
+                real_writer(timeline, name, folder, draft_root)
+                path = Path(folder) / "draft_content.json"
+                content = _support.read_json(path)
+                content["tracks"][1]["segments"][0]["common_keyframes"].append(
+                    {"id": "leak", "material_id": "",
+                     "property_type": "KFTypeAlpha", "keyframe_list": []})
+                build_draft.jianying_writer.write_json(path, content)
+
+            build_draft.jianying_writer.write_jianying_draft = leaky_writer
+            try:
+                with contextlib.redirect_stdout(io.StringIO()) as out:
+                    code = build_draft.main(
+                        ["--plan", str(root / "draft" / "plan.json")])
+            finally:
+                build_draft.jianying_writer.write_jianying_draft = real_writer
+            self.assertEqual(code, 1)
+            self.assertIn("KFTypeAlpha", out.getvalue())
+            self.assertIn("未通过审计", out.getvalue())
+
+    def test_a_clean_build_reports_that_it_audited_the_staging(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, _plan = _support.make_project(Path(tmp) / "project")
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                code = build_draft.main(
+                    ["--plan", str(root / "draft" / "plan.json")])
+            self.assertEqual(code, 0)
+            self.assertIn("audit: 通过", out.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()

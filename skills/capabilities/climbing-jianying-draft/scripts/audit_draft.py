@@ -397,13 +397,318 @@ def chapter_coverage_error(segments, chapters):
             "各一次、不重不漏——" + "；".join(details))
 
 
-def _report(errors, label, as_json):
+DRAFT_FILES = ("draft_content.json", "draft_info.json", "draft_meta_info.json")
+FOOTAGE_TRACK = "footage"
+# 草稿里允许出现的关键帧类型（白名单）。没在实机验证过的类型一律不放行，
+# 要用先加进这张表。
+ALLOWED_KEYFRAME_TYPES = ("KFTypePositionX", "KFTypePositionY", "KFTypeScaleX",
+                          "KFTypeScaleY", "KFTypeRotation", "UNIFORM_SCALE")
+FORBIDDEN_KEYFRAME_NOTES = {
+    "KFTypeAlpha": "禁用的关键帧类型 KFTypeAlpha：剪映实机上它让不透明的视频段"
+                   "整段黑场，淡入淡出请烘焙进素材或改成硬切",
+}
+
+
+def _is_frames(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _positive(value):
+    return (isinstance(value, (int, float)) and not isinstance(value, bool)
+            and value > 0)
+
+
+def _normal(path):
+    """比较两条路径是否同一个文件：大小写与斜杠方向不敏感。"""
+    return os.path.normcase(os.path.normpath(str(path)))
+
+
+def audit_draft(draft_dir, plan=None, project=None, check_media=True):
+    """审计一份草稿（暂存草稿，或刚装进草稿库、还没在剪映里打开过的草稿）。
+
+    查的是装配能保证的东西：三份 JSON 可解析且草稿名一致；footage 轨首尾相接
+    并铺满整条时间线，其它视频轨与字幕轨同轨不重叠、不出时间线；字幕线留在
+    画布内；关键帧只用了放行的类型、帧点落在片段内；媒体用绝对路径且存在。
+    给了 plan 再对一遍：草稿引用的媒体正是 plan 描述的那些（含 sha256）、
+    footage 的段数等于 plan 的时间线段数。返回 (不合规说明, 摘要)。
+
+    剪映一旦打开过草稿就会把它改写成自己的格式，那份草稿归用户，不再审。
+    """
+    root = Path(draft_dir)
+    errors = []
+    documents = {}
+    for name in DRAFT_FILES:
+        try:
+            documents[name] = json.loads((root / name).read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            errors.append("%s：读不了（%s）" % (name, exc))
+    content = documents.get("draft_content.json")
+    if not isinstance(content, dict):
+        return errors, {}
+    summary = {"tracks": [], "keyframes": {}, "media": 0}
+    errors.extend(document_errors(documents))
+    materials = content.get("materials")
+    if not isinstance(materials, dict):
+        materials = {}
+    errors.extend(track_errors(content, materials, summary))
+    errors.extend(keyframe_type_errors(content, "$"))
+    errors.extend(media_errors(content, documents.get("draft_meta_info.json"),
+                               check_media, summary))
+    if isinstance(plan, dict):
+        plan_errors = validate_plan(plan, project, check_media=check_media,
+                                    verify_sha256=check_media)
+        errors.extend(plan_errors)
+        if not plan_errors:
+            errors.extend(plan_cross_errors(plan, project, content))
+    return errors, summary
+
+
+def document_errors(documents):
+    """fps、duration 为正；三份 JSON 的草稿名一致。"""
+    errors = []
+    content = documents["draft_content.json"]
+    if not _positive(content.get("fps")) or not _positive(content.get("duration")):
+        errors.append("draft_content.json: fps 与 duration 必须为正数")
+    for name, other, key in (("draft_info.json", "draft_info.json", "name"),
+                             ("draft_meta_info.json", "draft_meta_info.json",
+                              "draft_name")):
+        document = documents.get(other)
+        if isinstance(document, dict) and document.get(key) != content.get("name"):
+            errors.append("%s: 草稿名（%s）与 draft_content.json（%s）不一致"
+                          % (name, document.get(key), content.get("name")))
+    return errors
+
+
+def track_errors(content, materials, summary):
+    """footage 轨首尾相接、铺满时间线；其它轨同轨不重叠、不出时间线；
+    倍速与变速素材一致；关键帧落在片段内；字幕线留在画布内。"""
+    tracks = content.get("tracks")
+    if not isinstance(tracks, list) or not tracks:
+        return ["draft_content.json: tracks 不能为空"]
+    duration = content.get("duration") if _positive(content.get("duration")) \
+        else None
+    speeds = {item.get("id"): item.get("speed")
+              for item in (materials.get("speeds") or [])
+              if isinstance(item, dict)}
+    texts = {item.get("id"): item for item in (materials.get("texts") or [])
+             if isinstance(item, dict)}
+    footage = [track for track in tracks if isinstance(track, dict)
+               and track.get("name") == FOOTAGE_TRACK
+               and track.get("type") == "video"]
+    if len(footage) != 1:
+        missing = ["tracks: 必须有且只有一条 footage 视频轨，现在 %d 条"
+                   % len(footage)]
+    else:
+        missing = []
+    videos = [track for track in tracks if isinstance(track, dict)
+              and track.get("type") == "video"]
+    if videos and videos[0].get("name") != FOOTAGE_TRACK:
+        missing.append("tracks: footage 必须排在第一条视频轨（最底层）")
+
+    errors = []
+    for index, track in enumerate(tracks):
+        if not isinstance(track, dict):
+            errors.append("tracks[%d]: 必须是 object" % index)
+            continue
+        name, kind = str(track.get("name")), track.get("type")
+        is_footage = kind == "video" and name == FOOTAGE_TRACK
+        segments = track.get("segments")
+        if not isinstance(segments, list):
+            errors.append("tracks[%d] (%s): segments 必须是数组" % (index, name))
+            continue
+        label = "字幕轨" if kind == "text" else "叠加图层轨"
+        summary["tracks"].append("%s(%s,%d)" % (name, kind, len(segments)))
+        cursor = 0
+        for position, segment in enumerate(segments):
+            where = "tracks[%d] (%s).segments[%d]" % (index, name, position)
+            if not isinstance(segment, dict):
+                errors.append("%s: 必须是 object" % where)
+                continue
+            span = segment.get("target_timerange") or {}
+            start, length = span.get("start"), span.get("duration")
+            if (not _is_frames(start) or not _is_frames(length)
+                    or start < 0 or length <= 0):
+                errors.append("%s: target_timerange 非法（start=%s, duration=%s）"
+                              % (where, start, length))
+                continue
+            end = start + length
+            if is_footage and start != cursor:
+                errors.append("%s: footage 轨存在间隙或重叠（上一段结束于 %d，"
+                              "这段从 %d 开始）" % (where, cursor, start))
+            elif start < cursor:
+                errors.append("%s: %s重叠（上一段结束于 %d，这段从 %d 开始）"
+                              % (where, label, cursor, start))
+            cursor = end
+            if duration is not None and end > duration:
+                errors.append("%s: 超出草稿时长（结束于 %d，duration=%d）"
+                              % (where, end, duration))
+            if kind == "video":
+                for reference in segment.get("extra_material_refs") or []:
+                    if reference in speeds and speeds[reference] != segment.get("speed"):
+                        errors.append("%s: 片段倍速 %s 与变速素材不一致（素材是 %s）"
+                                      % (where, segment.get("speed"),
+                                         speeds[reference]))
+            errors.extend(keyframe_errors(
+                segment.get("common_keyframes"), length, where, summary))
+            if kind == "text":
+                errors.extend(subtitle_errors(
+                    segment, texts.get(segment.get("material_id")), where))
+        if is_footage and duration is not None and segments and cursor != duration:
+            errors.append("tracks[%d] (%s): footage 末端 %d 必须等于草稿时长"
+                          "（duration=%d）" % (index, name, cursor, duration))
+    return missing + errors
+
+
+def keyframe_errors(groups, length, where, summary):
+    """每组关键帧至少一个帧点，time_offset 落在片段时长内且递增，values 是数值。"""
+    errors = []
+    for group in groups or []:
+        if not isinstance(group, dict):
+            errors.append("%s: 关键帧组必须是 object" % where)
+            continue
+        property_type = str(group.get("property_type"))
+        summary["keyframes"][property_type] = summary["keyframes"].get(
+            property_type, 0) + 1
+        points = group.get("keyframe_list")
+        if not isinstance(points, list) or not points:
+            errors.append("%s: 关键帧组 %s 没有帧点" % (where, property_type))
+            continue
+        offsets = []
+        for frame in points:
+            offset = frame.get("time_offset") if isinstance(frame, dict) else None
+            if not _is_frames(offset) or offset > length:
+                errors.append("%s: 关键帧 %s 的 time_offset=%s 超出片段时长 %d"
+                              % (where, property_type, offset, length))
+            else:
+                offsets.append(offset)
+            values = frame.get("values") if isinstance(frame, dict) else None
+            if (not isinstance(values, list) or not values
+                    or not all(_positive_or_zero(v) for v in values)):
+                errors.append("%s: 关键帧 %s 的 values 必须是数值数组"
+                              % (where, property_type))
+        if offsets != sorted(offsets):
+            errors.append("%s: 关键帧 %s 的时间必须递增" % (where, property_type))
+    return errors
+
+
+def _positive_or_zero(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def keyframe_type_errors(value, path):
+    """整份草稿递归查 property_type：只放行白名单，KFTypeAlpha 点名说明原因。"""
+    errors = []
+    if isinstance(value, dict):
+        property_type = value.get("property_type")
+        if isinstance(property_type, str) and property_type not in ALLOWED_KEYFRAME_TYPES:
+            note = FORBIDDEN_KEYFRAME_NOTES.get(
+                property_type, "未放行的关键帧类型 %s：没在实机验证过，"
+                "要用先加进 audit_draft 的白名单" % property_type)
+            errors.append("%s.%s: %s" % (path, property_type, note))
+        for key, child in value.items():
+            errors.extend(keyframe_type_errors(child, "%s.%s" % (path, key)))
+    elif isinstance(value, list):
+        for index, child in enumerate(value):
+            errors.extend(keyframe_type_errors(child, "%s[%d]" % (path, index)))
+    return errors
+
+
+def subtitle_errors(segment, material, where):
+    """字幕线留在画布内、文案非空。"""
+    errors = []
+    if not isinstance(material, dict):
+        errors.append("%s: 字幕素材不存在（material_id=%s）"
+                      % (where, segment.get("material_id")))
+    else:
+        try:
+            text = json.loads(material.get("content") or "{}").get("text", "")
+        except (ValueError, AttributeError):
+            text = ""
+        if not str(text).strip():
+            errors.append("%s: 字幕文案为空" % where)
+    transform = (segment.get("clip") or {}).get("transform") or {}
+    for axis in ("x", "y"):
+        value = transform.get(axis, 0)
+        if not isinstance(value, (int, float)) or isinstance(value, bool) \
+                or not -1 < value < 1:
+            errors.append("%s: 字幕线超出画布（transform.%s=%s，"
+                          "取值应在 -1 到 1 之间）" % (where, axis, value))
+    return errors
+
+
+def media_errors(content, meta, check_media, summary):
+    """草稿引用的媒体必须用绝对路径（剪映不解析相对路径），且文件存在。"""
+    references = []
+    videos = ((content.get("materials") or {}).get("videos") or [])
+    for material in videos:
+        if isinstance(material, dict):
+            references.append(("materials.videos (%s)" % material.get(
+                "material_name") or material.get("path"), material.get("path")))
+    if isinstance(meta, dict):
+        for group in meta.get("draft_materials") or []:
+            if isinstance(group, dict):
+                references.extend(
+                    ("draft_materials", item.get("file_Path"))
+                    for item in group.get("value") or []
+                    if isinstance(item, dict))
+    summary["media"] = len({path for _, path in references if isinstance(path, str)})
+    errors = []
+    for where, path in references:
+        if not isinstance(path, str) or not path:
+            errors.append("%s: 媒体缺路径" % where)
+        elif not Path(path).is_absolute():
+            errors.append("%s: 媒体必须使用绝对路径（剪映不解析相对路径，"
+                          "会显示素材丢失）：%s" % (where, path))
+        elif check_media and not file_exists(path):
+            errors.append("%s: 媒体文件不存在：%s" % (where, path))
+    return errors
+
+
+def plan_cross_errors(plan, project, content):
+    """草稿与 plan 对得上：媒体正是 plan 描述的那些，footage 段数等于时间线段数，
+    视频轨名与 plan 的叠加图层一致。调用前 plan 必须已通过校验。"""
+    project = Path(project) if project is not None else Path.cwd()
+    errors = []
+    expected = {_normal(resolve(descriptor["path"], project))
+                for _, descriptor in media_descriptors(plan)}
+    actual = set()
+    for material in ((content.get("materials") or {}).get("videos") or []):
+        if isinstance(material, dict) and isinstance(material.get("path"), str):
+            actual.add(_normal(material["path"]))
+    for path in sorted(expected - actual):
+        errors.append("草稿里没有 plan 的媒体：%s" % path)
+    for path in sorted(actual - expected):
+        errors.append("草稿引用了 plan 之外的媒体：%s" % path)
+    footage = [track for track in content.get("tracks") or []
+               if isinstance(track, dict) and track.get("name") == FOOTAGE_TRACK
+               and track.get("type") == "video"]
+    count = len(footage[0].get("segments") or []) if len(footage) == 1 else 0
+    if count != len(plan["segments"]):
+        errors.append("footage 轨有 %d 段，plan 有 %d 条时间线段："
+                      "这份草稿不是这份 plan 装出来的" % (count, len(plan["segments"])))
+    wanted = [FOOTAGE_TRACK] + [overlay["name"] for overlay in plan.get("overlays", [])]
+    found = [str(track.get("name")) for track in content.get("tracks") or []
+             if isinstance(track, dict) and track.get("type") == "video"]
+    if found != wanted:
+        errors.append("视频轨与 plan 不符：草稿是 %s，plan 应为 %s"
+                      % (" > ".join(found), " > ".join(wanted)))
+    return errors
+
+
+def _report(errors, label, as_json, summary=None):
     if as_json:
-        print(json.dumps({"ok": not errors, "errors": errors},
-                         ensure_ascii=False, indent=1))
+        print(json.dumps({"ok": not errors, "errors": errors,
+                          "summary": summary or {}}, ensure_ascii=False,
+                         indent=1))
     else:
         for error in errors:
             print(error)
+        if summary is not None:
+            print("tracks: %s" % " ".join(summary.get("tracks", [])))
+            keyframes = " ".join("%s×%d" % item for item in
+                                 sorted(summary.get("keyframes", {}).items()))
+            print("keyframes: %s" % (keyframes or "无"))
+            print("media: %d 个素材" % summary.get("media", 0))
         print("%s：%s" % (label, "通过" if not errors
                           else "%d 处不合规" % len(errors)))
     return 1 if errors else 0
@@ -418,7 +723,7 @@ def main(argv=None):
     parser.add_argument("draft_dir", nargs="?",
                         help="草稿目录（暂存草稿或已安装的草稿）；不给则只校验 --plan")
     parser.add_argument("--plan", type=Path,
-                        help="章节计划 chapter_plan_v1 的路径")
+                        help="章节计划 chapter_plan_v1 的路径；配草稿目录时逐项核对")
     parser.add_argument("--project", type=Path,
                         help="plan 里相对路径的基准目录（项目目录）；"
                              "默认取 plan 所在目录的上一级")
@@ -429,19 +734,23 @@ def main(argv=None):
     if args.draft_dir is None and args.plan is None:
         parser.error("要么给草稿目录，要么给 --plan")
 
-    if args.draft_dir is None:
+    plan, project = None, None
+    if args.plan is not None:
         try:
             plan = json.loads(args.plan.read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
             print("plan: 读不了 %s：%s" % (args.plan, exc))
             return 2
-        project = args.project if args.project is not None \
-            else args.plan.resolve().parent.parent
+        project = (args.project if args.project is not None
+                   else args.plan.resolve().parent.parent)
+
+    if args.draft_dir is None:
         errors = validate_plan(plan, project, check_media=not args.skip_media)
         return _report(errors, "plan %s" % args.plan, args.json)
 
-    parser.error("草稿审计尚未接入")
-    return 2
+    errors, summary = audit_draft(args.draft_dir, plan, project,
+                                  check_media=not args.skip_media)
+    return _report(errors, "草稿 %s" % args.draft_dir, args.json, summary)
 
 
 if __name__ == "__main__":
