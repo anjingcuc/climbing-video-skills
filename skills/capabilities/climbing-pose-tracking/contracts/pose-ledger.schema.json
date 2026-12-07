@@ -1,0 +1,137 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:climbing-pose-tracking:pose-ledger",
+  "title": "pose-ledger",
+  "description": "The pose ledger (pose.jsonl) is JSON Lines validated one line at a time: line 1 is the meta record, every later line is one video frame. Frame numbers run 0..n_frames-1 without gaps; that cross-line promise is enforced by the reader, not by this schema. Coordinates are display-frame pixels (phone rotation already applied), origin top-left, y down.",
+  "oneOf": [
+    { "$ref": "#/$defs/meta" },
+    { "$ref": "#/$defs/frame" }
+  ],
+  "$defs": {
+    "xy": {
+      "type": "array",
+      "prefixItems": [ { "type": "number" }, { "type": "number" } ],
+      "items": false,
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "keypoint": {
+      "description": "[x, y, confidence]; confidence 0 means the joint was not localised",
+      "type": "array",
+      "prefixItems": [ { "type": "number" }, { "type": "number" }, { "type": "number", "minimum": 0, "maximum": 1 } ],
+      "items": false,
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "bbox": {
+      "description": "[x0, y0, x1, y1] box around the person",
+      "type": "array",
+      "prefixItems": [ { "type": "number" }, { "type": "number" }, { "type": "number" }, { "type": "number" } ],
+      "items": false,
+      "minItems": 4,
+      "maxItems": 4
+    },
+    "person": {
+      "description": "One detected person in one frame. Kept whether or not it is the climber: the main track is chosen later (subject.json).",
+      "type": "object",
+      "properties": {
+        "track_id": {
+          "description": "Tracker id (BoT-SORT), stable for the same person across frames; null when the tracker did not label the detection",
+          "type": [ "integer", "null" ],
+          "minimum": 0
+        },
+        "conf": {
+          "description": "Person-detection confidence",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "bbox": { "$ref": "#/$defs/bbox" },
+        "kpts": {
+          "description": "17 COCO-17 keypoints in the order meta.keypoints",
+          "type": "array",
+          "items": { "$ref": "#/$defs/keypoint" },
+          "minItems": 17,
+          "maxItems": 17
+        }
+      },
+      "required": [ "track_id", "conf", "bbox", "kpts" ],
+      "additionalProperties": false
+    },
+    "meta": {
+      "description": "First line: where the frames came from and how they were produced",
+      "type": "object",
+      "properties": {
+        "kind": { "const": "meta" },
+        "schema": { "const": "climbing_pose_ledger_v1" },
+        "video": {
+          "description": "Absolute path of the video the frames were read from",
+          "type": "string",
+          "minLength": 1
+        },
+        "fps": { "type": "number", "exclusiveMinimum": 0 },
+        "n_frames": {
+          "description": "Number of frame lines that follow",
+          "type": "integer",
+          "minimum": 1
+        },
+        "width": {
+          "description": "Display width in pixels (after rotation metadata)",
+          "type": "integer",
+          "minimum": 1
+        },
+        "height": {
+          "description": "Display height in pixels (after rotation metadata)",
+          "type": "integer",
+          "minimum": 1
+        },
+        "model": {
+          "description": "Pose weights that were used, as given on the command line",
+          "type": "string",
+          "minLength": 1
+        },
+        "conf": {
+          "description": "Person-detection confidence floor of the run",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "imgsz": {
+          "description": "Inference image size (long side)",
+          "type": "integer",
+          "minimum": 32
+        },
+        "tracker": { "type": "string", "minLength": 1 },
+        "device": { "type": "string", "minLength": 1 },
+        "keypoints": {
+          "description": "Joint names in index order; index 9/10/15/16 are the limb tips lh/rh/lf/rf",
+          "type": "array",
+          "items": { "type": "string" },
+          "minItems": 17,
+          "maxItems": 17
+        }
+      },
+      "required": [ "kind", "schema", "video", "fps", "n_frames", "width", "height", "model", "keypoints" ],
+      "additionalProperties": false
+    },
+    "frame": {
+      "description": "One video frame: every person detected in it, possibly none",
+      "type": "object",
+      "properties": {
+        "kind": { "const": "frame" },
+        "i": { "type": "integer", "minimum": 0 },
+        "t": {
+          "description": "Frame time in seconds (i / fps)",
+          "type": "number",
+          "minimum": 0
+        },
+        "people": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/person" }
+        }
+      },
+      "required": [ "kind", "i", "t", "people" ],
+      "additionalProperties": false
+    }
+  }
+}

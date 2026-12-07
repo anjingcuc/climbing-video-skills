@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:climbing-pose-tracking:techniques",
+  "title": "techniques",
+  "description": "Technique phases (held postures) and events (momentary moves) detected on a biomechanics summary. Detector definitions live in references/techniques.md, the shared thresholds in references/thresholds.md. side is 'l', 'r' or '' (no side); for hand techniques the side is the hand, for foot techniques the foot.",
+  "type": "object",
+  "properties": {
+    "schema": { "const": "climbing_techniques_v1" },
+    "source": {
+      "type": "object",
+      "properties": {
+        "biomech": { "type": "string", "minLength": 1 },
+        "main_track_id": { "type": "integer", "minimum": 0 }
+      },
+      "required": [ "biomech", "main_track_id" ],
+      "additionalProperties": false
+    },
+    "fps": { "type": "number", "exclusiveMinimum": 0 },
+    "torso_px": { "type": "number", "exclusiveMinimum": 0 },
+    "from_t": {
+      "description": "Detection started here; all times are still on the clip's own timeline",
+      "type": "number",
+      "minimum": 0
+    },
+    "phases": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/phase" }
+    },
+    "events": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/event" }
+    }
+  },
+  "required": [ "schema", "source", "fps", "torso_px", "from_t", "phases", "events" ],
+  "additionalProperties": false,
+  "$defs": {
+    "side": { "enum": [ "", "l", "r" ] },
+    "conf": { "type": "number", "minimum": 0, "maximum": 1 },
+    "phase": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "enum": [ "side_on", "heel_hook", "cross_feet", "match_hands", "straight_arm", "flagging", "drop_knee", "lock_off", "knee_bar" ]
+        },
+        "t0": { "type": "number", "minimum": 0 },
+        "t1": { "type": "number", "minimum": 0 },
+        "side": { "$ref": "#/$defs/side" },
+        "conf": { "$ref": "#/$defs/conf" }
+      },
+      "required": [ "name", "t0", "t1", "side", "conf" ],
+      "additionalProperties": false
+    },
+    "event": {
+      "type": "object",
+      "properties": {
+        "name": { "enum": [ "high_step", "foot_swap", "cross_hands", "rock_over", "dyno", "mantle" ] },
+        "t": { "type": "number", "minimum": 0 },
+        "side": { "$ref": "#/$defs/side" },
+        "conf": { "$ref": "#/$defs/conf" },
+        "air_s": {
+          "description": "dyno only: how long both feet were off",
+          "type": "number",
+          "minimum": 0.25,
+          "maximum": 2.0
+        },
+        "rise": {
+          "description": "dyno only: fastest upward CoM speed during the flight, in torso lengths / s",
+          "type": "number",
+          "exclusiveMinimum": 1.0
+        }
+      },
+      "required": [ "name", "t", "side", "conf" ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": { "properties": { "name": { "const": "dyno" } }, "required": [ "name" ] },
+          "then": { "required": [ "air_s", "rise" ] }
+        }
+      ]
+    }
+  }
+}
