@@ -13,7 +13,7 @@ Stdlib only. 每条违规输出一行 `技能: 文件: 规则: 说明`，有违�
   R6  零孤儿：技能目录内每个文件（SKILL.md、references/、tests/、缓存除外）的文件名，
       至少在 SKILL.md / references/*.md / scripts 下文本 / tests 下文本之一出现（文件自身不算）；
       references/ 下的文件由更严的 R4 管，不在这里重复报
-  R7  无 __pycache__、.pytest_cache、*.pyc
+  R7  无 __pycache__、.pytest_cache、*.pyc（tests/ 下的缓存不报：安装与打包都排除 tests/）
   R8  SKILL.md / references / scripts 文本里无个人机器绝对路径
   R9  frontmatter 只有 name、description 两个键
 """
@@ -180,9 +180,11 @@ def check_skill(skill: Path) -> list[Violation]:
         if not any(mentions(text, path.name) for source, text in corpus if source != path):
             add(where, "R6", "孤儿文件：文件名未在 SKILL.md / references/*.md / scripts 下文本 / tests 下文本出现")
 
-    # R7（缓存目录只报目录本身，不逐个报里面的文件）
+    # R7（缓存目录只报目录本身，不逐个报里面的文件；tests/ 下的缓存不报——安装与打包都排除 tests/）
     for path in sorted(skill.rglob("*")):
         where = rel(path, skill)
+        if is_test(where):
+            continue
         if path.is_dir() and path.name in CACHE_DIRS:
             add(where, "R7", f"缓存目录 {path.name} 不应出现在技能目录")
         elif path.is_file() and path.suffix == CACHE_SUFFIX and not any(part in CACHE_DIRS for part in where.split("/")[:-1]):
