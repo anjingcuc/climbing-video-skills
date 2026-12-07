@@ -16,6 +16,7 @@ description: 从共享书源缓存检索 The Climbing Bible 两卷的原理，�
 1. 建共享缓存（每个工作区只做一次）：`python scripts/book_pages.py extract`；已有缓存只报告 `cached`，完成判据是默认两卷都在缓存里。
 2. 检索：`python scripts/retrieve.py --tech <技术 id> [--keyword 词…] [--include 书 id…] -o <项目>/knowledge/retrieval.md`；默认只搜两卷，每段命中带书 id、页码与原文。完成判据：默认两卷都搜过（没有命中也是结果，走通用生物力学兜底）。
 3. 要看某一页的图（图解动作、版面上的箭头）时按需出页图：`python scripts/book_pages.py render --book <书 id> --pages <页码> --out <项目>/knowledge/pages`；`page` 子命令从缓存读原文。
+4. 校验并落盘：`python scripts/write_principle.py <草稿.json> --out-dir <项目>/narration`。完成判据：退出码 0；每条引用都已对照缓存页核过原文，`script.json` 的 cue 顺序是 hook → step1 → step2 → zoom → step3 → principle。
 
 ## 契约
 

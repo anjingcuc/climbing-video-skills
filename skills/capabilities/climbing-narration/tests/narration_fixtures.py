@@ -102,7 +102,8 @@ class Workspace:
         entries = {
             "climbing-bible": catalog_entry(self.main, title="The Climbing Bible", title_zh="攀岩圣经", default=True),
             "climbing-bible-practical-exercises": catalog_entry(
-                self.exercises, title="The Climbing Bible: Practical Exercises", default=True),
+                self.exercises, title="The Climbing Bible: Practical Exercises", title_zh="攀岩圣经·实用练习",
+                default=True),
             "climbing-bible-managing-injuries": catalog_entry(self.injuries, title="The Climbing Bible: Managing Injuries"),
             "mountain-craft-1920": catalog_entry(self.classic, title="Mountain Craft", license="public-domain"),
             "training-for-bouldering-102": catalog_entry(
