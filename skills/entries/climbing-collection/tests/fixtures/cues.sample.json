@@ -1,0 +1,29 @@
+[
+ {
+  "id": 1,
+  "start": 3.1,
+  "end": 5.0,
+  "reason": "start",
+  "text": "我们来看这条白色的5.10c，",
+  "words": [
+   {"gid": 0, "text": "我们", "punct_after": "", "start": 3.1, "end": 3.3},
+   {"gid": 1, "text": "来看", "punct_after": "", "start": 3.3, "end": 3.6},
+   {"gid": 2, "text": "这条", "punct_after": "", "start": 3.6, "end": 3.9},
+   {"gid": 3, "text": "白色", "punct_after": "", "start": 3.9, "end": 4.3},
+   {"gid": 4, "text": "的", "punct_after": "", "start": 4.3, "end": 4.4},
+   {"gid": 5, "text": "5.10c", "punct_after": "，", "start": 4.4, "end": 5.0}
+  ]
+ },
+ {
+  "id": 2,
+  "start": 5.4,
+  "end": 7.9,
+  "reason": "cut_punct",
+  "text": "手左脚上来。",
+  "words": [
+   {"gid": 6, "text": "手", "punct_after": "", "start": 5.4, "end": 5.5},
+   {"gid": 7, "text": "左脚", "punct_after": "", "start": 5.5, "end": 5.9},
+   {"gid": 8, "text": "上来", "punct_after": "。", "start": 5.9, "end": 6.3}
+  ]
+ }
+]

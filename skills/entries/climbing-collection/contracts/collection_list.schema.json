@@ -1,0 +1,207 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "climbing-collection/contracts/collection_list.schema.json",
+  "title": "collection_list_v1",
+  "description": "合集清单：把一批线路讲解视频排成合集的输入——有序的线路、每条的源片副本与字幕目录、保留区间，可选的开场（钩子与片头标题卡）。由智能体按本 schema 写进项目目录的 draft/collection.json，本入口的 build_plan.py 读它写章节计划；别的技能不读。字段含义与 schema 表达不了的规则（引用、保留区间的顺序）见 climbing-collection 的 references/collection-notes.md。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "collection_id", "sources", "routes"],
+  "properties": {
+    "schema": {
+      "const": "climbing_collection_list_v1",
+      "description": "契约名，固定为此值。"
+    },
+    "collection_id": {
+      "$ref": "#/$defs/id",
+      "description": "这期合集的身份标签；原样成为章节计划的 route_id，暂存草稿默认用它当草稿名。"
+    },
+    "series": {
+      "type": "string",
+      "minLength": 1,
+      "description": "系列名，画在进度条下方靠右；片头标题卡没给 tag 时也用它。"
+    },
+    "sources": {
+      "type": "array",
+      "minItems": 1,
+      "description": "用到的源片：每条线路的本地副本（项目 assets/ 里经源片准备核对过的那份）与它的字幕目录。",
+      "items": {"$ref": "#/$defs/source"}
+    },
+    "opening": {
+      "$ref": "#/$defs/opening",
+      "description": "开场（可选）：片头的钩子预告与标题卡，排在线路之前。"
+    },
+    "routes": {
+      "type": "array",
+      "minItems": 1,
+      "description": "线路，按播放顺序；每条是一章，也是进度条上的一段。",
+      "items": {"$ref": "#/$defs/route"}
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+      "description": "标识符：字母、数字、下划线、点、连字符，与章节计划的 id 同一规则。"
+    },
+    "path": {
+      "type": "string",
+      "minLength": 1,
+      "description": "文件或目录的路径；相对路径相对项目目录。"
+    },
+    "cut": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "in"],
+      "description": "一个保留区间：源片上的一段。",
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/id",
+          "description": "取自哪个源（sources 里的 id）。"
+        },
+        "in": {
+          "type": "number",
+          "minimum": 0,
+          "description": "入点，源片上的秒。"
+        },
+        "out": {
+          "type": ["number", "null"],
+          "exclusiveMinimum": 0,
+          "description": "出点，源片上的秒，必须大于入点；null 表示用到源尾。"
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "media", "subs"],
+      "description": "一条源片：本地副本与它的字幕目录。",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id",
+          "description": "源的 id。title_card 留给片头标题卡，别用。"
+        },
+        "media": {
+          "$ref": "#/$defs/path",
+          "description": "本地副本的路径：assets/identity.json 里某条身份记录的 local_copy。"
+        },
+        "subs": {
+          "$ref": "#/$defs/path",
+          "description": "这条源片的字幕目录（climbing-transcribe 的产物），里面要有 cues.json 与 transcript.json。"
+        }
+      }
+    },
+    "hook": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "in", "out"],
+      "description": "一个钩子：从某条源片里截几句预告，排在片头。",
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/id",
+          "description": "取自哪个源（sources 里的 id）。"
+        },
+        "in": {
+          "type": "number",
+          "minimum": 0,
+          "description": "入点，源片上的秒。"
+        },
+        "out": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "出点，源片上的秒，必须大于入点。"
+        }
+      }
+    },
+    "title_card": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["heading"],
+      "description": "片头标题卡的文案：一张不透明的全画布静帧，排在钩子之后、线路之前。",
+      "properties": {
+        "heading": {
+          "type": "string",
+          "minLength": 1,
+          "description": "主标题。"
+        },
+        "tag": {
+          "type": "string",
+          "minLength": 1,
+          "description": "主标题上方的小标签；不写用系列名。"
+        },
+        "sub": {
+          "type": "string",
+          "minLength": 1,
+          "description": "副标题。"
+        },
+        "footnote": {
+          "type": "string",
+          "minLength": 1,
+          "description": "底部的一行小字。"
+        },
+        "duration": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "标题卡停留的秒数；不写用 2.8。"
+        }
+      }
+    },
+    "opening": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "开场：钩子与片头标题卡至少有一样。",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "description": "开场这一章的标题；不写用「开场」。"
+        },
+        "hooks": {
+          "type": "array",
+          "minItems": 1,
+          "description": "钩子，按播放顺序，排在标题卡之前。",
+          "items": {"$ref": "#/$defs/hook"}
+        },
+        "title_card": {
+          "$ref": "#/$defs/title_card"
+        }
+      },
+      "anyOf": [
+        {"required": ["hooks"]},
+        {"required": ["title_card"]}
+      ]
+    },
+    "route": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "color", "cuts"],
+      "description": "一条线路：合集里的一章。",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id",
+          "description": "线路的 id，也就是章节的 id；章节卡与叠加图层的片段名由它派生。"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "description": "章节标题。"
+        },
+        "short": {
+          "type": "string",
+          "minLength": 1,
+          "description": "章节短标，画在进度条下方的章节牌上；不写用 title。"
+        },
+        "color": {
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "description": "线路颜色（#RRGGBB）：进度条上这一段的颜色。以口播里报的颜色为准。"
+        },
+        "cuts": {
+          "type": "array",
+          "minItems": 1,
+          "description": "保留区间，按播放顺序；同一源片上首尾相接的相邻区间在成片上是一镜到底。",
+          "items": {"$ref": "#/$defs/cut"}
+        }
+      }
+    }
+  }
+}

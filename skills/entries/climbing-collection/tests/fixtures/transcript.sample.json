@@ -1,0 +1,17 @@
+{
+ "engine": "whisperx",
+ "model": "large-v3 + jonatasgrosin/wav2vec2-large-xlsr-53-chinese-zh-cn",
+ "language": "zh",
+ "audio": "narration_cut.wav",
+ "duration": 90.001,
+ "stats": {"n_words": 6},
+ "inputs": {"glossary": "黑 V3", "corrections": "{}"},
+ "words": [
+  {"gid": 0, "text": "我们", "start": 3.1, "end": 3.3, "punct_after": ""},
+  {"gid": 1, "text": "来看", "start": 3.3, "end": 3.6, "punct_after": ""},
+  {"gid": 2, "text": "这条", "start": 3.6, "end": 3.9, "punct_after": ""},
+  {"gid": 3, "text": "白色", "start": 3.9, "end": 4.3, "punct_after": ""},
+  {"gid": 4, "text": "的", "start": 4.3, "end": 4.4, "punct_after": ""},
+  {"gid": 5, "text": "5.10c", "start": 4.4, "end": 5.0, "punct_after": "，"}
+ ]
+}

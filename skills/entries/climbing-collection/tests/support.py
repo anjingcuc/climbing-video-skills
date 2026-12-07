@@ -1,0 +1,127 @@
+"""测试辅助：按仓库内相对路径取生产者的 schema、搭一个像真产物的临时项目、跑 scripts/ 下的脚本。
+
+技能目录里不许留缓存（套件校验 R7）：子进程一律 -B，加载脚本前关掉字节码写入；
+跑测试仍建议带 PYTHONDONTWRITEBYTECODE=1：
+    python -B -m unittest discover -s skills/entries/climbing-collection/tests
+"""
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import jsonschema
+
+sys.dont_write_bytecode = True
+
+SKILL = Path(__file__).resolve().parents[1]
+REPO = SKILL.parents[2]
+CAPABILITIES = REPO / "skills" / "capabilities"
+SCRIPTS = SKILL / "scripts"
+CONTRACTS = SKILL / "contracts"
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+
+# 两段夹具视频的媒体描述实测值（抱石取自运行工作区夹具的身份记录；难度是 85 s 截取片）。
+BOULDER_MEDIA = {"duration": 90.001333, "width": 2160, "height": 3840,
+                 "fps": 30.035024193954623}
+DIFFICULTY_MEDIA = {"duration": 85.05, "width": 2160, "height": 3840, "fps": 30.0}
+
+
+def schema(skill: str, name: str):
+    """生产者技能的 schema：按仓库内相对路径引用，不调真实生产者。"""
+    return read_json(CAPABILITIES / skill / "contracts" / name)
+
+
+def validate(instance, schema_doc):
+    """合规就静默返回，不合规抛 jsonschema.ValidationError。"""
+    jsonschema.Draft202012Validator(schema_doc).validate(instance)
+
+
+def load_script(name: str):
+    """按文件路径加载 scripts/<name>.py（技能不是包，不走包机制）。"""
+    spec = importlib.util.spec_from_file_location(
+        "climbing_collection_%s" % name, SCRIPTS / ("%s.py" % name))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def run_cli(name: str, *args, cwd=None) -> subprocess.CompletedProcess:
+    """跑 scripts/<name>.py，返回完成结果（文本按 UTF-8 解码）。"""
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONDONTWRITEBYTECODE="1")
+    return subprocess.run(
+        [sys.executable, "-B", str(SCRIPTS / ("%s.py" % name)), *map(str, args)],
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        env=env, cwd=cwd)
+
+
+def read_json(path: Path):
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def write_json(path: Path, doc) -> Path:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(doc, ensure_ascii=False, indent=1) + "\n",
+                    encoding="utf-8", newline="\n")
+    return path
+
+
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def identity_record(source: Path, local_copy: Path, data: bytes, media: dict) -> dict:
+    """一条身份记录：副本是本地真实存在的文件，媒体描述取夹具视频的实测值。"""
+    digest = sha256_bytes(data)
+    return {
+        "source": str(source),
+        "local_copy": str(local_copy),
+        "bytes": len(data),
+        "source_sha256": digest,
+        "local_sha256": digest,
+        "match": True,
+        "copy_tool": "reused",
+        "verified_at": "2026-12-07T21:14:15+08:00",
+        "source_mtime": "2026-12-01T10:56:27+08:00",
+        "media": dict(media, path=str(local_copy), sha256=digest),
+    }
+
+
+def make_project(root: Path) -> dict:
+    """搭一个两条线路的项目目录：本地副本、身份记录、每条线路自己的字幕目录。
+
+    返回各路径：project、list_path（draft/collection.json，内容是合规夹具）、
+    plan_path、assets_dir、identity_path。
+    """
+    root = Path(root)
+    assets = root / "assets"
+    assets.mkdir(parents=True)
+    records = []
+    for stem, data, media in (
+            ("route-boulder", b"boulder-bytes" * 300, BOULDER_MEDIA),
+            ("route-difficulty", b"difficulty-bytes" * 300, DIFFICULTY_MEDIA)):
+        (assets / ("%s.mp4" % stem)).write_bytes(data)
+        records.append(identity_record(
+            assets / ("%s.source.mp4" % stem), assets / ("%s.mp4" % stem),
+            data, media))
+    # 抱石那条用真字幕条（运行工作区夹具的原样副本）；难度那条是手写的小样例。
+    for subs, cues in (("boulder", "boulder-mellow-black-v3.cues.json"),
+                       ("difficulty", "cues.sample.json")):
+        folder = root / "subs" / subs
+        folder.mkdir(parents=True)
+        (folder / "cues.json").write_bytes((FIXTURES / cues).read_bytes())
+        (folder / "transcript.json").write_bytes(
+            (FIXTURES / "transcript.sample.json").read_bytes())
+    return {
+        "project": root,
+        "identity_path": write_json(assets / "identity.json", records),
+        "list_path": write_json(root / "draft" / "collection.json",
+                                read_json(FIXTURES / "collection_list.valid.json")),
+        "plan_path": root / "draft" / "plan.json",
+        "assets_dir": root / "draft" / "assets",
+    }

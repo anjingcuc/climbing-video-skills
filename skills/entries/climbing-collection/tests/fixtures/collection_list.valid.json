@@ -1,0 +1,65 @@
+{
+ "schema": "climbing_collection_list_v1",
+ "collection_id": "mellow-new-1207",
+ "series": "MELLOW · 新线",
+ "sources": [
+  {
+   "id": "boulder",
+   "media": "assets/route-boulder.mp4",
+   "subs": "subs/boulder"
+  },
+  {
+   "id": "difficulty",
+   "media": "assets/route-difficulty.mp4",
+   "subs": "subs/difficulty"
+  }
+ ],
+ "opening": {
+  "title": "开场",
+  "hooks": [
+   {
+    "source": "boulder",
+    "in": 55.0,
+    "out": 58.6
+   }
+  ],
+  "title_card": {
+   "heading": "新线合集",
+   "sub": "每条两遍",
+   "footnote": "第一遍读线 · 第二遍减少多余调整",
+   "duration": 2.8
+  }
+ },
+ "routes": [
+  {
+   "id": "black-v3",
+   "title": "黑 V3",
+   "short": "黑 V3",
+   "color": "#1F1F1F",
+   "cuts": [
+    {
+     "source": "boulder",
+     "in": 5.55,
+     "out": 28.38
+    },
+    {
+     "source": "boulder",
+     "in": 28.38,
+     "out": 46.85
+    }
+   ]
+  },
+  {
+   "id": "white-510c",
+   "title": "白 5.10c",
+   "color": "#F4F4F4",
+   "cuts": [
+    {
+     "source": "difficulty",
+     "in": 3.0,
+     "out": null
+    }
+   ]
+  }
+ ]
+}
