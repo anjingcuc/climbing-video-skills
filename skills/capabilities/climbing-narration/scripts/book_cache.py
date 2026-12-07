@@ -32,25 +32,36 @@ class BookError(Exception):
         self.exit_code = exit_code
 
 
-def resolve_books_dir(explicit: str | None) -> Path:
-    """书源目录：显式参数优先，否则取环境变量 CLIMBING_WORKSPACE 下的 climbing-books/。"""
-    if explicit:
-        return Path(explicit)
+def resolve_dirs(books_dir_option: str | None, cache_dir_option: str | None) -> tuple[Path | None, Path]:
+    """定出书源目录与缓存目录，返回 (书源目录或 None, 缓存目录)。
+
+    书源目录：显式参数优先，否则取环境变量 CLIMBING_WORKSPACE 下的 climbing-books/。
+    缓存目录：显式参数优先，否则是书源目录下的 extracted/（这时必须定得出书源目录）。
+    """
+    explicit_books = books_dir_option.strip() if books_dir_option else ""
     workspace = os.environ.get(WORKSPACE_ENV, "").strip()
-    if not workspace:
+    if explicit_books:
+        books_dir: Path | None = Path(explicit_books)
+    elif workspace:
+        books_dir = Path(workspace) / BOOKS_DIR_NAME
+    else:
+        books_dir = None
+    if cache_dir_option:
+        return books_dir, Path(cache_dir_option)
+    if books_dir is None:
         raise BookError(
             f"不知道书源目录在哪：传 --books-dir，或设环境变量 {WORKSPACE_ENV}"
             f"（书源目录 = 工作区下的 {BOOKS_DIR_NAME}/）。")
-    return Path(workspace) / BOOKS_DIR_NAME
+    return books_dir, books_dir / CACHE_DIR_NAME
 
 
-def resolve_cache_dir(books_dir: Path | None, explicit: str | None) -> Path:
-    """缓存目录：显式参数优先，否则是书源目录下的 extracted/。"""
-    if explicit:
-        return Path(explicit)
+def require_books_dir(books_dir: Path | None) -> Path:
+    """要读 PDF 的步骤（建缓存、出页图）必须拿得到书源目录。"""
     if books_dir is None:
-        raise BookError("没有书源目录就算不出缓存目录：传 --cache-dir 或 --books-dir。")
-    return books_dir / CACHE_DIR_NAME
+        raise BookError(f"这一步要读 PDF：传 --books-dir，或设环境变量 {WORKSPACE_ENV}。")
+    if not books_dir.is_dir():
+        raise BookError(f"书源目录不存在：{books_dir}")
+    return books_dir
 
 
 def load_catalog(explicit: str | None = None) -> dict[str, Any]:

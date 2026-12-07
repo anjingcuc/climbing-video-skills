@@ -6,6 +6,8 @@ import sys
 import unittest
 from pathlib import Path
 
+import pymupdf
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from narration_fixtures import MAIN_PAGES, MAIN_TOC, WorkspaceCase, make_pdf, sha256_file  # noqa: E402
 
@@ -121,6 +123,83 @@ class ExtractTest(WorkspaceCase):
         code, out, err = self.extract()
         self.assertEqual(code, 2, out + err)
         self.assertFalse(self.ws.cache_dir.exists() and any(self.ws.cache_dir.glob("*.pages.jsonl")))
+
+
+class PageAndRenderTest(WorkspaceCase):
+    """缓存建好之后的两条只读命令：page 读原文，render 按需出页图。"""
+
+    def setUp(self) -> None:
+        super().setUp()
+        code, out, err = self.extract()
+        self.assertEqual(code, 0, out + err)
+        self.images = self.ws.root / "project" / "knowledge" / "pages"
+
+    def extract(self, *extra: str, env: dict | None = None):
+        args = [part.format(catalog=self.ws.catalog, books=self.ws.books_dir) for part in EXTRACT]
+        return self.run_cli(args[0], *args[1:], *extra, env=env)
+
+    def read(self, command: str, *extra: str, env: dict | None = None):
+        return self.run_cli("book_pages.py", command, "--catalog", str(self.ws.catalog),
+                            "--books-dir", str(self.ws.books_dir), *extra, env=env)
+
+    def test_page_prints_the_cached_text_of_the_requested_pages(self) -> None:
+        code, out, err = self.read("page", "--book", "climbing-bible", "--pages", "3,2")
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("climbing-bible p.2 · Twisting", out)
+        self.assertIn("A drop knee is an extreme twist", out)
+        self.assertIn("saves power on a high foothold", out)
+        self.assertNotIn("Glossary", out)
+
+    def test_render_writes_only_the_requested_pages_as_png(self) -> None:
+        code, out, err = self.read("render", "--book", "climbing-bible", "--pages", "2,4-5", "--out", str(self.images))
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(sorted(path.name for path in self.images.iterdir()),
+                         ["climbing-bible-p002.png", "climbing-bible-p004.png", "climbing-bible-p005.png"])
+        header = (self.images / "climbing-bible-p002.png").read_bytes()[:8]
+        self.assertEqual(header, b"\x89PNG\r\n\x1a\n")
+        # pymupdf 新建的页是 A4（595×842 pt），按 110 dpi 出图、向上取整 → 910×1287 px
+        pixmap = pymupdf.Pixmap(str(self.images / "climbing-bible-p002.png"))
+        self.assertEqual((pixmap.width, pixmap.height), (910, 1287))
+
+    def test_render_refuses_more_pages_than_it_is_told_to_draw(self) -> None:
+        """页图按需出：超过 --max-pages 就拒绝，一张也不写。"""
+        code, out, err = self.read("render", "--book", "climbing-bible", "--pages", "1-6", "--max-pages", "2",
+                                   "--out", str(self.images))
+        self.assertEqual(code, 2, out + err)
+        self.assertIn("一次最多出 2 页", err)
+        self.assertFalse(self.images.exists())
+
+    def test_render_refuses_a_page_beyond_the_end_of_the_book(self) -> None:
+        code, out, err = self.read("render", "--book", "climbing-bible", "--pages", "99", "--out", str(self.images))
+        self.assertEqual(code, 2, out + err)
+        self.assertIn("共 6 页", err)
+
+    def test_render_needs_the_cache(self) -> None:
+        for path in self.ws.cache_dir.iterdir():
+            path.unlink()
+        code, out, err = self.read("render", "--book", "climbing-bible", "--pages", "2", "--out", str(self.images))
+        self.assertEqual(code, 3, out + err)
+        self.assertIn("book_pages.py extract", err)
+        self.assertFalse(self.images.exists())
+
+    def test_render_refuses_a_pdf_that_no_longer_matches_the_cache(self) -> None:
+        """缓存建好后 PDF 换过：页码对不上了，先重建缓存再出图。"""
+        make_pdf(self.ws.main, ["A different file under the same name."])
+        code, out, err = self.read("render", "--book", "climbing-bible", "--pages", "2", "--out", str(self.images))
+        self.assertEqual(code, 2, out + err)
+        self.assertIn("重建缓存", err)
+        self.assertFalse(self.images.exists())
+
+    def test_page_and_render_refuse_books_without_a_license_basis(self) -> None:
+        for command in ("page", "render"):
+            with self.subTest(command=command):
+                extra = ("--out", str(self.images)) if command == "render" else ()
+                code, out, err = self.read(command, "--book", "training-for-bouldering-102", "--pages", "1", *extra)
+                self.assertEqual(code, 2, out + err)
+                self.assertIn("book_catalog.json", err)
+        code, out, err = self.read("page", "--book", "nobody", "--pages", "1")
+        self.assertEqual(code, 2, out + err)
+        self.assertIn("书源清单里没有「nobody」", err)
 
 
 if __name__ == "__main__":
