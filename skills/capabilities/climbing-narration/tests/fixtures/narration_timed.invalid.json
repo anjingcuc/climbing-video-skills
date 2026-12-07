@@ -1,0 +1,13 @@
+{
+  "schema": "climbing_narration_timed_v1",
+  "kind": "principle",
+  "principle_id": "drop_knee",
+  "citation": "《示例书》p.12",
+  "speed": 1.15,
+  "total": 9.8,
+  "device": "cuda:0",
+  "cues": [
+    {"role": "hook", "text": "为什么折膝能让身体贴住岩壁？", "wav": "D:/project/narration/wav/cue_hook.wav", "dur": 2.4, "start": 0.3, "end": 2.7, "raw_wav": "D:/project/narration/wav/cue_hook.raw.wav"},
+    {"role": "step1", "text": "脚尖踩上高处的脚点", "wav": "wav/cue_step1.wav", "dur": 2.0, "start": -1.0, "end": 5.15, "focus": ["lf"], "zoom": 1.8}
+  ]
+}

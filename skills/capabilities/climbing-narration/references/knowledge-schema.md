@@ -1,15 +1,17 @@
 # 原理与口播稿的契约
 
-书源口播交出两种产物，各有一份契约 schema，都在本技能的 `contracts/` 下；字段只在这里定义，别的技能只引用不复制。
+书源口播交出三种产物，各有一份契约 schema，都在本技能的 `contracts/` 下；字段只在这里定义，别的技能只引用不复制。
+原理与口播稿的字段在下面逐个说明；口播时间轴的字段、布局与合成记录见 `references/tts.md`。
 
 | 契约名 | schema | 产物 | 谁写 | 谁读 |
 |---|---|---|---|---|
 | `principle` | `principle.schema.json` | 项目 `narration/principle.json` | 智能体写草稿，`write_principle.py` 校验后落盘 | 讲解段渲染（HUD 原理来源条、特写）、难点精讲、抱石与难度讲解 |
-| `script` | `script.schema.json` | 项目 `narration/script.json` | 只由 `write_principle.py` 从 principle 组装 | 书源口播（下）的合成与时间轴、讲解段渲染 |
+| `script` | `script.schema.json` | 项目 `narration/script.json` | 只由 `write_principle.py` 从 principle 组装 | `tts.py`（合成）、`timeline.py`（排时间轴）、讲解段渲染 |
+| `narration_timed` | `narration_timed.schema.json` | 项目 `narration/narration_timed.json`（教练点评口播在它自己的目录下） | 只由 `timeline.py` 按交付音频的实测时长排布（`review_lines.py` 复用它） | 讲解段渲染、难点精讲、抱石与难度讲解（口播锚点与字幕） |
 
-校验方式：用 `jsonschema`，按仓库内的相对路径拿这两份 schema。契约夹具在 `tests/fixtures/`——合规样例
-`principle.valid.json`、`script.valid.json` 必须通过，反例 `principle.invalid.json`、`script.invalid.json`
-必须被拒绝；消费方的测试照此用自己的夹具校验，不调本技能的脚本。
+校验方式：用 `jsonschema`，按仓库内的相对路径拿这几份 schema。契约夹具在 `tests/fixtures/`——合规样例
+`principle.valid.json`、`script.valid.json`、`narration_timed.valid.json` 必须通过，反例 `principle.invalid.json`、
+`script.invalid.json`、`narration_timed.invalid.json` 必须被拒绝；消费方的测试照此用自己的夹具校验，不调本技能的脚本。
 
 ## principle：三层与依据
 

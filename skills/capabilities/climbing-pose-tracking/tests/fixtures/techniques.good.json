@@ -1,0 +1,19 @@
+{
+ "schema": "climbing_techniques_v1",
+ "source": {"biomech": "pose/biomech.json", "main_track_id": 3},
+ "fps": 30.0,
+ "torso_px": 259.9,
+ "from_t": 0.0,
+ "phases": [
+  {"name": "side_on", "t0": 51.33, "t1": 52.23, "side": "", "conf": 0.72},
+  {"name": "side_on", "t0": 56.33, "t1": 59.53, "side": "", "conf": 1.0},
+  {"name": "flagging", "t0": 59.93, "t1": 60.4, "side": "l", "conf": 0.73},
+  {"name": "straight_arm", "t0": 71.2, "t1": 72.47, "side": "", "conf": 0.82}
+ ],
+ "events": [
+  {"name": "cross_hands", "t": 56.9, "side": "l", "conf": 0.8},
+  {"name": "foot_swap", "t": 62.1, "side": "", "conf": 0.85},
+  {"name": "rock_over", "t": 69.2, "side": "l", "conf": 0.8},
+  {"name": "dyno", "t": 60.8, "side": "", "conf": 1.0, "air_s": 0.57, "rise": 1.43}
+ ]
+}

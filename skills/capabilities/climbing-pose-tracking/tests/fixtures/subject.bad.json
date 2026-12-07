@@ -1,0 +1,35 @@
+{
+ "schema": "climbing_subject_v1",
+ "ledger": "pose/pose.jsonl",
+ "video": "X:/runs/demo/assets/clip.mp4",
+ "fps": 30.0,
+ "n_frames": 2703,
+ "width": 2160,
+ "height": 3840,
+ "main_track_id": 3,
+ "selection": {
+  "mode": "auto",
+  "rule": "highest track confidence",
+  "requested_track_id": null
+ },
+ "frames_present": 2418,
+ "coverage": 1.5,
+ "time_bounds_s": [0.0333, 90.0667],
+ "reliable_bounds_s": null,
+ "candidates": [
+  {
+   "track_id": 3,
+   "frames": 2418,
+   "coverage": 0.8946,
+   "mean_conf": 0.91,
+   "mean_kpt_conf": 0.72,
+   "usable_rate": 0.9603,
+   "mean_area_frac": 0.0512,
+   "cy_p25": 0.4102,
+   "track_conf": 0.5821,
+   "first_t": 0.0333,
+   "last_t": 90.0667,
+   "chosen": true
+  }
+ ]
+}

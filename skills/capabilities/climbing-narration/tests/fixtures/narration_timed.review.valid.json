@@ -1,0 +1,13 @@
+{
+  "schema": "climbing_narration_timed_v1",
+  "kind": "review",
+  "speed": 1.15,
+  "total": 22.25,
+  "cues": [
+    {"role": "r0", "text": "做得好的有一点，可以改进的有两点，我分开说。", "wav": "wav/cue_r0.wav", "dur": 3.2, "start": 0.3, "end": 3.5},
+    {"role": "g1", "text": "做得比较好的是脚点踩得稳：右脚全程踩在岩点上，没有虚点。", "wav": "wav/cue_g1.wav", "dur": 3.4, "start": 3.95, "end": 7.35},
+    {"role": "f1", "text": "第一个可以改进的，是出手时机：你现在脚还没蹬直就先出手了，正确的做法是先蹬直右腿，身体上去了再松手。", "wav": "wav/cue_f1.wav", "dur": 5.1, "start": 7.8, "end": 12.9},
+    {"role": "f2", "text": "第二个可以改进的，是重心跟进：你现在手已经抓到点了，髋还留在下面，正确的做法是手一到位就把髋转过去，让重心跟着上来。", "wav": "wav/cue_f2.wav", "dur": 4.85, "start": 13.35, "end": 18.2},
+    {"role": "r9", "text": "练习时先在地面做三遍慢动作，再上墙。", "wav": "wav/cue_r9.wav", "dur": 3.6, "start": 18.65, "end": 22.25}
+  ]
+}
