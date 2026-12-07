@@ -25,6 +25,7 @@ COMMANDS = {
     "select": "select_subject",
     "biomech": "biomech",
     "tech": "tech_moves",
+    "check": "validate",
 }
 HELP = f"""姿态与生物力学引擎启动器
 
@@ -35,6 +36,7 @@ HELP = f"""姿态与生物力学引擎启动器
   select    姿态账本 -> 主跟踪记录 subject.json（自动选轨，或 --track-id 指定）
   biomech   姿态账本 + 主跟踪记录 -> 生物力学摘要 biomech.json
   tech      生物力学摘要 -> 技术动作 techniques.json（相位与事件）
+  check     产物质量门禁：check ledger|subject|biomech <路径>
 
 解释器：--python 优先，其次环境变量 {ENV_PYTHON}，都没有就用当前解释器。
 权重：extract 的 --model 优先，其次环境变量 CLIMBING_YOLO_WEIGHTS。
