@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import shutil
+import struct
 import subprocess
 import sys
 from datetime import datetime
@@ -253,6 +254,45 @@ def cmd_copy(args: argparse.Namespace) -> int:
     return 0
 
 
+def png_size(path: Path) -> tuple[int, int]:
+    """读 PNG 的 IHDR：宽、高。"""
+    return struct.unpack(">II", path.read_bytes()[:24][16:24])
+
+
+def extract_frame(video: Path, when: float, out: Path, media: dict, max_side: int | None, ffmpeg: str) -> dict:
+    """在 when 秒解一张 PNG。ffmpeg 默认按显示矩阵自动旋转，所以出的是显示方向。"""
+    cmd = [ffmpeg, "-v", "error", "-y", "-ss", "%.3f" % when, "-i", str(video)]
+    if max_side:
+        # 长边缩到 max_side，短边按比例（-2 保证偶数）
+        cmd += ["-vf", "scale=%d:-2" % max_side if media["width"] >= media["height"] else "scale=-2:%d" % max_side]
+    cmd += ["-frames:v", "1", "-update", "1", str(out)]
+    checked_output(run_tool(cmd, "ffmpeg"), "ffmpeg")
+    if not out.is_file() or out.stat().st_size < 24:
+        raise PrepError(EXIT_TOOL, "时间点 %.3f s 之后没有解出帧（视频长 %.3f s）" % (when, media["duration"]))
+    width, height = png_size(out)
+    return {"t": when, "path": str(out.resolve()), "width": width, "height": height}
+
+
+def cmd_frames(args: argparse.Namespace) -> int:
+    """按时间点列表取帧：每个时间点一张 PNG，文件名带序号与时间。"""
+    video = Path(args.video)
+    ffprobe, ffmpeg = args.ffprobe or "ffprobe", args.ffmpeg or "ffmpeg"
+    times = [float(piece) for value in args.at for piece in str(value).split(",") if piece.strip()]
+    media = probe_media(video, ffprobe)  # 先探测：文件不可用就不取帧，时长也用来判时间点越界
+    outside = [when for when in times if not 0 <= when < media["duration"]]
+    if outside:
+        raise PrepError(EXIT_INPUT, "时间点超出视频时长 %.3f s：%s" % (media["duration"], ", ".join("%g" % t for t in outside)))
+    out_dir = Path(args.out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    report = [
+        extract_frame(video, when, out_dir / ("%s_%03d_%.3fs.png" % (args.prefix, index, when)),
+                      media, args.max_side, ffmpeg)
+        for index, when in enumerate(times)
+    ]
+    emit(report)
+    return 0
+
+
 def write_json(path: Path, document) -> None:
     """原子写出 UTF-8 JSON（先写临时文件再替换），返回写出的内容。"""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -281,6 +321,15 @@ def build_parser() -> argparse.ArgumentParser:
     copy.add_argument("--overwrite", action="store_true",
                       help="目标已存在且与源片不同内容时照常覆盖（默认拒绝，退出码 4）")
     copy.set_defaults(handler=cmd_copy)
+    frames = commands.add_parser("frames", help="按时间点列表取帧，每个时间点一张 PNG")
+    frames.add_argument("video")
+    frames.add_argument("--at", nargs="+", required=True, help="时间点（秒），空格或逗号分隔，如 --at 1 5.5,80")
+    frames.add_argument("--out-dir", required=True, help="PNG 写到这个目录（项目目录内）")
+    frames.add_argument("--prefix", default="frame", help="文件名前缀（默认 frame）：<前缀>_<序号>_<时间>s.png")
+    frames.add_argument("--max-side", type=int, default=None, help="长边缩到这么多像素（默认原分辨率）")
+    frames.add_argument("--ffprobe", default=None, help="ffprobe 可执行文件（默认取 PATH 上的）")
+    frames.add_argument("--ffmpeg", default=None, help="ffmpeg 可执行文件（默认取 PATH 上的）")
+    frames.set_defaults(handler=cmd_frames)
     return parser
 
 

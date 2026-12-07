@@ -13,7 +13,7 @@ from datetime import datetime
 from pathlib import Path
 
 from support import (
-    MEDIA_FIELDS, TempDirCase, contract_errors, digest, make_video, needs_media_tools, run_cli, truncate,
+    MEDIA_FIELDS, TempDirCase, contract_errors, digest, make_video, needs_media_tools, png_size, run_cli, truncate,
     write_stub,
 )
 
@@ -264,6 +264,53 @@ class CopyTest(TempDirCase):
         code, out, err = run_cli("copy", str(source), "--dest", str(self.assets))
         self.assertEqual(code, 2, err)
         self.assertEqual(identity.read_text(encoding="utf-8"), '{"route_id": "not-a-list"}')
+
+
+@needs_media_tools
+class FramesTest(TempDirCase):
+    """frames：时间点列表 → 每个时间点一张 PNG（显示方向，即已应用旋转）。"""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.frames = self.tmp / "work" / "frames"
+
+    def test_frames_writes_a_png_per_timestamp(self) -> None:
+        video = make_video(self.tmp / "clip.mp4")
+        code, out, err = run_cli("frames", str(video), "--at", "0.5", "1.25", "--out-dir", str(self.frames))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(sorted(path.name for path in self.frames.iterdir()),
+                         ["frame_000_0.500s.png", "frame_001_1.250s.png"])
+        report = json.loads(out)
+        self.assertEqual([item["t"] for item in report], [0.5, 1.25])
+        self.assertEqual(Path(report[0]["path"]).name, "frame_000_0.500s.png")
+        self.assertEqual((report[0]["width"], report[0]["height"]), (128, 96))
+        self.assertEqual(png_size(self.frames / "frame_000_0.500s.png"), (128, 96))
+
+    def test_frames_follows_display_rotation(self) -> None:
+        video = make_video(self.tmp / "portrait.mp4", rotation=90)
+        code, out, err = run_cli("frames", str(video), "--at", "1", "--out-dir", str(self.frames))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(png_size(self.frames / "frame_000_1.000s.png"), (96, 128))
+
+    def test_frames_scales_down_to_max_side(self) -> None:
+        video = make_video(self.tmp / "clip.mp4")
+        code, out, err = run_cli("frames", str(video), "--at", "1", "--out-dir", str(self.frames), "--max-side", "64")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(png_size(self.frames / "frame_000_1.000s.png"), (64, 48))
+
+    def test_frames_rejects_timestamps_outside_the_video(self) -> None:
+        video = make_video(self.tmp / "clip.mp4")
+        code, out, err = run_cli("frames", str(video), "--at", "1", "5", "--out-dir", str(self.frames))
+        self.assertEqual(code, 2, err)
+        self.assertIn("5", err)
+        self.assertFalse(self.frames.exists())
+
+    def test_frames_reports_ffmpeg_failure(self) -> None:
+        video = make_video(self.tmp / "clip.mp4")
+        stub = write_stub(self.tmp / "tools" / "ffmpeg", "echo boom 1>&2" if os.name == "nt" else "echo boom >&2\nexit 1")
+        code, out, err = run_cli("frames", str(video), "--at", "1", "--out-dir", str(self.frames), "--ffmpeg", str(stub))
+        self.assertEqual(code, 3, err)
+        self.assertIn("boom", err)
 
 
 if __name__ == "__main__":
