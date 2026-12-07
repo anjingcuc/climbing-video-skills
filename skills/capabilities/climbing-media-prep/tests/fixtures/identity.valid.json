@@ -1,0 +1,19 @@
+{
+  "source": "/clips/boulder-mellow-black-v3.mp4",
+  "local_copy": "/project/assets/boulder-mellow-black-v3.mp4",
+  "bytes": 468204104,
+  "source_sha256": "060cea2c5a86dc033e7d978f70701118c8d53168d19ca3a1df2170b1338d0fc9",
+  "local_sha256": "060cea2c5a86dc033e7d978f70701118c8d53168d19ca3a1df2170b1338d0fc9",
+  "match": true,
+  "copy_tool": "robocopy /J",
+  "verified_at": "2026-12-07T21:00:00+08:00",
+  "source_mtime": "2026-12-01T10:54:56+08:00",
+  "media": {
+    "path": "/project/assets/boulder-mellow-black-v3.mp4",
+    "sha256": "060cea2c5a86dc033e7d978f70701118c8d53168d19ca3a1df2170b1338d0fc9",
+    "duration": 90.001333,
+    "width": 2160,
+    "height": 3840,
+    "fps": 30.035024193954623
+  }
+}
