@@ -191,6 +191,15 @@ class RuleR7Test(CheckSkillsCase):
             out,
         )
 
+    def test_cache_under_tests_is_ignored(self) -> None:
+        # tests/ 不进安装副本也不进包，跑测试留下的缓存不算违规。
+        skill = self.suite("compliant") / "skills" / "entries" / "climbing-demo"
+        (skill / "tests" / "__pycache__").mkdir(parents=True)
+        (skill / "tests" / "__pycache__" / "test_demo.cpython-313.pyc").write_bytes(b"\x00cache")
+        code, out, err = self.check()
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(self.violation_lines(out), [], out)
+
 
 class RuleR8Test(CheckSkillsCase):
     def test_personal_absolute_paths_fail_in_skill_references_and_scripts(self) -> None:
