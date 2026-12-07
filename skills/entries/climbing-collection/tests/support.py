@@ -25,10 +25,11 @@ SCRIPTS = SKILL / "scripts"
 CONTRACTS = SKILL / "contracts"
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
-# 两段夹具视频的媒体描述实测值（抱石取自运行工作区夹具的身份记录；难度是 85 s 截取片）。
+# 两段夹具视频的媒体描述实测值（取自运行工作区 smoke/t15/assets/identity.json 的两条身份记录）。
 BOULDER_MEDIA = {"duration": 90.001333, "width": 2160, "height": 3840,
                  "fps": 30.035024193954623}
-DIFFICULTY_MEDIA = {"duration": 85.05, "width": 2160, "height": 3840, "fps": 30.0}
+DIFFICULTY_MEDIA = {"duration": 85.054167, "width": 2160, "height": 3840,
+                    "fps": 30.035024193954623}
 
 
 def schema(skill: str, name: str):
