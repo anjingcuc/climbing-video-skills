@@ -9,7 +9,7 @@
 
 | 书 id | 书名 | 在口播里的角色 |
 |---|---|---|
-| `climbing-bible` | The Climbing Bible（攀岩圣经） | 技术原理主参考：第 1 章 Technique 讲握法、脚法、平衡、张力、 twisting、flagging、挂脚、dyno 等 |
+| `climbing-bible` | The Climbing Bible（攀岩圣经） | 技术原理主参考：第 1 章 Technique 讲握法、脚法、平衡、张力、twisting、flagging、挂脚、dyno 等 |
 | `climbing-bible-practical-exercises` | The Climbing Bible: Practical Exercises（攀岩圣经·实用练习） | 练习与分解动作的补充参考 |
 
 - 同一主题两卷都命中时，先读主卷，再用练习卷补「怎么练」。
