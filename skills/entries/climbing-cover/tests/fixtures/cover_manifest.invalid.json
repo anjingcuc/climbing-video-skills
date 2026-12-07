@@ -1,0 +1,18 @@
+{
+  "schema": "climbing_cover_manifest_v1",
+  "route": {"gym": "mellow", "area": "AB区", "month": "十一月", "grade": "V3", "color": "黑色"},
+  "source": {
+    "kind": "photo",
+    "file": "assets/photo.png",
+    "t": 55.0
+  },
+  "plate": {"file": "work/cover/plate.png", "origin": "photo", "width": 750, "height": 1000},
+  "cover": {"file": "dist/封面-力量流动.png", "width": 750, "height": 1000, "layout": "simple-v1"},
+  "text": {"lead": "流畅衔接动作", "focus": "力量流动", "subtitle": "mellow十一月AB区黑色V3", "series": "用身体阅读攀岩圣经"},
+  "copy": {
+    "xiaohongshu": {"title": "没有大动态，却是我最喜欢的V3", "body": "这条黑色V3发力和衔接的力量流动特别好。", "hashtags": ["攀岩"]},
+    "douyin": {"title": "这条黑V3把力量流动讲明白了", "body": "起步挂高、点墙反提、交叉脚、一甩、交叉手。", "hashtags": ["攀岩"]},
+    "weixin_channels": {"title": "在一条黑V3上体会力量流动", "body": "起步时脚挂高一点，点墙后反提。", "hashtags": ["攀岩"]}
+  },
+  "claims": [{"action": "起步挂高", "source": "教练口播 00:13"}]
+}
