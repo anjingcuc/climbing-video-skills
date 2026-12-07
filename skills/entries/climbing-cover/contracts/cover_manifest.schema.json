@@ -133,6 +133,7 @@
   },
   "$defs": {
     "line": {"type": "string", "pattern": "^(?!\\s*$)[^\\r\\n]*$", "description": "非空的单行文本。"},
+    "text": {"type": "string", "pattern": "^(?!\\s*$)[^\\r]*$", "description": "非空的文本，可以用 \\n 分段（要点各占一行、段间空行）。"},
     "path": {"type": "string", "pattern": "^(?!\\s*$)[^\\r\\n]+$", "description": "相对项目目录的文件路径，非空、不换行。"},
     "pixels": {"type": "integer", "minimum": 1, "description": "像素，正整数。"},
     "box": {
@@ -153,7 +154,7 @@
       "required": ["title", "body", "hashtags"],
       "properties": {
         "title": {"$ref": "#/$defs/line", "maxLength": 60, "description": "平台标题。"},
-        "body": {"$ref": "#/$defs/line", "maxLength": 2000, "description": "正文或描述，非空。"},
+        "body": {"$ref": "#/$defs/text", "maxLength": 2000, "description": "正文或描述，非空，可分段。"},
         "hashtags": {"type": "array", "maxItems": 20, "items": {"$ref": "#/$defs/line", "maxLength": 30}, "description": "话题标签，不带 # 号。"}
       }
     }

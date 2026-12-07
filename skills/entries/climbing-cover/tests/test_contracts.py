@@ -165,6 +165,14 @@ class CopyTest(unittest.TestCase):
             self.assertTrue(errors(dict(valid(), copy=dict(copy, **{platform: platform_copy}))), platform)
             self.assertTrue(errors(dict(valid(), copy=dict(copy, **{platform: dict(copy[platform], body="")}))), platform)
 
+    def test_body_may_be_split_into_paragraphs(self) -> None:
+        """三平台正文本来就是分段的（要点各占一行、段间空行）：换行必须允许。"""
+        copy = valid()["copy"]
+        paragraphs = "这条黑色V3没有大动态。\n\n它教我的不是「猛」，而是「连」：\n🔸起步：挂得高一点\n\n你最卡的是哪一步？"
+        for platform in sorted(PLATFORMS):
+            self.assertEqual(errors(dict(valid(), copy=dict(copy, **{platform: dict(copy[platform], body=paragraphs)}))), [], platform)
+        self.assertTrue(errors(dict(valid(), copy=dict(copy, douyin=dict(copy["douyin"], body="第一行\r\n第二行")))))  # 只认 \n，不认 Windows 回车
+
     def test_hashtags_are_strings(self) -> None:
         copy = valid()["copy"]
         bad = dict(copy["douyin"], hashtags=["攀岩", 7])
