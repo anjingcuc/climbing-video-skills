@@ -19,8 +19,12 @@ def other_python(tmp_path):
 def reexec(monkeypatch):
     """Capture the re-execution instead of starting a process; returns the calls."""
     calls = []
-    monkeypatch.setattr(launcher.subprocess, "call", lambda cmd, **kw: calls.append(cmd) or 7)
+    monkeypatch.setattr(launcher.subprocess, "call", lambda cmd, **kw: calls.append((cmd, kw)) or 7)
     return calls
+
+
+def _cmd(call):
+    return call[0]
 
 
 # ---------- which interpreter runs the engine ----------
@@ -50,26 +54,34 @@ def test_current_interpreter_runs_the_command_in_process(monkeypatch, capsys):
 def test_other_interpreter_is_re_executed_with_the_same_arguments(other_python, reexec):
     rc = launcher.main(["--python", other_python, "extract", "clip.mp4", "-o", "out.jsonl", "--model", "w.pt"])
     assert rc == 7                                       # the engine's exit code is passed through
-    assert reexec[0][0] == other_python
-    assert reexec[0][1].endswith("extract_pose.py")
-    assert reexec[0][2:] == ["clip.mp4", "-o", "out.jsonl", "--model", "w.pt"]
+    cmd = _cmd(reexec[0])
+    assert cmd[0] == other_python
+    assert cmd[1].endswith("extract_pose.py")
+    assert cmd[2:] == ["clip.mp4", "-o", "out.jsonl", "--model", "w.pt"]
+
+
+def test_re_execution_keeps_the_console_so_engine_output_is_not_lost(other_python, reexec):
+    """CREATE_NO_WINDOW gives the child no console, and a console stdout handle it
+    cannot write to: the engine's output and --help silently vanished."""
+    launcher.main(["--python", other_python, "extract"])
+    assert "creationflags" not in reexec[0][1]
 
 
 def test_env_interpreter_is_re_executed_too(other_python, reexec, monkeypatch):
     monkeypatch.setenv(launcher.ENV_PYTHON, other_python)
     assert launcher.main(["extract", "x"]) == 7
-    assert reexec[0][0] == other_python
+    assert _cmd(reexec[0])[0] == other_python
 
 
 def test_python_flag_accepts_the_equals_form(other_python, reexec):
     launcher.main([f"--python={other_python}", "extract"])
-    assert reexec[0][0] == other_python
+    assert _cmd(reexec[0])[0] == other_python
 
 
 def test_python_flag_wins_over_the_env(other_python, reexec, monkeypatch):
     monkeypatch.setenv(launcher.ENV_PYTHON, "ignored-python")
     launcher.main(["--python", other_python, "extract"])
-    assert reexec[0][0] == other_python
+    assert _cmd(reexec[0])[0] == other_python
 
 
 def test_unknown_command_is_an_error(capsys):

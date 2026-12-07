@@ -89,8 +89,10 @@ def main(argv=None):
         print(f"engine interpreter not found: {python}\n"
               f"point --python or env {ENV_PYTHON} at the pose environment", file=sys.stderr)
         raise SystemExit(2)
-    return subprocess.call([python, str(script), *rest],
-                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    # The engine shares this console: no new window while the caller has one,
+    # and the engine's own output reaches the caller. (CREATE_NO_WINDOW would
+    # leave the child without a console and silently drop everything it prints.)
+    return subprocess.call([python, str(script), *rest])
 
 
 if __name__ == "__main__":
