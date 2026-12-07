@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import os
 import unittest
 
 from support import (
@@ -53,6 +54,60 @@ class ProbeTest(TempDirCase):
         self.assertEqual(code, 3, err)
         self.assertIn("moov atom not found", err)
         self.assertEqual(out, "")
+
+    def test_probe_rejects_truncated_file_with_index_at_start(self) -> None:
+        """索引在文件头（faststart）的截断文件：元数据完好、ffprobe 退出码为 0，
+        只有把包数完才知道少了。只查元数据的探测会放过它。"""
+        video = truncate(make_video(self.tmp / "clip.mp4", faststart=True))
+        code, out, err = run_cli("probe", str(video))
+        self.assertEqual(code, 3, err)
+        self.assertTrue("不完整" in err or "partial file" in err, err)  # 包数核对或 ffprobe 自己的报错
+        self.assertEqual(out, "")
+
+    def test_probe_rejects_bytes_gone_bad_inside_a_packet(self) -> None:
+        """映射盘坏读的样子：文件大小、索引、包数都对，只是包里的字节坏了。
+        ffprobe 数包时会在 stderr 报解码错误而退出码仍为 0——stderr 也必须当失败。"""
+        video = make_video(self.tmp / "clip.mp4", seconds=4, faststart=True)
+        data = bytearray(video.read_bytes())
+        start = data.index(b"mdat") + 1200
+        data[start:start + 1500] = bytes(1500)
+        video.write_bytes(data)
+        code, out, err = run_cli("probe", str(video))
+        self.assertEqual(code, 3, err)
+        self.assertEqual(out, "")
+
+    def test_probe_fails_on_packet_count_even_if_ffprobe_is_silent(self) -> None:
+        """包数核对是第二道防线：即使 ffprobe 不在 stderr 报错，读到的包少于索引声明的也算失败。"""
+        video = make_video(self.tmp / "clip.mp4")
+        report = ('{"streams": [{"width": 10, "height": 20, "r_frame_rate": "25/1", "avg_frame_rate": "25/1",'
+                  ' "nb_frames": "20", "nb_read_packets": "12"}], "format": {"duration": "0.8"}}')
+        stub = write_stub(self.tmp / "tools" / "ffprobe", "echo " + report)
+        code, out, err = run_cli("probe", str(video), "--ffprobe", str(stub))
+        self.assertEqual(code, 3, err)
+        self.assertIn("不完整", err)
+        self.assertEqual(out, "")
+
+    def test_probe_decode_reports_decoder_errors(self) -> None:
+        """--decode 把整段解码一遍：解码器报了任何错都算失败，哪怕 ffmpeg 退出码是 0。"""
+        video = make_video(self.tmp / "clip.mp4")
+        line = "echo [h264] Invalid NAL unit size 1>&2" if os.name == "nt" else "echo '[h264] Invalid NAL unit size' >&2"
+        stub = write_stub(self.tmp / "tools" / "ffmpeg", line)
+        code, out, err = run_cli("probe", str(video), "--decode", "--ffmpeg", str(stub))
+        self.assertEqual(code, 3, err)
+        self.assertIn("Invalid NAL unit size", err)
+        self.assertEqual(out, "")
+
+    def test_probe_decode_passes_when_decoder_is_silent(self) -> None:
+        video = make_video(self.tmp / "clip.mp4")
+        stub = write_stub(self.tmp / "tools" / "ffmpeg", "exit 0")
+        code, out, err = run_cli("probe", str(video), "--decode", "--ffmpeg", str(stub))
+        self.assertEqual(code, 0, err)
+
+    def test_probe_decode_runs_real_ffmpeg_on_clean_file(self) -> None:
+        video = make_video(self.tmp / "clip.mp4")
+        code, out, err = run_cli("probe", str(video), "--decode")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(set(json.loads(out)), MEDIA_FIELDS)
 
     def test_probe_applies_rotation_for_display_size(self) -> None:
         """手机竖拍是「横着存的码流 + 旋转」：宽高必须是显示尺寸。"""

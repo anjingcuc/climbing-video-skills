@@ -18,9 +18,10 @@ EXIT_INPUT = 2
 EXIT_TOOL = 3
 
 # 条目式查询：只问要用的字段。本机 ffprobe 的 `--show_format --show_streams` 组合会 exit 1 且无输出。
+# 带上 -count_packets：顺手把视频包数完，和索引声明的帧数对一遍，截断的文件在这里露馅。
 SHOW_ENTRIES = (
     "format=duration"
-    ":stream=width,height,duration,r_frame_rate,avg_frame_rate"
+    ":stream=width,height,duration,r_frame_rate,avg_frame_rate,nb_frames,nb_read_packets"
     ":stream_tags=rotate:stream_side_data=rotation"
 )
 
@@ -51,11 +52,31 @@ def run_tool(cmd: list[str], tool: str) -> subprocess.CompletedProcess:
         raise PrepError(EXIT_TOOL, "找不到或无法运行 %s：%s" % (tool, cmd[0])) from error
 
 
-def tool_output(run: subprocess.CompletedProcess, tool: str) -> str:
-    """工具的非零退出码必须当失败：返回码不为 0 就带着它的 stderr 失败。"""
-    if run.returncode:
-        raise PrepError(EXIT_TOOL, "%s 退出码 %s：%s" % (tool, run.returncode, (run.stderr or "").strip()[-400:]))
+def checked_output(run: subprocess.CompletedProcess, tool: str) -> str:
+    """工具的失败必须当失败：返回码不为 0，或者在 error 级别写了任何东西，都带着它的 stderr 失败。
+
+    ffprobe 数包时遇到截断的文件可能退出码仍为 0、只在 stderr 写一行「partial file」，
+    所以退出码与 stderr 两个都要看。
+    """
+    reason = (run.stderr or "").strip()
+    if run.returncode or reason:
+        raise PrepError(EXIT_TOOL, "%s：%s" % (tool, reason[-400:] or "退出码 %s" % run.returncode))
     return run.stdout or ""
+
+
+def check_complete(stream: dict) -> None:
+    """索引声明了多少个视频包，就要读到多少个：少了说明文件被截断。
+
+    只对带帧数索引的容器有效（mp4 / mov）；没有 nb_frames 的容器这里不判。
+    """
+    try:
+        declared = int(stream.get("nb_frames"))
+        counted = int(stream.get("nb_read_packets"))
+    except (TypeError, ValueError):
+        return
+    if counted < declared:
+        raise PrepError(
+            EXIT_TOOL, "视频不完整：索引声明 %s 个视频包，只读到 %s 个（文件可能被截断）" % (declared, counted))
 
 
 def frame_rate(stream: dict) -> float:
@@ -85,16 +106,33 @@ def display_size(stream: dict) -> tuple[int, int]:
     return width, height
 
 
-def probe_media(video: Path, ffprobe: str) -> dict:
-    """探测一个媒体文件，返回媒体描述（契约 media_description）。"""
+def check_decodable(video: Path, ffmpeg: str) -> None:
+    """整段解码一遍（只解码视频）：解码器在 error 级别写了任何东西都算失败。
+
+    包数核对只看包在不在，看不出包里的字节坏了（映射盘坏读就是这一种）；
+    需要确认能完整解码时加 --decode。慢：4K HEVC 每分钟片长约几十秒。
+    """
+    cmd = [ffmpeg, "-v", "error", "-i", str(video), "-map", "0:v:0", "-f", "null", "-"]
+    checked_output(run_tool(cmd, "ffmpeg"), "ffmpeg")
+
+
+def probe_media(video: Path, ffprobe: str, decode: bool = False, ffmpeg: str = "ffmpeg") -> dict:
+    """探测一个媒体文件，返回媒体描述（契约 media_description）。
+
+    查返回码、核对视频包数与索引声明一致；decode=True 时再整段解码一遍。
+    """
     if not video.is_file():
         raise PrepError(EXIT_INPUT, "不是存在的文件：%s" % video)
-    cmd = [ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries", SHOW_ENTRIES, "-of", "json", str(video)]
-    data = json.loads(tool_output(run_tool(cmd, "ffprobe"), "ffprobe"))
+    cmd = [ffprobe, "-v", "error", "-select_streams", "v:0", "-count_packets",
+           "-show_entries", SHOW_ENTRIES, "-of", "json", str(video)]
+    data = json.loads(checked_output(run_tool(cmd, "ffprobe"), "ffprobe"))
     streams = data.get("streams") or []
     if not streams:
         raise PrepError(EXIT_TOOL, "ffprobe 没有找到视频流：%s" % video)
     stream = streams[0]
+    check_complete(stream)
+    if decode:
+        check_decodable(video, ffmpeg)
     duration = float((data.get("format") or {}).get("duration") or stream["duration"])
     width, height = display_size(stream)
     return {
@@ -113,7 +151,7 @@ def emit(document) -> None:
 
 
 def cmd_probe(args: argparse.Namespace) -> int:
-    emit(probe_media(Path(args.video), args.ffprobe or "ffprobe"))
+    emit(probe_media(Path(args.video), args.ffprobe or "ffprobe", args.decode, args.ffmpeg or "ffmpeg"))
     return 0
 
 
@@ -123,6 +161,9 @@ def build_parser() -> argparse.ArgumentParser:
     probe = commands.add_parser("probe", help="探测一个媒体文件，输出媒体描述")
     probe.add_argument("video")
     probe.add_argument("--ffprobe", default=None, help="ffprobe 可执行文件（默认取 PATH 上的）")
+    probe.add_argument("--decode", action="store_true",
+                       help="再整段解码一遍，解码器报任何错都算失败（慢；查包里字节的坏读）")
+    probe.add_argument("--ffmpeg", default=None, help="ffmpeg 可执行文件（默认取 PATH 上的）")
     probe.set_defaults(handler=cmd_probe)
     return parser
 
