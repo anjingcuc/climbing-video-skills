@@ -14,11 +14,12 @@ description: 固定机位攀岩视频的 YOLO 姿态追踪（唯一主跟踪）�
 - 源片是固定机位；网络映射盘上的源片先由 climbing-media-prep 做字节级副本，只读副本。
 - 姿态环境：带 ultralytics、torch（CUDA）、scipy、opencv 的 Python 环境；YOLO11x-pose 权重（`.pt`）。
   两者的本机位置见运行工作区 AGENTS.md 的依赖表，不写在这里。
-- 脚本一律用姿态环境的解释器跑（下文记作 `<姿态Python>`）；`--model` 缺省回退环境变量 `CLIMBING_YOLO_WEIGHTS`。
+- 一律经 `scripts/run.py` 调用：`--python` 指姿态环境的解释器，缺省回退环境变量 `CLIMBING_PYTHON_POSE`；
+  `--model` 缺省回退 `CLIMBING_YOLO_WEIGHTS`。命令后的参数原样转交，`<命令> --help` 看引擎参数。
 
 ## 步骤
 
-1. **提姿态**：`<姿态Python> scripts/extract_pose.py <视频> -o <项目>/pose/pose.jsonl [--model 权重] [--fps 帧率]`。
+1. **提姿态**：`python scripts/run.py extract <视频> -o <项目>/pose/pose.jsonl [--model 权重] [--fps 帧率]`。
    完成判据：命令末行 `with_person` 接近 100%，`top_tracks` 里有一轨明显长于其余。
    `--fps` 填 climbing-media-prep 探测到的帧率；不给则脚本自己测。
 
