@@ -140,6 +140,10 @@ def validate_list(collection):
 
 # ---------------------------------------------------------------- 拼装
 
+class UpstreamError(Exception):
+    """上游产物没备齐：身份记录缺失或没核对通过、字幕目录里缺文件。"""
+
+
 def identity_record(records, media_path, project):
     """按本地副本的路径找身份记录；找不到返回 None。"""
     wanted = os.path.normcase(os.path.normpath(str(resolve(media_path, project))))
@@ -150,12 +154,42 @@ def identity_record(records, media_path, project):
     return None
 
 
+def load_identity(identity):
+    """读 assets/identity.json：必须是身份记录的数组（climbing-media-prep 的产物）。"""
+    try:
+        records = json.loads(Path(identity).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise UpstreamError("身份记录读不了 %s：%s" % (identity, exc))
+    if not isinstance(records, list) or not all(
+            isinstance(record, dict) for record in records):
+        raise UpstreamError("身份记录读不了 %s：不是身份记录的数组" % identity)
+    return records
+
+
 def assemble(collection, records, project):
-    """清单 → 章节计划（还不带叠加图层与片头标题卡）。"""
+    """清单 → 章节计划（还不带叠加图层与片头标题卡）。
+
+    身份记录存在即代表核对通过：这里的每个源原样内嵌记录里的媒体描述，不自己探测。
+    """
     sources = []
     subs_of = {}
-    for source in collection["sources"]:
+    for index, source in enumerate(collection["sources"]):
+        where = "sources[%d] (%s)" % (index, source["id"])
         record = identity_record(records, source["media"], project)
+        if record is None:
+            raise UpstreamError(
+                "%s: %s 没有身份记录——先用 climbing-media-prep 的 copy "
+                "把源片复制进 assets/ 并核对" % (where, source["media"]))
+        if record.get("match") is not True:
+            raise UpstreamError(
+                "%s: 身份记录没有核对通过（match 不为 true）——重做 "
+                "climbing-media-prep 的 copy" % where)
+        subs = resolve(source["subs"], project)
+        for name in (CUES_FILE, TRANSCRIPT_FILE):
+            if not (subs / name).is_file():
+                raise UpstreamError(
+                    "%s: 字幕目录 %s 里没有 %s——先用 climbing-transcribe 转写"
+                    % (where, source["subs"], name))
         sources.append({"id": source["id"], "kind": "source",
                         "media": dict(record["media"])})
         subs_of[source["id"]] = source["subs"]
@@ -228,13 +262,12 @@ def main(argv=None):
 
     project = Path(os.path.abspath(str(
         args.project if args.project is not None else default_project(args.list))))
-    identity = project / "assets" / "identity.json"
     try:
-        records = json.loads(identity.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        print("身份记录读不了 %s：%s" % (identity, exc))
+        records = load_identity(project / "assets" / "identity.json")
+        plan = assemble(collection, records, project)
+    except UpstreamError as exc:
+        print(exc)
         return 2
-    plan = assemble(collection, records, project)
 
     out = args.out if args.out is not None else project / "draft" / "plan.json"
     out.parent.mkdir(parents=True, exist_ok=True)

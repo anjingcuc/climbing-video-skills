@@ -3,6 +3,7 @@
 只测公开接口（命令行）：测试不调真实生产者，身份记录、字幕条、词级账本都是现成的样例；
 产出的 plan 用 climbing-jianying-draft 的 schema 校验，按仓库内相对路径引用它。
 """
+import copy
 import os
 import tempfile
 import unittest
@@ -167,6 +168,55 @@ class BuildPlanTests(unittest.TestCase):
         def not_an_object(c):
             c["opening"] = ["hook"]
         self.assert_rejected(not_an_object, "schema: $.opening")
+
+    def test_unreadable_list_exits_2(self):
+        self.project["list_path"].write_text("{这不是 JSON", encoding="utf-8")
+        result = self.build()
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("合集清单读不了", result.stdout)
+        self.assertFalse(self.project["plan_path"].exists())
+
+    def test_missing_upstream_products_exit_2(self):
+        """上游没备齐就停：说清缺的是哪一步的产物，退出码 2，不写 plan。"""
+        def assert_stops(fragment, *fragments):
+            result = self.build()
+            self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+            for expected in (fragment,) + fragments:
+                self.assertIn(expected, result.stdout)
+            self.assertNotIn("Traceback", result.stderr)
+            self.assertFalse(self.project["plan_path"].exists())
+            return result
+
+        identity = self.project["identity_path"]
+        records = read_json(identity)
+
+        unverified = copy.deepcopy(records)
+        unverified[0]["match"] = False
+        write_json(identity, unverified)
+        assert_stops("sources[0] (boulder)", "没有核对通过")
+
+        write_json(identity, {"not": "an array"})
+        assert_stops("身份记录读不了", "不是身份记录的数组")
+
+        identity.unlink()
+        assert_stops("身份记录读不了", "identity.json")
+
+        write_json(identity, records)                 # 清单指的副本在身份记录里没有
+        valid = read_json(FIXTURES / "collection_list.valid.json")
+        renamed = copy.deepcopy(valid)
+        renamed["sources"][1]["media"] = "assets/renamed.mp4"
+        write_json(self.project["list_path"], renamed)
+        assert_stops("sources[1] (difficulty)", "没有身份记录", "climbing-media-prep")
+        write_json(self.project["list_path"], valid)
+
+        folder = self.project["project"] / "subs" / "difficulty"
+        for name in ("cues.json", "transcript.json"):
+            with self.subTest(missing=name):
+                gone = folder / name
+                keep = gone.read_bytes()
+                gone.unlink()
+                assert_stops("sources[1] (difficulty)", name, "climbing-transcribe")
+                gone.write_bytes(keep)
 
 
 if __name__ == "__main__":
