@@ -129,16 +129,3 @@ def make_file(path, payload=b"not-a-real-media-file"):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(payload)
     return path
-
-
-def media(path, duration=90.0, width=2160, height=3840, fps=30.0):
-    """源片准备的媒体描述：path, sha256, duration, width, height, fps。"""
-    return {"path": str(path), "sha256": sha256_file(path),
-            "duration": duration, "width": width, "height": height,
-            "fps": fps}
-
-
-def image(path, width=1080, height=1920):
-    """叠加图层与静帧的图片描述。"""
-    return {"path": str(path), "sha256": sha256_file(path),
-            "width": width, "height": height}

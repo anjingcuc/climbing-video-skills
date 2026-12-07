@@ -37,7 +37,6 @@ SCHEMA_PATH = (Path(__file__).resolve().parents[1] / "contracts"
 ROLES_ON_SOURCE = ("hook", "main", "replay")
 # 这些保留角色只能引用讲解段：review 是教练点评段。
 ROLES_ON_EXPLAIN = ("review", "explain")
-RESERVED_ROLES = ROLES_ON_SOURCE + ROLES_ON_EXPLAIN + ("title",)
 
 if os.name == "nt":
     _get_attributes = ctypes.windll.kernel32.GetFileAttributesW
