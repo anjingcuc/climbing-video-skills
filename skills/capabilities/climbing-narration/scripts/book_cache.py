@@ -9,6 +9,8 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -79,12 +81,18 @@ def load_catalog(explicit: str | None = None) -> dict[str, Any]:
     return catalog
 
 
-def require_licensed(catalog: dict[str, Any], book_id: str) -> dict[str, Any]:
-    """按 id 取一条登记；没登记过，或 license 查不到依据，都拒绝。"""
+def require_known(catalog: dict[str, Any], book_id: str) -> dict[str, Any]:
+    """按 id 取一条登记；没登记过就是用法错误。"""
     entry = catalog["books"].get(book_id)
     if entry is None:
         known = "、".join(catalog["books"])
         raise BookError(f"书源清单里没有「{book_id}」。已登记：{known}")
+    return entry
+
+
+def require_licensed(catalog: dict[str, Any], book_id: str) -> dict[str, Any]:
+    """取一条登记，并且它的 license 必须有依据；查不到依据的书拒绝，--include 也一样。"""
+    entry = require_known(catalog, book_id)
     if entry.get("license") not in LICENSED:
         raise BookError(
             f"「{book_id}」的 license 是 {entry.get('license')}：没有可查的版权依据，不是合法书源，不提取也不检索。"
@@ -95,6 +103,51 @@ def require_licensed(catalog: dict[str, Any], book_id: str) -> dict[str, Any]:
 def default_book_ids(catalog: dict[str, Any]) -> list[str]:
     """默认检索范围：清单里 default 为真的书，按清单顺序。"""
     return [book_id for book_id, entry in catalog["books"].items() if entry.get("default")]
+
+
+CJK = re.compile(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
+VOWELS = "aeiou"
+
+
+def normalize(text: str) -> str:
+    """页文本与检索词、引文比对前共同的归一化：兼容等价、弯引号与各种连字符、小写、空白压成一个空格。
+
+    连字符当空格，所以 drop-knee 与 drop knee 是同一个词；弯单引号当直单引号，isn’t 与 isn't 相同。
+    """
+    text = unicodedata.normalize("NFKC", text)
+    text = (text.replace("\u2018", "'").replace("\u2019", "'")
+                .replace("\u201c", '"').replace("\u201d", '"'))
+    text = re.sub(r"[\u2010-\u2015\u2212\-]", " ", text)
+    return re.sub(r"\s+", " ", text.lower()).strip()
+
+
+def keyword_pattern(keyword: str) -> re.Pattern[str]:
+    """把检索词编译成在归一化文本上用的正则。
+
+    含中文的词按子串匹配；英文词按整词匹配（flag 不命中 flagstone，hold 不命中 foothold），
+    并容忍末尾词的屈折：-s/-es/-ed/-ing，以及辅音加倍（flag → flagging、grip → gripping）。
+    """
+    key = normalize(keyword)
+    if not key:
+        raise BookError("检索词不能为空或只有空白。")
+    if CJK.search(key):
+        return re.compile(re.escape(key))
+    head, _, last = key.rpartition(" ")
+    endings = "|".join(_endings(last))
+    pattern = re.escape(last) + (f"(?:{endings})?" if endings else "")
+    return re.compile(r"(?<!\w)" + (re.escape(head) + " " if head else "") + pattern + r"(?!\w)")
+
+
+def _endings(word: str) -> list[str]:
+    """英文词尾的常见屈折：复数、过去式、进行时，含辅音加倍与去 e。"""
+    if len(word) < 3 or not word.isalpha():
+        return []
+    endings = ["s", "es", "ed", "ing"]
+    if word.endswith("e"):
+        endings.append(word[:-1] + "ing")       # balance → balancing
+    elif word[-1] not in VOWELS + "y":
+        endings += [word[-1] + "ed", word[-1] + "ing"]   # flag → flagged / flagging
+    return endings
 
 
 def sha256_file(path: Path) -> str:
