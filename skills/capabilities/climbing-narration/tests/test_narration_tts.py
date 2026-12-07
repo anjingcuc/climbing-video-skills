@@ -94,7 +94,7 @@ class SynthesizeTest(SynthesizeCase):
         raw_before = {cue["role"]: nc.raw_take(self.out, cue["role"]).read_bytes() for cue in self.lines}
         self.lines[2]["text"] = "膝盖压到脚点以下，别去找墙"
 
-        later = FakeEngine()
+        later = FakeEngine(seconds=2.0)          # 新录音比旧的长一倍：交付音频必须跟着换
         summary = tts.synthesize(self.lines, self.out, engine=later)
 
         self.assertEqual(later.calls, [["step2"]])
@@ -102,6 +102,10 @@ class SynthesizeTest(SynthesizeCase):
         for cue in self.lines:
             if cue["role"] != "step2":
                 self.assertEqual(nc.raw_take(self.out, cue["role"]).read_bytes(), raw_before[cue["role"]])
+                self.assertAlmostEqual(wav_seconds(nc.cue_wav(self.out, cue["role"])), ONE_SECOND_AT_DEFAULT_SPEED,
+                                       delta=TOLERANCE)
+        self.assertAlmostEqual(wav_seconds(nc.cue_wav(self.out, "step2")), 2.0 / 1.15, delta=TOLERANCE)
+        self.assertAlmostEqual(summary["durations"]["step2"], 2.0 / 1.15, delta=TOLERANCE)
         self.assertEqual(self.takes()["takes"]["step2"], text_id("膝盖压到脚点以下，别去找墙"))
 
     def test_a_new_speed_or_keep_silence_retrims_the_same_takes_without_the_engine(self) -> None:

@@ -296,12 +296,13 @@ def synthesize(lines: Any, out_dir: str | Path, *, speed: float = DEFAULT_SPEED,
                 raise nc.NarrationError(f"引擎没有写出「{line['role']}」的原始录音 {raw}", nc.EXIT_NOT_READY)
             takes[line["role"]] = nc.text_id(line["text"])
 
+    fresh = {line["role"] for line in todo}       # 本次刚（重新）合成的：交付音频必须重新拉伸
     chains = set(record.get("chain") or [])
     durations: dict[str, float] = {}
     for line in lines:
         role = line["role"]
         delivered = nc.cue_wav(out_dir, role)
-        if not (same_pace and delivered.is_file()):
+        if role in fresh or not (same_pace and delivered.is_file()):
             chains.add(repace(nc.raw_take(out_dir, role), delivered, speed, trim, ffmpeg))
         durations[role] = round(nc.wav_seconds(delivered), 6)
 
