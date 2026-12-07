@@ -1,0 +1,78 @@
+{
+  "series": "mellow 11月 · 难点拆解",
+  "sources": [
+    {
+      "id": "v01",
+      "path": "assets/source.mp4",
+      "kind": "source"
+    },
+    {
+      "id": "anim01",
+      "path": "segments/crux_user_01/final",
+      "kind": "anim"
+    }
+  ],
+  "segments": [
+    {
+      "id": "hook_real",
+      "src": "v01",
+      "in": 120.0,
+      "out": 122.0,
+      "role": "hook"
+    },
+    {
+      "id": "hook_anim",
+      "src": "anim01",
+      "in": 8.0,
+      "out": 10.5,
+      "role": "hook_anim"
+    },
+    {
+      "id": "title",
+      "role": "title",
+      "dur": 2.6,
+      "png": "draft/assets/title_card_v1.png"
+    },
+    {
+      "id": "main1",
+      "src": "v01",
+      "in": 0.0,
+      "out": 114.7,
+      "role": "main"
+    },
+    {
+      "id": "anim1",
+      "src": "anim01",
+      "in": 0.0,
+      "out": null,
+      "role": "anim"
+    },
+    {
+      "id": "replay1",
+      "src": "v01",
+      "in": 114.7,
+      "out": 126.5,
+      "role": "replay"
+    },
+    {
+      "id": "main2",
+      "src": "v01",
+      "in": 126.5,
+      "out": null,
+      "role": "main"
+    }
+  ],
+  "captions": [
+    {
+      "src": "v01",
+      "file": "subs/cues.json"
+    },
+    {
+      "src": "anim01",
+      "file": "narration/cues_crux_user_01.json"
+    }
+  ],
+  "breaths": {
+    "v01": "subs/transcript.json"
+  }
+}

@@ -1,0 +1,102 @@
+{
+  "schema": "climbing_chapter_plan_v1",
+  "route_id": "mellow-ab-black-v3-flow-1201",
+  "source_sha256": "060cea2c5a86dc033e7d978f70701118c8d53168d19ca3a1df2170b1338d0fc9",
+  "source_manifest": "source_manifest.json",
+  "series": "mellow 11月 AB区 · 黑 V3 · 力量流动",
+  "sources": [
+    {
+      "id": "v01",
+      "path": "assets/video_20261201_105456.mp4",
+      "kind": "source"
+    }
+  ],
+  "segments": [
+    {
+      "id": "hook_swing",
+      "src": "v01",
+      "in": 55.0,
+      "out": 58.6,
+      "role": "hook"
+    },
+    {
+      "id": "main_theme",
+      "src": "v01",
+      "in": 5.55,
+      "out": 28.38,
+      "role": "main"
+    },
+    {
+      "id": "main_start",
+      "src": "v01",
+      "in": 28.38,
+      "out": 46.85,
+      "role": "main"
+    },
+    {
+      "id": "main_flow",
+      "src": "v01",
+      "in": 46.85,
+      "out": 68.29,
+      "role": "main"
+    },
+    {
+      "id": "main_top",
+      "src": "v01",
+      "in": 68.29,
+      "out": 82.5,
+      "role": "main"
+    }
+  ],
+  "chapters": [
+    {
+      "id": "hook",
+      "segment_ids": [
+        "hook_swing"
+      ],
+      "title": "力量流动",
+      "short": "一甩"
+    },
+    {
+      "id": "theme",
+      "segment_ids": [
+        "main_theme"
+      ],
+      "title": "线路特点",
+      "short": "没有大动态"
+    },
+    {
+      "id": "start",
+      "segment_ids": [
+        "main_start"
+      ],
+      "title": "起步",
+      "short": "挂脚要高"
+    },
+    {
+      "id": "flow",
+      "segment_ids": [
+        "main_flow"
+      ],
+      "title": "衔接",
+      "short": "反提 · 交叉 · 甩"
+    },
+    {
+      "id": "top",
+      "segment_ids": [
+        "main_top"
+      ],
+      "title": "收尾",
+      "short": "站起来"
+    }
+  ],
+  "captions": [
+    {
+      "src": "v01",
+      "file": "work/captions_jy.json"
+    }
+  ],
+  "breaths": {
+    "v01": "work/words.json"
+  }
+}
