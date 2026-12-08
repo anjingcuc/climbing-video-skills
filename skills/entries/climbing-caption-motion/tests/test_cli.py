@@ -188,6 +188,35 @@ class CaptionMotionCliTest(unittest.TestCase):
                 {"idx": 1, "start": 0.0, "end": 1.0, "text": "先挂脚"},
                 {"idx": 2, "start": 1.0, "end": 2.8, "text": "再反提"},
             ])
+    def test_prepare_rejects_out_of_order_subtitles(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary) / "caption-smoke-1208"
+            video = project / "assets" / "source.mp4"
+            subtitles = project / "subs" / "subtitles.srt"
+            design = project / "work" / "caption-motion" / "design.md"
+            video.parent.mkdir(parents=True)
+            subtitles.parent.mkdir(parents=True)
+            design.parent.mkdir(parents=True)
+            video.write_bytes(b"fixture video bytes")
+            design.write_text("设计方案", encoding="utf-8")
+            subtitles.write_text(
+                "1\n00:00:01,000 --> 00:00:02,000\n后一句\n\n"
+                "2\n00:00:00,500 --> 00:00:01,500\n先一句却排在后面\n",
+                encoding="utf-8",
+            )
+            (project / "assets" / "identity.json").write_text(json.dumps([{
+                "local_copy": str(video.resolve()), "match": True,
+                "media": {"duration": 3.0, "fps": 30.0},
+            }]), encoding="utf-8")
+
+            result = self.run_cli(
+                "prepare", "--project", project, "--video", video,
+                "--subtitles", subtitles, "--design", design,
+            )
+
+            self.assertEqual(result.returncode, 3, result.stderr)
+            self.assertIn("时间码顺序", result.stderr)
+            self.assertFalse((design.parent / "captions.json").exists())
 
 
 if __name__ == "__main__":

@@ -35,6 +35,7 @@ def seconds(match: re.Match[str], offset: int = 0) -> float:
 
 def parse_srt(text: str, duration: float) -> list[dict]:
     captions = []
+    previous_end = 0.0
     for block in re.split(r"\r?\n\s*\r?\n", text.strip()):
         lines = block.strip().splitlines()
         indexed = bool(lines) and lines[0].strip().isdigit()
@@ -47,6 +48,9 @@ def parse_srt(text: str, duration: float) -> list[dict]:
         start, end = seconds(match), seconds(match, 4)
         if end <= start:
             raise CaptionMotionError(EXIT_INVALID, "字幕条结束时间必须晚于开始时间：" + lines[0].strip())
+        if start < previous_end:
+            raise CaptionMotionError(EXIT_INVALID, "字幕时间码顺序必须递增且不重叠：" + lines[0].strip())
+        previous_end = end
         captions.append({
             "idx": int(lines[0].strip()) if indexed else len(captions) + 1,
             "start": start, "end": min(end, duration),
