@@ -278,5 +278,3 @@ def flow_pick_indices(src_times, w0, ofps, n_frames):
     is simply the rounded offset; the list stays monotonic because the plan is.
     """
     return [min(n_frames - 1, max(0, int(round((t - w0) * ofps)))) for t in src_times]
-
-

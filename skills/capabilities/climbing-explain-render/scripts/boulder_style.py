@@ -74,7 +74,7 @@ SUBTITLE_Y = 1640        # native subtitles own the band under the 88 % line
 _PAGE_RE = re.compile(r"(?<![A-Za-z])(?:pp?\.?\s*\d+|第\s*\d+(?:\s*[-–~]\s*\d+)?\s*页|页\s*\d+)", re.I)
 
 # Local module only; no legacy script directory.
-                               
+
 
 _FONTS = {}
 _BOLD_FONT = Path(os.environ["CLIMBING_BOLD_FONT"]) if os.environ.get("CLIMBING_BOLD_FONT") else None
