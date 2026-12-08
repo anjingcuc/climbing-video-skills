@@ -184,6 +184,20 @@ class AnnotateCliTest(unittest.TestCase):
         self.assertIn("bogus", result.stderr)
         self.assertFalse(self.output.exists())
 
+    def test_same_legacy_id_in_different_groups_is_disambiguated(self):
+        result = self.run_cli({
+            "schema": "climbing_boulder_annotations_v1", "route_id": "black-v3", "src": "v01",
+            "prompts": [{"id": "same", "t0": 10.0, "t1": 11.2, "label": "提高"}],
+            "highlights": [{"id": "same", "t0": 10.0, "t1": 11.2, "holds": [[57, "origin"]]}],
+            "arrows": [{"id": "same", "t0": 10.0, "t1": 11.2,
+                        "force": {"from_hold": 57, "to_hold": 63}}],
+        })
+        self.assertEqual(result.returncode, 0, result.stderr)
+        plan = json.loads(self.output.read_text(encoding="utf-8"))
+        ids = plan["clips"][0]["annotation_ids"]
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertEqual(len(ids), 3)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -377,14 +377,20 @@ def collect(notes):
               ("facing", flow.get("facing", [])), ("tension", flow.get("tension", [])),
               ("flow", flow.get("flow", [])), ("contact", flow.get("contact", [])),
               ("principle", flow.get("principle", []))]
-    result = []
+    result, used = [], set()
     for kind, specs in groups:
         for index, spec in enumerate(specs):
             if "t0" not in spec or "t1" not in spec or spec["t1"] <= spec["t0"]:
                 raise AnnotationError("%s[%d] 缺少已解析的 t0/t1；先跑 align_narration.py" % (kind, index))
             item = dict(spec)
             item["_kind"] = kind
-            item["_uid"] = spec.get("id") or "%s_%d" % (kind, index)
+            uid = spec.get("id") or "%s_%d" % (kind, index)
+            if uid in used:
+                uid = "%s:%s" % (kind, uid)
+            if uid in used:
+                raise AnnotationError("标注 id 重复且无法区分：%s" % uid)
+            used.add(uid)
+            item["_uid"] = uid
             result.append(item)
     return result
 
