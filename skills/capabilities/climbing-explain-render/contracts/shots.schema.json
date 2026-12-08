@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:climbing-explain-render:gen-angle-shots",
+  "title": "climbing_gen_angle_shots_v1",
+  "description": "One MAGI-2 generated-angle shot per narration cue; canvas-fraction HUD is schematic, never pixel-locked evidence.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "crux_id", "tech", "window", "appearance", "series", "label", "model", "person_centre", "shots"],
+  "properties": {
+    "schema": {"const": "climbing_gen_angle_shots_v1"},
+    "crux_id": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$"},
+    "tech": {"type": "string", "maxLength": 120},
+    "window": {"$ref": "#/$defs/window"},
+    "t_peak": {"type": "number", "minimum": 0},
+    "appearance": {"type": "string", "minLength": 1, "maxLength": 240},
+    "series": {"type": "string", "maxLength": 80},
+    "label": {"type": "string", "maxLength": 120},
+    "dry_run": {"type": "boolean", "default": false},
+    "model": {
+      "type": "object", "additionalProperties": false,
+      "required": ["model", "modeType", "ratio", "resolution"],
+      "properties": {
+        "model": {"const": "MAGI-2"},
+        "modeType": {"const": "mixed2video"},
+        "ratio": {"const": "9:16"},
+        "resolution": {"const": "1080p"}
+      }
+    },
+    "person_centre": {"$ref": "#/$defs/point"},
+    "shots": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/shot"}}
+  },
+  "$defs": {
+    "window": {
+      "type": "array", "minItems": 2, "maxItems": 2,
+      "prefixItems": [{"type": "number", "minimum": 0}, {"type": "number", "minimum": 0}],
+      "items": false
+    },
+    "point": {
+      "type": "array", "minItems": 2, "maxItems": 2,
+      "prefixItems": [{"type": "number", "minimum": 0, "maximum": 1}, {"type": "number", "minimum": 0, "maximum": 1}],
+      "items": false
+    },
+    "shot": {
+      "type": "object", "additionalProperties": false,
+      "required": ["role", "index", "text", "start", "end", "cue_dur", "moment", "angle", "angle_name", "ref", "gen_dur", "prompt", "hud"],
+      "properties": {
+        "role": {"type": "string", "pattern": "^(?:hook|step1|step2|zoom|step3|principle)$"},
+        "index": {"type": "integer", "minimum": 0},
+        "text": {"type": "string", "minLength": 1, "maxLength": 500},
+        "start": {"type": "number", "minimum": 0},
+        "end": {"type": "number", "exclusiveMinimum": 0},
+        "cue_dur": {"type": "number", "exclusiveMinimum": 0},
+        "moment": {"type": ["number", "null"], "minimum": 0},
+        "angle": {"enum": ["wide", "side_45", "side_90", "low", "close_hands", "close_feet"]},
+        "angle_name": {"type": "string", "minLength": 1, "maxLength": 40},
+        "ref": {"$ref": "#/$defs/window"},
+        "gen_dur": {"type": "integer", "minimum": 4, "maximum": 30},
+        "prompt": {"type": "string", "minLength": 1, "maxLength": 8000},
+        "hud": {
+          "type": "object", "additionalProperties": false,
+          "required": ["callouts", "arrows"],
+          "properties": {
+            "callouts": {
+              "type": "array",
+              "items": {
+                "type": "object", "additionalProperties": false, "required": ["text", "at"],
+                "properties": {"text": {"type": "string", "minLength": 1, "maxLength": 80}, "at": {"$ref": "#/$defs/point"}}
+              }
+            },
+            "arrows": {
+              "type": "array",
+              "items": {
+                "type": "object", "additionalProperties": false, "required": ["kind", "from", "to"],
+                "properties": {
+                  "kind": {"enum": ["force", "motion"]},
+                  "label": {"type": "string", "maxLength": 80},
+                  "from": {"$ref": "#/$defs/point"},
+                  "to": {"$ref": "#/$defs/point"}
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

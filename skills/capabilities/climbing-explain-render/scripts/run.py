@@ -445,6 +445,9 @@ def make_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     raw = list(sys.argv[1:] if argv is None else argv)
+    if raw[:1] == ["gen"]:
+        from gen_run import main as gen_main
+        return gen_main(raw[1:])
     if raw[:1] == ["scene"]:
         return scene_main(raw[1:])
     args = make_parser().parse_args(raw)

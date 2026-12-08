@@ -1,0 +1,358 @@
+# -*- coding: utf-8 -*-
+"""Assemble difficulty_direction_v1 into chapter_plan_v1 and blueprint HUD PNGs.
+
+The script consumes contract artifacts only: it neither probes media nor imports
+another skill. A direction names the original local copy plus media-description
+JSON files for the rendered readline/explainer segments. All outputs are staged
+in a temporary draft directory and published only after every check passes.
+
+Exit codes: 0 written; 1 invalid direction/plan (nothing written); 2 unreadable
+input, upstream artifact, font, or output.
+"""
+import argparse
+import hashlib
+from io import BytesIO
+import json
+import os
+from pathlib import Path
+import sys
+
+import jsonschema
+
+import blueprint_hud as hud
+
+
+SKILL_ROOT = Path(__file__).resolve().parents[1]
+DIRECTION_SCHEMA = SKILL_ROOT / "contracts" / "difficulty_direction.schema.json"
+PLAN_SCHEMA = "climbing_chapter_plan_v1"
+READLINE_ID = "readline"
+FONT_ENV = "CLIMBING_BLUEPRINT_FONT"
+FONT_CANDIDATES = (
+    "msyhbd.ttc", "msyh.ttc", "simhei.ttf", "NotoSansCJK-Bold.ttc",
+    "NotoSansCJK-Regular.ttc", "wqy-microhei.ttc", "DroidSansFallbackFull.ttf",
+    "PingFang.ttc", "Hiragino Sans GB.ttc",
+)
+
+
+class DirectionError(ValueError):
+    """The direction is well-shaped but cannot become a valid chapter plan."""
+
+
+class UpstreamError(RuntimeError):
+    """An upstream contract artifact or font cannot be read."""
+
+
+def load_json(path):
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise UpstreamError("JSON 读不了 %s：%s" % (path, exc))
+
+
+def producer_schema(producer, schema_name):
+    script = Path(__file__).resolve()
+    candidates = [
+        script.parents[3] / "capabilities" / producer / "contracts" / schema_name,
+        script.parents[2] / producer / "contracts" / schema_name,
+    ]
+    path = next((candidate for candidate in candidates if candidate.is_file()), None)
+    if path is None:
+        raise UpstreamError("找不到 %s 的契约 schema %s" % (producer, schema_name))
+    return load_json(path)
+
+
+def schema_errors(document, schema):
+    return ["schema: %s：%s" % (error.json_path, error.message)
+            for error in jsonschema.Draft202012Validator(schema).iter_errors(document)]
+
+
+def validate_contract(document, producer, schema_name, label):
+    errors = schema_errors(document, producer_schema(producer, schema_name))
+    if errors:
+        raise UpstreamError("%s 不符合 %s：%s" % (label, schema_name, errors[0]))
+
+
+def resolve(path, project):
+    path = Path(path)
+    if not path.is_absolute():
+        path = Path(project) / path
+    return Path(os.path.abspath(str(path)))
+
+
+def require_file(path, label):
+    if not Path(path).is_file():
+        raise UpstreamError("%s 不存在：%s" % (label, path))
+    return str(Path(path).resolve())
+
+
+def repeated(values):
+    return sorted({value for value in values if values.count(value) > 1})
+
+
+def validate_direction(direction):
+    errors = schema_errors(direction, load_json(DIRECTION_SCHEMA))
+    if errors:
+        raise DirectionError("\n".join(errors))
+    source_id = direction["source"]["id"]
+    explain_ids = [item["id"] for item in direction.get("explains", [])]
+    source_ids = [source_id] + explain_ids
+    chapter_ids = [chapter["id"] for chapter in direction["chapters"]]
+    segments = [segment for chapter in direction["chapters"] for segment in chapter["segments"]]
+    segment_ids = [segment["id"] for segment in segments]
+    for label, values in (("源", source_ids), ("章", chapter_ids), ("时间线段", segment_ids)):
+        duplicates = repeated(values)
+        if duplicates:
+            raise DirectionError("%s id 重复：%s" % (label, "、".join(duplicates)))
+    if READLINE_ID in source_ids + chapter_ids + segment_ids:
+        raise DirectionError("readline 是读线源、首章与首段的保留 id")
+    declared = set(source_ids)
+    used_explains = set()
+    for segment in segments:
+        if segment["src"] not in declared:
+            raise DirectionError("时间线段 %s 引用了未声明的源 %s" % (segment["id"], segment["src"]))
+        if segment["out"] is not None and segment["out"] <= segment["in"]:
+            raise DirectionError("时间线段 %s 的出点必须大于入点" % segment["id"])
+        if segment["src"] in explain_ids:
+            used_explains.add(segment["src"])
+        if segment["role"] in {"hook", "main", "replay"} and segment["src"] != source_id:
+            raise DirectionError("%s 角色只能引用原始源片：%s" % (segment["role"], segment["id"]))
+        if segment["role"] in {"explain", "review"} and segment["src"] not in explain_ids:
+            raise DirectionError("%s 角色只能引用讲解段：%s" % (segment["role"], segment["id"]))
+    unused = sorted(set(explain_ids) - used_explains)
+    if unused:
+        raise DirectionError("未被任何时间线段使用的讲解段：%s" % "、".join(unused))
+    readline = direction["readline"]
+    if readline["out"] is not None and readline["out"] <= readline["in"]:
+        raise DirectionError("读线出点必须大于入点")
+
+
+def identity_source(direction, project):
+    records = load_json(project / "assets" / "identity.json")
+    if not isinstance(records, list):
+        raise UpstreamError("assets/identity.json 不是身份记录数组")
+    wanted = os.path.normcase(os.path.normpath(str(resolve(direction["source"]["media"], project))))
+    for record in records:
+        if not isinstance(record, dict):
+            continue
+        local = os.path.normcase(os.path.normpath(str(record.get("local_copy", ""))))
+        if local == wanted:
+            validate_contract(record, "climbing-media-prep", "identity.schema.json", "身份记录")
+            if record.get("match") is not True:
+                raise UpstreamError("源片身份记录没有核对通过")
+            return {"id": direction["source"]["id"], "kind": "source", "media": dict(record["media"])}
+    raise UpstreamError("源片没有身份记录：先调用 climbing-media-prep 的 copy")
+
+
+def described_source(entry, kind, project):
+    descriptor = load_json(resolve(entry["media"], project))
+    validate_contract(descriptor, "climbing-media-prep", "media_description.schema.json", "媒体描述")
+    require_file(descriptor["path"], "讲解段媒体")
+    return {"id": entry["id"], "kind": kind, "media": descriptor}
+
+
+def assemble(direction, project):
+    source = identity_source(direction, project)
+    readline = direction["readline"]
+    readline_entry = {"id": READLINE_ID, "media": readline["media"]}
+    readline_source = described_source(readline_entry, "explain", project)
+    explain_sources = [described_source(entry, "explain", project)
+                       for entry in direction.get("explains", [])]
+    sources = [source, readline_source] + explain_sources
+    source_map = {entry["id"]: entry for entry in sources}
+
+    readline_segment = {"id": READLINE_ID, "src": READLINE_ID,
+                        "in": readline["in"], "out": readline["out"],
+                        "role": "laser_readline", "speed": readline.get("speed", 1)}
+    body_segments = []
+    body_chapters = []
+    for chapter in direction["chapters"]:
+        ids = []
+        for raw in chapter["segments"]:
+            segment = dict(raw)
+            segment.setdefault("speed", 1)
+            body_segments.append(segment)
+            ids.append(segment["id"])
+        body_chapters.append({"id": chapter["id"], "title": chapter["title"],
+                              "short": chapter.get("short", chapter["title"]),
+                              "segment_ids": ids})
+    readline_chapter = {"id": READLINE_ID, "title": readline.get("title", "激光读线"),
+                        "short": readline.get("short", "读线"), "segment_ids": [READLINE_ID]}
+    segments = [readline_segment] + body_segments
+    chapters = [readline_chapter] + body_chapters
+    captions = [{"src": source["id"],
+                 "file": require_file(resolve(direction["source"]["captions"], project), "源片字幕")},
+                {"src": READLINE_ID,
+                 "file": require_file(resolve(readline["captions"], project), "读线字幕")}]
+    captions += [{"src": entry["id"],
+                  "file": require_file(resolve(entry["captions"], project), "讲解段字幕")}
+                 for entry in direction.get("explains", [])]
+    plan = {
+        "schema": PLAN_SCHEMA, "route_id": direction["route_id"],
+        "sources": sources, "segments": segments, "chapters": chapters,
+        "captions": captions,
+        "breaths": {source["id"]: require_file(
+            resolve(direction["source"]["breaths"], project), "词级账本")},
+    }
+    if "series" in direction:
+        plan["series"] = direction["series"]
+    if "explain_subtitle_y" in direction:
+        plan["explain_subtitle_y"] = direction["explain_subtitle_y"]
+
+    errors = schema_errors(plan, producer_schema(
+        "climbing-jianying-draft", "chapter_plan_v1.schema.json"))
+    if errors:
+        raise DirectionError("章节计划不合规：\n" + "\n".join(errors))
+    # Check every window against its embedded media before using it for HUD geometry.
+    for segment in segments:
+        media = source_map[segment["src"]]["media"]
+        out = media["duration"] if segment["out"] is None else segment["out"]
+        if out <= segment["in"] or out > media["duration"] + 1.0 / media["fps"]:
+            raise DirectionError("时间线段 %s 的入出点超出媒体时长" % segment["id"])
+        if (out - segment["in"]) / segment["speed"] < 0.4:
+            raise DirectionError("时间线段 %s 短于 0.4 秒" % segment["id"])
+    return plan
+
+
+def chapter_durations(plan):
+    source_map = {source["id"]: source for source in plan["sources"]}
+    durations = []
+    for chapter in plan["chapters"]:
+        total = 0.0
+        for segment_id in chapter["segment_ids"]:
+            segment = next(item for item in plan["segments"] if item["id"] == segment_id)
+            media = source_map[segment["src"]]["media"]
+            out = media["duration"] if segment["out"] is None else segment["out"]
+            total += (out - segment["in"]) / segment.get("speed", 1)
+        durations.append({**chapter, "duration": total})
+    return durations
+
+
+def font_dirs():
+    folders = []
+    for variable in ("WINDIR", "SystemRoot"):
+        if os.environ.get(variable):
+            folders.append(Path(os.environ[variable]) / "Fonts")
+            break
+    folders.extend(Path(folder) for folder in (
+        "/usr/share/fonts", "/usr/share/fonts/opentype/noto",
+        "/usr/share/fonts/truetype/wqy", "/usr/share/fonts/truetype/droid",
+        "/System/Library/Fonts", "/Library/Fonts"))
+    return folders
+
+
+def resolve_font(explicit):
+    if explicit is not None:
+        return Path(require_file(explicit, "字体"))
+    configured = os.environ.get(FONT_ENV, "").strip()
+    if configured:
+        return Path(require_file(configured, FONT_ENV))
+    for folder in font_dirs():
+        for name in FONT_CANDIDATES:
+            if (folder / name).is_file():
+                return folder / name
+    raise UpstreamError("找不到中文字体：用 --font 指定，或设环境变量 " + FONT_ENV)
+
+
+def save_png(image, stem, temp_assets, final_assets):
+    buffer = BytesIO()
+    image.save(buffer, format="PNG")
+    data = buffer.getvalue()
+    digest = hashlib.sha256(data).hexdigest()
+    path = temp_assets / ("%s_%s.png" % (stem, digest[:8]))
+    path.write_bytes(data)
+    return {"path": str((final_assets / path.name).resolve()), "sha256": digest,
+            "width": hud.W, "height": hud.H}
+
+
+def make_overlays(plan, temp_assets, final_assets, font_path):
+    chapters = chapter_durations(plan)
+    images = hud.render_images(chapters, plan.get("series", ""), font_path)
+    base = save_png(images["base"], "hud_base", temp_assets, final_assets)
+    fills, chips, cumulative = {}, {}, {}
+    for index, chapter in enumerate(chapters):
+        number = "%02d" % (index + 1)
+        chapter_id = chapter["id"]
+        fills[chapter_id] = save_png(images["fill"][chapter_id], "hud_fill_" + number,
+                                     temp_assets, final_assets)
+        chips[chapter_id] = save_png(images["chip"][chapter_id], "hud_chip_" + number,
+                                     temp_assets, final_assets)
+        if index:
+            cumulative[chapter_id] = save_png(images["cum"][chapter_id], "hud_cum_" + number,
+                                              temp_assets, final_assets)
+    plan["overlays"] = [
+        {"name": "hud-base", "clips": [{"id": "hud_base", "span": "all", "image": base}]},
+        {"name": "hud-cum", "clips": [
+            {"id": "hud_cum_" + chapter["id"], "chapter": chapter["id"],
+             "image": cumulative[chapter["id"]]} for chapter in chapters[1:]]},
+        {"name": "hud-fill", "clips": [
+            {"id": "hud_fill_" + chapter["id"], "chapter": chapter["id"],
+             "sweep_left": chapter["x0"], "image": fills[chapter["id"]]}
+            for chapter in chapters]},
+        {"name": "hud-chip", "clips": [
+            {"id": "hud_chip_" + chapter["id"], "chapter": chapter["id"],
+             "image": chips[chapter["id"]]} for chapter in chapters]},
+    ]
+    errors = schema_errors(plan, producer_schema(
+        "climbing-jianying-draft", "chapter_plan_v1.schema.json"))
+    if errors:
+        raise DirectionError("叠加图层不合规：\n" + "\n".join(errors))
+
+
+def build(direction_path, project, out, font):
+    direction = load_json(direction_path)
+    validate_direction(direction)
+    plan = assemble(direction, project)
+    final_assets = project / "draft" / "assets"
+    temp_root = project / "draft" / (".t19-%s" % os.getpid())
+    temp_assets = temp_root / "assets"
+    temporary_plan = temp_root / "plan.json"
+    try:
+        temp_assets.mkdir(parents=True, exist_ok=False)
+        make_overlays(plan, temp_assets, final_assets, resolve_font(font))
+        temporary_plan.write_text(json.dumps(plan, ensure_ascii=False, indent=1) + "\n",
+                                  encoding="utf-8")
+        final_assets.mkdir(parents=True, exist_ok=True)
+        for image in sorted(temp_assets.iterdir()):
+            os.replace(image, final_assets / image.name)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(temporary_plan, out)
+    finally:
+        if temp_root.exists():
+            for path in sorted(temp_root.rglob("*"), reverse=True):
+                if path.is_file():
+                    path.unlink()
+                elif path.is_dir():
+                    path.rmdir()
+            temp_root.rmdir()
+    return plan
+
+
+def main(argv=None):
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("direction", type=Path, help="难度讲解清单 difficulty_direction_v1")
+    parser.add_argument("--project", type=Path, required=True)
+    parser.add_argument("--out", type=Path, help="默认 <项目>/draft/plan.json")
+    parser.add_argument("--font", type=Path, help="蓝图 HUD 中文字体；回退环境变量 " + FONT_ENV)
+    args = parser.parse_args(argv)
+    project = Path(os.path.abspath(str(args.project)))
+    out = args.out if args.out is not None else project / "draft" / "plan.json"
+    try:
+        plan = build(args.direction, project, out, args.font)
+    except DirectionError as exc:
+        print(exc)
+        print("难度讲解清单不合规，未写计划")
+        return 1
+    except (UpstreamError, OSError, ValueError) as exc:
+        print(exc)
+        return 2
+    print("plan: %s" % out)
+    print("segments=%d chapters=%d" % (len(plan["segments"]), len(plan["chapters"])))
+    print("overlays: %s" % " > ".join(overlay["name"] for overlay in plan["overlays"]))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

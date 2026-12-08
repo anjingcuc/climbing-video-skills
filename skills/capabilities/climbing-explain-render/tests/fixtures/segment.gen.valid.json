@@ -1,0 +1,38 @@
+{
+  "schema": "climbing_explain_segment_v1",
+  "crux_id": "drop_knee",
+  "branch": "gen",
+  "style": "gen",
+  "timing": "flow",
+  "video": {
+    "path": "final.mp4",
+    "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "duration": 10.5,
+    "width": 1080,
+    "height": 1920,
+    "fps": 30
+  },
+  "beats": "beats.json",
+  "tokens": {"schema": "climbing_design_tokens_v1", "tiles": "top-right"},
+  "hyperframes": {"version": "0.9.84"},
+  "source_time_monotonic": true,
+  "n_frames": 315,
+  "segments": [
+    {"beat": "step1", "mode": "play", "out_t0": 0.3, "out_t1": 3.0, "src_t0": 10.0, "src_t1": 10.4, "speed": 0.148},
+    {"beat": "tail", "mode": "hold", "out_t0": 9.5, "out_t1": 10.5, "src_t0": 16.0, "src_t1": 16.0, "speed": 0.0}
+  ],
+  "citation": "通用生物力学",
+  "gen": {
+    "shots": "shots.json",
+    "refs": "references/refs.json",
+    "generation": "generation/gen.json",
+    "composition_check": "review/check_shots.json",
+    "notice": "AI 生成 · 示意",
+    "pip": {
+      "source": "real/retimed.mp4",
+      "anchor": "top-right",
+      "pixel_locked": true,
+      "synchronized": true
+    }
+  }
+}
