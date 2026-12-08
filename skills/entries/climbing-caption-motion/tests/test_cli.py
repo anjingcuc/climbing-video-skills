@@ -156,6 +156,38 @@ class CaptionMotionCliTest(unittest.TestCase):
                 "-o", str(output.resolve()), "--fps", "30", "--gpu", "--browser-gpu",
             ])
             self.assertEqual(output.read_bytes(), b"fake playable mp4")
+    def test_prepare_accepts_srt_shaped_txt(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary) / "caption-smoke-1208"
+            video = project / "assets" / "source.mp4"
+            subtitles = project / "subs" / "subtitles.txt"
+            design = project / "work" / "caption-motion" / "design.md"
+            video.parent.mkdir(parents=True)
+            subtitles.parent.mkdir(parents=True)
+            design.parent.mkdir(parents=True)
+            video.write_bytes(b"fixture video bytes")
+            design.write_text("设计方案", encoding="utf-8")
+            subtitles.write_text(
+                "00:00:00,000 --> 00:00:01,000\n先挂脚\n\n"
+                "00:00:01,000 --> 00:00:02,800\n再反提\n",
+                encoding="utf-8",
+            )
+            (project / "assets" / "identity.json").write_text(json.dumps([{
+                "local_copy": str(video.resolve()), "match": True,
+                "media": {"duration": 3.0, "fps": 30.0},
+            }]), encoding="utf-8")
+
+            result = self.run_cli(
+                "prepare", "--project", project, "--video", video,
+                "--subtitles", subtitles, "--design", design,
+            )
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            captions = json.loads((design.parent / "captions.json").read_text(encoding="utf-8"))
+            self.assertEqual(captions, [
+                {"idx": 1, "start": 0.0, "end": 1.0, "text": "先挂脚"},
+                {"idx": 2, "start": 1.0, "end": 2.8, "text": "再反提"},
+            ])
 
 
 if __name__ == "__main__":

@@ -37,17 +37,20 @@ def parse_srt(text: str, duration: float) -> list[dict]:
     captions = []
     for block in re.split(r"\r?\n\s*\r?\n", text.strip()):
         lines = block.strip().splitlines()
-        if len(lines) < 3 or not lines[0].strip().isdigit():
-            raise CaptionMotionError(EXIT_INVALID, "带时间码字幕不是合规 SRT")
-        match = TIMECODE.match(lines[1].strip())
+        indexed = bool(lines) and lines[0].strip().isdigit()
+        time_index = 1 if indexed else 0
+        if len(lines) < time_index + 2:
+            raise CaptionMotionError(EXIT_INVALID, "带时间码字幕不是合规 SRT 或同形 txt")
+        match = TIMECODE.match(lines[time_index].strip())
         if not match:
             raise CaptionMotionError(EXIT_INVALID, "字幕条缺少合规时间码：" + lines[0].strip())
         start, end = seconds(match), seconds(match, 4)
         if end <= start:
             raise CaptionMotionError(EXIT_INVALID, "字幕条结束时间必须晚于开始时间：" + lines[0].strip())
         captions.append({
-            "idx": int(lines[0].strip()), "start": start,
-            "end": min(end, duration), "text": "\n".join(lines[2:]).strip(),
+            "idx": int(lines[0].strip()) if indexed else len(captions) + 1,
+            "start": start, "end": min(end, duration),
+            "text": "\n".join(lines[time_index + 1:]).strip(),
         })
     if not captions:
         raise CaptionMotionError(EXIT_INVALID, "带时间码字幕没有任何字幕条")
