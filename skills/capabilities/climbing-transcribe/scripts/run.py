@@ -9,7 +9,7 @@ corrections.json 连同媒体交给转写引擎，引擎的退出码原样返回
 用法：
   python run.py <媒体> --outdir subs --glossary subs/lexicon/glossary.txt \
       --corrections subs/lexicon/corrections.json [--llm auto|never] [--config llm.json] \
-      [--python <转写 venv 的 python>] [--engine-dir <whisperx-subtitles 技能目录>] \
+      [--python <转写 venv 的 python>] [--engine-dir <外部转写引擎位置>] \
       [--speech-end <口播结束的秒数>] [-- <引擎的其余参数，如 --head-context ... --tail-repair ...>]
 
 --speech-end：口播在某刻之后没有了（落地声、环境音）。引擎会把末 30 秒里没转写出来的声音
@@ -17,7 +17,7 @@ corrections.json 连同媒体交给转写引擎，引擎的退出码原样返回
 
 环境变量（参数优先）：
   CLIMBING_PYTHON_WHISPERX         转写 venv 的 python
-  CLIMBING_WHISPERX_SUBTITLES_DIR  whisperx-subtitles 技能目录（缺省取本技能旁边的同名技能）
+  CLIMBING_WHISPERX_SUBTITLES_DIR  外部转写引擎位置（缺省取本技能旁边的同名外部引擎）
 
 退出码沿用引擎的五个：0 成功；1 输入/预检失败；2 质量闸或一致性闸未过、LLM 配置缺失；
 3 LLM 认证失败；4 网络/超时。含义与处置见 references/contract.md。
@@ -59,7 +59,7 @@ def split_engine_args(argv: list[str]) -> tuple[list[str], list[str]]:
 
 
 def default_engine_dir(skill_dir) -> Path:
-    """引擎目录的缺省值：与本技能装在同一个技能目录下的 whisperx-subtitles。"""
+    """外部转写引擎的缺省位置：与本技能安装在同一父目录下的 whisperx-subtitles。"""
     return Path(skill_dir).resolve().parent / "whisperx-subtitles"
 
 
@@ -80,8 +80,8 @@ def main(argv=None) -> int:
     parser.add_argument("--config", default="", help="LLM 配置文件（引擎默认找 ~/.course-llm.json）")
     parser.add_argument("--python", default="", help="转写 venv 的 python"
                         "（省略时取 CLIMBING_PYTHON_WHISPERX）")
-    parser.add_argument("--engine-dir", default="", help="whisperx-subtitles 技能目录"
-                        "（省略时取 CLIMBING_WHISPERX_SUBTITLES_DIR，再缺省取旁边的同名技能）")
+    parser.add_argument("--engine-dir", default="", help="外部转写引擎位置"
+                        "（省略时取 CLIMBING_WHISPERX_SUBTITLES_DIR，再缺省取旁边的同名外部引擎）")
     argv = list(sys.argv[1:] if argv is None else argv)
     own, engine_args = split_engine_args(argv)
     args, unknown = parser.parse_known_args(own)
@@ -107,7 +107,7 @@ def main(argv=None) -> int:
     if not runner.is_file():
         return fail(f"找不到引擎入口 run_pipeline.py：{runner}\n"
                     "      指南：用 --engine-dir 或 CLIMBING_WHISPERX_SUBTITLES_DIR "
-                    "指向 whisperx-subtitles 技能目录")
+                    "指向外部转写引擎位置")
 
     outdir = Path(args.outdir)
     stale = outdir / "terms.json"             # 上一次成功留下的高亮不能冒充这次的产物

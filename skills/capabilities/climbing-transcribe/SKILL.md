@@ -11,7 +11,7 @@ description: 攀岩口播词级转写：把攀岩词典 DICT.md 与项目 fixes.
 ## 前置
 
 - **攀岩词典** `DICT.md`：在运行工作区根目录。`lexicon.py --dict` 指定，省略时取环境变量 `CLIMBING_WORKSPACE` 目录下的 `DICT.md`。
-- **转写引擎** whisperx-subtitles：转写 venv 的 python 用 `--python` 指定（回退环境变量 `CLIMBING_PYTHON_WHISPERX`）；引擎的技能目录用 `--engine-dir` 指定（回退 `CLIMBING_WHISPERX_SUBTITLES_DIR`，再缺省取与本技能装在一起的 whisperx-subtitles）。本机位置见运行工作区 AGENTS.md 的依赖表。
+- **转写引擎** whisperx-subtitles：转写 venv 的 python 用 `--python` 指定（回退环境变量 `CLIMBING_PYTHON_WHISPERX`）；外部转写引擎位置用 `--engine-dir` 指定（回退 `CLIMBING_WHISPERX_SUBTITLES_DIR`，再缺省取与本技能装在一起的 whisperx-subtitles 外部引擎）。本机位置见运行工作区 AGENTS.md 的依赖表。
 - **项目 fixes**（可选）`<项目>/subs/fixes.json`：本视频专属的热词与纠错，写法见 references/dict-format.md。
 - **LLM 配置**（只有 `--llm auto` 要）：`--config` 指向一份含 `endpoint`、`api_key`、`model` 的 JSON；不指定时引擎找 `~/.course-llm.json`。
 - 下文 `<技能目录>` 是本技能的目录，`<项目>` 是项目目录 `runs/<project-id>/`。三个脚本只用标准库，任意 Python 可跑；只有引擎要 GPU venv。

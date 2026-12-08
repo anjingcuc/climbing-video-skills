@@ -145,6 +145,12 @@ class RunCli(CallMixin, unittest.TestCase):
         self.assertIn("run_pipeline.py", result.stderr)
         self.assertFalse((self.outdir / "engine_argv.json").exists())
 
+    def test_engine_location_is_described_as_an_external_engine(self):
+        result = run_cli("run", "--help", env=self.env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("外部转写引擎位置", result.stdout)
+        self.assertNotIn("whisperx-subtitles 技能目录", result.stdout)
+
     def test_python_and_engine_dir_fall_back_to_env(self):
         """没给 --python / --engine-dir 时取 CLIMBING_PYTHON_WHISPERX / CLIMBING_WHISPERX_SUBTITLES_DIR。"""
         env = {**self.env, "CLIMBING_PYTHON_WHISPERX": sys.executable,

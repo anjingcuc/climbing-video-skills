@@ -90,7 +90,7 @@ skills/capabilities/climbing-transcribe/contracts/<契约名>.schema.json
 |---|---|---|---|
 | lexicon.py | `--dict` | `CLIMBING_WORKSPACE` 下的 `DICT.md` | 无则报错 |
 | run.py | `--python`（转写 venv） | `CLIMBING_PYTHON_WHISPERX` | 无则报错 |
-| run.py | `--engine-dir` | `CLIMBING_WHISPERX_SUBTITLES_DIR` | 与本技能装在一起的 whisperx-subtitles |
+| run.py | `--engine-dir`（外部转写引擎位置） | `CLIMBING_WHISPERX_SUBTITLES_DIR` | 与本技能装在一起的 whisperx-subtitles 外部引擎 |
 | run.py | `--llm`、`--config` | 无 | `--llm never` |
 | run.py | `--speech-end`（口播结束的秒数） | 无 | 不截，整段交给引擎 |
 | run.py | `--` 之后的参数 | 无 | 原样接在引擎命令末尾；同名时以它为准 |

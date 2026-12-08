@@ -35,7 +35,7 @@
    检查三个前置与身份记录，解析 SRT 或同形带时间码 txt，写 `captions.json` 与 `manifest.json`，stdout 返回清单。
 2. `python run.py check --project <项目> --stage plan`
    校验两份契约、三个前置、字幕条数与 PLAN 四表；stdout 的 `stage` 为 `plan`。
-3. `python run.py render --hf <hf.py> --cwd <项目/work/caption-motion> --composition public --output <项目/dist/preview.mp4> --fps 30`
-   调用 `climbing-explain-render` 的 `hf.py`，实际转发为 `hf.py --cwd <工作目录> -- render public -o <成片> --fps 30 --gpu --browser-gpu`。`--hf` 缺省读 `CLIMBING_HF_LAUNCHER`；`--software` 去掉两个 GPU 参数。
+3. `python run.py render --hyperframes-bin <hyperframes.mjs> --cwd <项目/work/caption-motion> --composition public --output <项目/dist/preview.mp4> --fps 30`
+   本入口直接执行 `node <hyperframes.mjs> render public -o <成片> --fps 30 --gpu --browser-gpu`，工作目录为 `<工作目录>`。`--hyperframes-bin` 缺省读 `HYPERFRAMES_BIN`；Node.js 可用 `--node` 显式指定；`--software` 去掉两个 GPU 参数。不得把另一技能的脚本路径当渲染器。
 
 退出码统一为：0 成功；2 缺前置、输入或启动器；3 字幕、JSON、契约或方案不合规；4 渲染器启动失败、非零退出或成功退出却没有成片。

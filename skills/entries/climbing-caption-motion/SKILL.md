@@ -17,7 +17,7 @@ description: 为固定机位运动教学视频生成设计系统驱动的字幕�
 | 带时间码字幕 | SRT 或同形 txt，每条有精确起止；已有字幕时不再跑 ASR |
 | 设计方案 | 已落盘的色彩 tokens、字级、字幕级别、动效配方与安全区；没有就先按 `references/design-system.md` 提取并落盘 |
 
-渲染调用 `climbing-explain-render` 的 `hf.py`，用 `--hf` 或 `CLIMBING_HF_LAUNCHER` 显式指向。需要 Python + jsonschema、Node、ffmpeg；字体等路径均由运行时给出。
+渲染由本入口直接调用 HyperFrames CLI：用 `--hyperframes-bin` 或 `HYPERFRAMES_BIN` 指定 `hyperframes.mjs`，Node.js 用 `--node` 或 PATH；不读取其它技能的脚本。需要 Python + jsonschema、Node、ffmpeg；字体等路径均由运行时给出。
 
 本入口只做固定机位的原画叠加；需要改剪横屏画面、仅压字幕或处理移动机位时，选用直接适配该交付物的流程，不进本管线。
 
@@ -58,13 +58,13 @@ description: 为固定机位运动教学视频生成设计系统驱动的字幕�
 完成判据：生成器产出 public/index.html 且 HyperFrames check 为 0 error。
 
 1. 复制 `assets/build-template.mjs` 为 `<工作>/build.mjs`，只改数据表，不写一次性 HTML；全部几何以 1080×1920 书写并乘 K。判据：生成器只含可复用模板与数据表，几何均走 K 映射。
-2. `node build.mjs` 生成 `public/index.html`；用 `hf.py --cwd <工作> -- check public` 做到 0 error。clip 显隐归框架，GSAP 不碰 visibility，不挂 audio。判据：index.html 已生成且 check 为 0 error。
+2. `node build.mjs` 生成 `public/index.html`；在 `<工作>` 下用 `node <hyperframes.mjs> check public` 做到 0 error。clip 显隐归框架，GSAP 不碰 visibility，不挂 audio。判据：index.html 已生成且 check 为 0 error。
 
 ### S5 Verify · 预览与成片抽帧
 
 完成判据：预览成片已按关键时刻抽帧并逐项核对。
 
-1. `python scripts/run.py render --hf <hf.py> --cwd <工作> --composition public --output <项目>/dist/preview-1080.mp4 --fps 30`。判据：预览 MP4 完整写出且时长覆盖全部字幕。
+1. `python scripts/run.py render --hyperframes-bin <hyperframes.mjs> --cwd <工作> --composition public --output <项目>/dist/preview-1080.mp4 --fps 30`。判据：预览 MP4 完整写出且时长覆盖全部字幕。
 2. 从预览 MP4 抽关键时刻到 `<工作>/verify/`，按 `references/verification.md` 逐项核对；快照不是验收真值，修数据表后重渲重抽。判据：抽帧清单逐项有结论，修订后已重渲重抽。
 
 ### S6 Render · 审核与 4K

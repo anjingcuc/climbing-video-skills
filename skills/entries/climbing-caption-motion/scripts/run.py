@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 
@@ -166,10 +167,11 @@ def cmd_check(args: argparse.Namespace) -> int:
 
 
 def cmd_render(args: argparse.Namespace) -> int:
-    launcher = Path(args.hf or os.environ.get("CLIMBING_HF_LAUNCHER", ""))
+    binary = Path(args.hyperframes_bin or os.environ.get("HYPERFRAMES_BIN", ""))
     cwd = Path(args.cwd).resolve()
-    if not launcher.is_file():
-        raise CaptionMotionError(EXIT_MISSING, "缺渲染启动器；用 --hf 或 CLIMBING_HF_LAUNCHER 指向 climbing-explain-render 的 hf.py")
+    if not binary.is_file():
+        raise CaptionMotionError(
+            EXIT_MISSING, "缺 HyperFrames CLI；用 --hyperframes-bin 或 HYPERFRAMES_BIN 指定 hyperframes.mjs")
     if not cwd.is_dir():
         raise CaptionMotionError(EXIT_MISSING, f"渲染工作目录不存在：{cwd}")
     output = Path(args.output).resolve()
@@ -177,7 +179,8 @@ def cmd_render(args: argparse.Namespace) -> int:
     hf_args = ["render", args.composition, "-o", str(output), "--fps", str(args.fps)]
     if not args.software:
         hf_args += ["--gpu", "--browser-gpu"]
-    command = [sys.executable, str(launcher.resolve()), "--cwd", str(cwd), "--", *hf_args]
+    node = args.node or shutil.which("node") or "node"
+    command = [node, str(binary.resolve()), *hf_args]
     try:
         result = subprocess.run(command, cwd=str(cwd), check=False)
     except OSError as error:
@@ -203,8 +206,12 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument("--project", required=True)
     check.add_argument("--stage", choices=("plan",), required=True)
     check.set_defaults(handler=cmd_check)
-    render = commands.add_parser("render", help="经 climbing-explain-render 的 hf.py 渲染合成")
-    render.add_argument("--hf", default=None, help="hf.py 路径；缺省读 CLIMBING_HF_LAUNCHER")
+    render = commands.add_parser("render", help="直接调用 HyperFrames CLI 渲染合成")
+    render.add_argument(
+        "--hyperframes-bin", default=None,
+        help="hyperframes.mjs 路径；缺省读 HYPERFRAMES_BIN，不引用其它技能脚本",
+    )
+    render.add_argument("--node", default=None, help="Node.js 可执行文件；缺省在 PATH 查找")
     render.add_argument("--cwd", required=True, help="合成与渲染日志所在工作目录")
     render.add_argument("--composition", required=True, help="HyperFrames 合成目录，如 public")
     render.add_argument("--output", required=True, help="输出 MP4（项目 dist/ 内）")

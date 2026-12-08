@@ -125,19 +125,18 @@ class CaptionMotionCliTest(unittest.TestCase):
             valid = self.run_cli("check", "--project", project, "--stage", "plan")
             self.assertEqual(valid.returncode, 0, valid.stderr)
             self.assertIn('"stage": "plan"', valid.stdout)
-    def test_render_forwards_to_explain_render_launcher(self) -> None:
+    def test_render_forwards_to_explicit_hyperframes_binary(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             work = root / "work" / "caption-motion"
             work.mkdir(parents=True)
             output = root / "dist" / "preview-1080.mp4"
-            launcher = root / "hf.py"
-            launcher.write_text(
+            binary = root / "hyperframes-fixture.py"
+            binary.write_text(
                 "import json, sys\n"
                 "from pathlib import Path\n"
                 "args = sys.argv[1:]\n"
-                "cwd = Path(args[args.index('--cwd') + 1])\n"
-                "(cwd / 'argv.json').write_text(json.dumps(args), encoding='utf-8')\n"
+                "Path('argv.json').write_text(json.dumps(args), encoding='utf-8')\n"
                 "out = Path(args[args.index('-o') + 1])\n"
                 "out.parent.mkdir(parents=True, exist_ok=True)\n"
                 "out.write_bytes(b'fake playable mp4')\n",
@@ -145,15 +144,15 @@ class CaptionMotionCliTest(unittest.TestCase):
             )
 
             result = self.run_cli(
-                "render", "--hf", launcher, "--cwd", work,
-                "--composition", "public", "--output", output, "--fps", 30,
+                "render", "--hyperframes-bin", binary, "--node", sys.executable,
+                "--cwd", work, "--composition", "public", "--output", output, "--fps", 30,
             )
 
             self.assertEqual(result.returncode, 0, result.stderr)
             forwarded = json.loads((work / "argv.json").read_text(encoding="utf-8"))
             self.assertEqual(forwarded, [
-                "--cwd", str(work.resolve()), "--", "render", "public",
-                "-o", str(output.resolve()), "--fps", "30", "--gpu", "--browser-gpu",
+                "render", "public", "-o", str(output.resolve()), "--fps", "30",
+                "--gpu", "--browser-gpu",
             ])
             self.assertEqual(output.read_bytes(), b"fake playable mp4")
     def test_prepare_accepts_srt_shaped_txt(self) -> None:
