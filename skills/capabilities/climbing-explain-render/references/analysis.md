@@ -21,7 +21,7 @@ python scripts/gen_overlay.py --video <本地副本> --biomech <biomech.json> \
 |---|---|---|
 | `contacts` | 四肢接触三态面板与关节圈 | `contacts.jsonl`：on=接触、off=离开、unknown=未知；未知使用 muted 虚线圈，绝不当 off |
 | `technique` | 当前技术动作面板与人物上方跟随牌 | `techniques.json` 的 phases/events；按当前源时间读取，持续相位优先，事件回看 6 s |
-| `events` | 重心转移事件卡 | 本分支逐肢消抖重算，见下节 |
+| `events` | 重心转移事件卡 | climbing-pose-tracking 的 `biomech.events`；本分支只做展示消抖，见下节 |
 | `com_trail` | 重心点与轨迹 | `biomech.frames[].com`；轨迹长度取 `analysis.com_trail_s`，默认 2.5 s |
 | `support_polygon` | 支撑三角/多边形与重心内外 | `support_poly` 与 `com_in_support` 是支撑判定代理，不与接触三态混用 |
 | `captions` | 口播字幕与词典热词高亮 | narration_timed 的 cues；`scripts/gen_tutorial.py` 负责转义与热词 HTML |
@@ -36,14 +36,14 @@ python scripts/gen_overlay.py --video <本地副本> --biomech <biomech.json> \
 - 模板只在 `[t0,t1]` 内画箭头，力/旋转跟随当前姿态，motion 从轨起点到当前帧取真实位移；两端各 0.35/0.25 s 淡入淡出。
 - 颜色与线宽继续取 tokens：force 琥珀、motion 青虚线、torque 红弧线。二维位移不换算成力矩数值。
 
-## 逐肢事件消抖
+## 事件展示消抖
 
-不直接消费 `biomech.events` 的字幕窗口：上游按重叠合并适合统计，但会把连续动作并成 3–5 s，掩盖「三点平衡转移」。本分支从 `frames[].support` 重建：
+重心转移的唯一判定是 climbing-pose-tracking 已写入 `biomech.events` 的结果。渲染器不读取 `frames[].support` 重建事件，也不另用 `transfer_min_disp` 或支撑消抖制造第二套判定：
 
-1. 每只手脚独立做进入/离开消抖，时长取 `analysis.debounce.on_s/off_s`（默认各 0.2 s）；缺帧保持原状态，短抖动不翻转。
-2. 每个「有支撑 → 离开 → 重新支撑」区间独立成事件，不与其他肢体合并。前后支撑数都为 3 才标「三点平衡转移」，否则标「重心转移」。
-3. 起止都有 CoM，且位移达到 `biomech.params.transfer_min_disp`（缺省 0.08 身位）才显示；dx/dy/disp 均以身位计。
-4. 映射到输出时间后按先后排队，单卡显示 0.8–3.0 s；前一张为后一张让位，不再把重叠证据合成长窗口。片尾不足 0.45 s 时不放不可读残卡。
+1. 原样保留事件的 `kind/state_before/state_after/moved/dx/dy/disp/dur`；`three_point_transfer` 仅翻译为「三点平衡转移」，`weight_shift` 仅翻译为「重心转移」。
+2. 只按事件与当前源窗口的时间交集取舍；不再判支撑数、位移阈值或动作名称。
+3. 映射到输出时间后，`analysis.debounce.on_s/off_s` 只控制卡片提前量与卡片间隔，单卡显示 0.8–3.0 s；前一张为后一张让位。
+4. 片尾不足 0.45 s 时不放不可读残卡。这是可读性处理，不删除或改写上游的生物力学事实。
 
 ## 迁移边界与核对
 

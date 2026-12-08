@@ -4,6 +4,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -13,6 +14,9 @@ TECHNIQUES = CAPS / "climbing-pose-tracking" / "tests" / "fixtures" / "technique
 BIOMECH = CAPS / "climbing-pose-tracking" / "tests" / "fixtures" / "biomech.good.json"
 HOLDS = CAPS / "climbing-grip-contact" / "tests" / "fixtures" / "holds.valid.json"
 CONTACTS = CAPS / "climbing-grip-contact" / "tests" / "fixtures" / "contacts.valid.jsonl"
+sys.path.insert(0, str(SKILL / "scripts"))
+import crux_common  # noqa: E402
+import review  # noqa: E402
 
 
 def evidence(status, hold_id=96):
@@ -74,6 +78,31 @@ class ReviewCliTest(unittest.TestCase):
             self.assertGreater(dyno["review"]["unknown_frames"], 0)
             self.assertEqual({ref["artifact"] for ref in dyno["evidence_refs"]},
                              {"techniques", "biomech", "holds", "contacts"})
+
+            contract_path = CAPS / "climbing-pose-tracking" / "contracts" / "techniques.schema.json"
+            contract = json.loads(contract_path.read_text(encoding="utf-8"))
+            contract["$defs"]["event"]["properties"]["air_s"]["minimum"] = 0.60
+            changed_contract = tmp / "techniques.schema.json"
+            changed_contract.write_text(json.dumps(contract), encoding="utf-8")
+            original_schema_path = crux_common.schema_path
+
+            def use_changed_contract(skill, name):
+                if skill == "climbing-pose-tracking" and name == "techniques":
+                    return changed_contract
+                return original_schema_path(skill, name)
+
+            reviewed_again = tmp / "reviewed-changed-contract.json"
+            argv = [
+                "--candidates", str(candidates_path), "--biomech", str(BIOMECH),
+                "--holds", str(holds_path), "--contacts", str(contacts_path),
+                "--output", str(reviewed_again),
+            ]
+            with mock.patch("crux_common.schema_path", side_effect=use_changed_contract):
+                self.assertEqual(review.main(argv), 0)
+            dyno_again = next(item for item in json.loads(
+                reviewed_again.read_text(encoding="utf-8"))["candidates"] if item["tech"] == "dyno")
+            self.assertEqual(dyno_again["review"]["status"], "insufficient_evidence")
+            self.assertFalse(dyno_again["review"]["dyno"]["sufficient"])
 
 
 if __name__ == "__main__":

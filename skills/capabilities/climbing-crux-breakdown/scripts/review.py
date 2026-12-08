@@ -6,7 +6,7 @@ import argparse
 from pathlib import Path
 import sys
 
-from crux_common import ContractError, load_json, load_jsonl, write_json
+from crux_common import ContractError, load_json, load_jsonl, validator, write_json
 
 
 LIMBS = ("lh", "rh", "lf", "rf")
@@ -14,6 +14,20 @@ LIMBS = ("lh", "rh", "lf", "rf")
 
 def in_window(frame: dict, candidate: dict) -> bool:
     return candidate["t0"] <= frame["t"] <= candidate["t1"]
+
+
+def dyno_event_sufficient(air_s, rise) -> bool:
+    """Validate the evidence with pose-tracking's event contract, not a second gate."""
+    if air_s is None or rise is None:
+        return False
+    document = {
+        "schema": "climbing_techniques_v1",
+        "source": {"biomech": "candidate evidence", "main_track_id": 0},
+        "fps": 30.0, "torso_px": 1.0, "from_t": 0.0, "phases": [],
+        "events": [{"name": "dyno", "t": 0.0, "side": "", "conf": 1.0,
+                    "air_s": air_s, "rise": rise}],
+    }
+    return validator("climbing-pose-tracking", "techniques").is_valid(document)
 
 
 def review_candidate(candidate: dict, biomech: dict, holds: dict, contacts: list[dict],
@@ -46,7 +60,7 @@ def review_candidate(candidate: dict, biomech: dict, holds: dict, contacts: list
             "air_s": air_s,
             "rise": rise,
             "gate": "techniques.events.air_s/rise",
-            "sufficient": bool(air_s is not None and 0.25 <= air_s <= 2.0 and rise is not None and rise > 1.0),
+            "sufficient": dyno_event_sufficient(air_s, rise),
         }
     ready = bool(pose_frames and contact_frames and route_hold_ids and not invalid_hold_ids)
     if dyno is not None:

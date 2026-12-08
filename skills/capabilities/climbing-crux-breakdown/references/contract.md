@@ -36,7 +36,7 @@
 
 - `0.25 <= air_s <= 2.0` 秒；
 - `rise > 1.0` 身位/s；
-- `refine.dyno.gate = techniques.events.air_s/rise` 且 `sufficient=true`。
+- `refine.dyno.gate = techniques.events.air_s/rise` 且 `sufficient=true`；`review.py` 直接用 climbing-pose-tracking 的 techniques 事件 schema 校验证据，不另存一套数值门。
 
 旧 director 的「逐帧双脚 off >= 0.20 s」已退役。接触里的双脚 off 只作旁证，unknown 不得升格为 off。门通过也不证明「双脚蹬墙起跳」：单脚起跳、扣点后荡出等命名边界要写进 `evidence.naming_boundary`，口播不得改写成没看到的动作。
 

@@ -19,6 +19,15 @@ from test_generator import make_project  # noqa: E402
 
 def prepare_analysis(root):
     beats = make_project(root)
+    biomech_path = root / "biomech.json"
+    biomech = json.loads(biomech_path.read_text(encoding="utf-8"))
+    biomech["events"] = [{
+        "t0": 1.0, "t1": 1.5, "dur": 0.5, "moved": ["rh"],
+        "dx": 0.3, "dy": -0.2, "disp": 0.5,
+        "state_before": "three_point", "state_after": "three_point",
+        "kind": "three_point_transfer",
+    }]
+    biomech_path.write_text(json.dumps(biomech), encoding="utf-8")
     beats.update({
         "style": "analysis",
         "tiles": "hidden",
@@ -78,6 +87,13 @@ class AnalysisGeneratorTests(unittest.TestCase):
             data = json.loads((out / "data.js").read_text(encoding="utf-8")[len("window.__EXPL = "):-1])
             self.assertEqual(data["tokens"]["schema"], "climbing_design_tokens_v1")
             self.assertEqual(data["analysis"]["techniques"]["phases"][0]["name"], "drop_knee")
+            events = data["analysis"]["events"]
+            self.assertEqual(len(events), 1)
+            self.assertEqual(events[0]["kind"], "three_point_transfer")
+            self.assertEqual(events[0]["moved"], ["rh"])
+            self.assertEqual(events[0]["state_before"], "three_point")
+            self.assertEqual(events[0]["state_after"], "three_point")
+            self.assertEqual(events[0]["label"], "三点平衡转移")
             html = (out / "index.html").read_text(encoding="utf-8")
             self.assertIn('id="analysis-panels"', html)
             self.assertIn('id="tech-now"', html)

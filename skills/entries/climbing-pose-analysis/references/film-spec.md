@@ -21,7 +21,7 @@
 | 接触三态 | 左手/右手/左脚/右脚接触、离开、未知与关节圈 | contacts 每帧四肢状态 | on/off/unknown 原样；未知不是离开 |
 | 三点平衡状态机 | 顶部状态 pill 与支撑数 | biomech `state`、`n_support` | 三点平衡=三肢支撑；无姿态不是 idle |
 | 支撑三角 | 支撑多边形/三角与重心内外 | biomech `support_poly` | 这是支撑判定代理，不与接触三态混称 |
-| 重心转移事件 | 「三点平衡转移」或「重心转移」事件卡 | 渲染器按逐肢 support 消抖重算 | 逐肢独立事件，不合并成长窗口；排队显示 |
+| 重心转移事件 | 「三点平衡转移」或「重心转移」事件卡 | climbing-pose-tracking 的 `biomech.events` | 渲染只翻译并排队显示，不重判生物力学 |
 | 技术动作面板 | 当前持续动作或最近事件，兜底常规攀爬 | techniques phases/events | 持续相位优先，事件回看 6 s |
 | 语音字幕 | 教练原声逐条字幕与术语高亮 | transcribe cues/terms + 原声 WAV | 一次一条；文本不改写，高亮不跨条 |
 
@@ -34,7 +34,7 @@
 | `speed` | 1.0 | 整片原速；beats 的 min/max 都为 1.0，避免入口规格被 flow 再慢放 |
 | `tail_s` | 1.0 s | 片尾定格；当前渲染契约固定值，核验时长必须把它算入 |
 | `com_trail_s` | 2.5 s | 重心轨迹回看长度；CLI `--com-trail-s`，允许 0.5–5.0 |
-| `debounce.on_s/off_s` | 0.2 / 0.2 s | 事件显示的逐肢支撑消抖；CLI `--on-s` / `--off-s`，不是上游支撑阈值 |
+| `debounce.on_s/off_s` | 0.2 / 0.2 s | 事件卡的提前量与卡片间隔；CLI `--on-s` / `--off-s`，不是上游支撑阈值，也不重算事件 |
 | `technique_recent_s` | 6.0 s | 无持续相位时最近技术事件的回看窗口 |
 | `event_min_s/max_s` | 0.8 / 3.0 s | 单张事件卡的可读时长；新事件到来时前卡让位 |
 | `caption_max_s` | 7.0 s | 末尾字幕延伸后的硬上限；超出就缩窗口，不拖长字幕 |

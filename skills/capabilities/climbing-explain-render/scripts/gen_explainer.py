@@ -132,7 +132,8 @@ def load_real_inputs(biomech_path, holds_path, contacts_path):
         frames.append(frame)
     stats = dict(biomech.get("stats") or {})
     stats.update({"fps": float(biomech["fps"]), "torso_px": float(biomech["torso_px"])})
-    analysis = {"frames": frames, "stats": stats, "params": biomech.get("params") or {}}
+    analysis = {"frames": frames, "stats": stats, "params": biomech.get("params") or {},
+                "events": list(biomech.get("events") or [])}
     adapted_holds = []
     for hold in holds_doc.get("holds", []):
         item = dict(hold)
@@ -858,8 +859,7 @@ def main():
     if a.style == "analysis":
         import analysis_style
         analysis_overlay = analysis_style.build_analysis(
-            frames_src, rows, fps, torso, an.get("params"), techniques,
-            beats, cues, FPS, dur,
+            rows, an.get("events"), techniques, beats, cues, FPS, dur,
         )
     boulder = None
     if a.style == "boulder":
