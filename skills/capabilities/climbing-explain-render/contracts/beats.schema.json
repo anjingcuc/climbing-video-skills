@@ -9,7 +9,7 @@
     "schema": {"const": "climbing_explain_beats_v1"},
     "crux_id": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$"},
     "kind": {"enum": ["explainer", "review"], "default": "explainer"},
-    "style": {"enum": ["explainer", "boulder"]},
+    "style": {"enum": ["explainer", "boulder", "analysis"]},
     "timing": {"const": "flow"},
     "window": {"$ref": "#/$defs/window"},
     "window_limits": {"$ref": "#/$defs/window"},
@@ -26,8 +26,16 @@
       "additionalProperties": {"$ref": "#/$defs/beat"}
     },
     "arrows": {"type": "array", "items": {"$ref": "#/$defs/arrow"}},
-    "magnify": {"type": "array", "items": {"type": "object"}}
+    "magnify": {"type": "array", "items": {"type": "object"}},
+    "analysis": {"$ref": "#/$defs/analysis"}
   },
+  "allOf": [
+    {
+      "if": {"properties": {"style": {"const": "analysis"}}, "required": ["style"]},
+      "then": {"required": ["analysis"]},
+      "else": {"not": {"required": ["analysis"]}}
+    }
+  ],
   "$defs": {
     "window": {
       "type": "array", "minItems": 2, "maxItems": 2,
@@ -71,6 +79,52 @@
         {"$ref": "#/$defs/focus"},
         {"type": "string", "pattern": "^(?:hold:[0-9]+|inf_(lh|rh|lf|rf)_[0-9]+)$"},
         {"type": "object", "additionalProperties": false, "required": ["dx", "dy"], "properties": {"dx": {"type": "number"}, "dy": {"type": "number"}}}
+      ]
+    },
+    "analysis": {
+      "type": "object", "additionalProperties": false,
+      "required": ["panels", "debounce", "arrow_track"],
+      "properties": {
+        "panels": {
+          "type": "object", "additionalProperties": false,
+          "required": ["contacts", "technique", "events", "com_trail", "support_polygon", "captions"],
+          "properties": {
+            "contacts": {"type": "boolean"},
+            "technique": {"type": "boolean"},
+            "events": {"type": "boolean"},
+            "com_trail": {"type": "boolean"},
+            "support_polygon": {"type": "boolean"},
+            "captions": {"type": "boolean"}
+          }
+        },
+        "debounce": {
+          "type": "object", "additionalProperties": false,
+          "required": ["on_s", "off_s"],
+          "properties": {
+            "on_s": {"type": "number", "minimum": 0, "maximum": 2},
+            "off_s": {"type": "number", "minimum": 0, "maximum": 2}
+          }
+        },
+        "com_trail_s": {"type": "number", "minimum": 0.5, "maximum": 5, "default": 2.5},
+        "arrow_track": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/analysis_arrow"}}
+      }
+    },
+    "analysis_arrow": {
+      "type": "object", "additionalProperties": false,
+      "required": ["cue", "kind", "t0", "t1"],
+      "properties": {
+        "cue": {"type": "string", "pattern": "^(?:hook|step1|step2|zoom|step3|principle|r0|r9|g[1-9][0-9]*|f[1-9][0-9]*)$"},
+        "kind": {"enum": ["force", "motion", "torque"]},
+        "from": {"$ref": "#/$defs/endpoint"},
+        "to": {"$ref": "#/$defs/endpoint"},
+        "motion": {"$ref": "#/$defs/focus"},
+        "label": {"type": "string", "maxLength": 80},
+        "t0": {"type": "number", "minimum": 0},
+        "t1": {"type": "number", "minimum": 0}
+      },
+      "allOf": [
+        {"if": {"properties": {"kind": {"const": "motion"}}, "required": ["kind"]}, "then": {"required": ["motion"], "not": {"anyOf": [{"required": ["from"]}, {"required": ["to"]}]}}},
+        {"if": {"properties": {"kind": {"enum": ["force", "torque"]}}, "required": ["kind"]}, "then": {"required": ["from", "to"]}}
       ]
     },
     "arrow": {
