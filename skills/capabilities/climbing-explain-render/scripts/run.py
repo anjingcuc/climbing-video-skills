@@ -172,6 +172,76 @@ def build_data(args: argparse.Namespace) -> None:
     print(f"build-data 完成：mode={args.mode} · narration_timed={timed}")
 
 
+def _source_delivery(data_path: Path) -> dict[str, Any]:
+    path = data_path.resolve().parent / DELIVERY_FILE
+    if not path.is_file():
+        return {}
+    value = _read_json(path)
+    if not isinstance(value, dict):
+        raise AdapterError(f"{DELIVERY_FILE} 必须是对象")
+    return value
+
+
+def _verify_prebuilt_renderer(out_dir: Path) -> None:
+    try:
+        html = (out_dir / "index.html").read_text(encoding="utf-8")
+    except OSError as exc:
+        raise AdapterError(f"final 人物门禁：无法读取 Three.js index.html：{exc}") from exc
+    integrated = (
+        "window.__CLIMBING_PREBUILT_GLB__" in html
+        and "GLTFLoader" in html
+        and "scene.json" in html
+        and (out_dir / "scene_assets" / "character.glb").is_file()
+    )
+    if not integrated:
+        raise AdapterError("final 人物门禁：Three.js 未接入 GLTFLoader + scene_assets/character.glb；procedural 只能 preview")
+
+
+def build_three(args: argparse.Namespace) -> None:
+    source_delivery = _source_delivery(args.data)
+    if args.mode == "final":
+        if source_delivery.get("mode") != "final" or not source_delivery.get("narration_enriched"):
+            raise AdapterError("final 口播门禁：data.js 不是 build-data --mode final 的 narration_timed 产物")
+        if Path(source_delivery.get("scene_path", "")).resolve() != args.scene.resolve():
+            raise AdapterError("final 身份门禁：build-data 与 build-three 的 scene 路径不一致")
+        scene_value = _load_scene(args.scene, "final")
+        scene_crux = scene_value.get("crux") or {}
+        scene_crux_id = str(scene_crux.get("crux_id") or scene_crux.get("id") or "")
+        if source_delivery.get("crux_id") != scene_crux_id:
+            raise AdapterError("final 身份门禁：scene/crux_id 与 build-data 不一致")
+    out_dir = args.out_dir.resolve()
+    argv = ["--data", str(args.data.resolve()), "--scene", str(args.scene.resolve()),
+            "--out-dir", str(out_dir)]
+    if args.character_assets is not None:
+        argv.extend(["--character-assets", str(args.character_assets.resolve())])
+    _run_internal("gen_anim3d.py", argv)
+    staged_scene = out_dir / "scene.json"
+    staged_value = _load_scene(staged_scene, args.mode)
+    if args.mode == "final" and not (out_dir / "narration_track.wav").is_file():
+        raise AdapterError("final 口播门禁：Three.js 项目缺少 narration_track.wav")
+    if args.mode == "final":
+        _verify_prebuilt_renderer(out_dir)
+    delivery = {
+        **source_delivery,
+        "mode": args.mode,
+        "scene_path": str(staged_scene),
+        "three_engine": "climbing-explain-render/scripts/gen_anim3d.py",
+        "three_data": str(args.data.resolve()),
+        "prebuilt_renderer_verified": args.mode == "final",
+        "avatar_parameters": staged_value.get("delivery", {}).get("avatar_parameters"),
+        "prebuilt_character": staged_value.get("delivery", {}).get("prebuilt_character"),
+        "scene_assets": "scene.json 与 glb_manifest.json 记录的独立 wall/holds/character GLB、附件和许可",
+        "render_gate": "hf check 0 error；逐 shot 抽帧与 verification.json 通过后才 render/mux",
+    }
+    _write_json(out_dir / DELIVERY_FILE, delivery)
+    manifest_path = out_dir / "glb_manifest.json"
+    manifest = _read_json(manifest_path)
+    manifest["character"]["prebuilt_renderer_verified"] = args.mode == "final"
+    _write_json(manifest_path, manifest)
+    print(f"build-three 完成：{out_dir} · mode={args.mode}")
+    print("下一步：用 scripts/hf.py check/snapshot；真实浏览器 verification 通过后才 render/mux。")
+
+
 def make_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="climbing-explain-render 的可选 Three.js 三维分支")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -189,6 +259,13 @@ def make_parser() -> argparse.ArgumentParser:
     data.add_argument("--hold", type=float, default=1.4)
     data.add_argument("--pad", type=float, default=0.8)
     data.add_argument("--mode", choices=("preview", "final"), default="preview")
+    three = sub.add_parser("build-three", help="data.js + scene.json → Three.js 与分资产 GLB 清单")
+    three.add_argument("--data", required=True, type=Path)
+    three.add_argument("--scene", required=True, type=Path)
+    three.add_argument("--out-dir", required=True, type=Path)
+    three.add_argument("--character-assets", type=Path, default=None,
+                       help="人物基础资产包；缺省回退 CLIMBING_CHARACTER_ASSETS")
+    three.add_argument("--mode", choices=("preview", "final"), default="preview")
     return parser
 
 
@@ -200,6 +277,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "build-data":
             build_data(args)
+        elif args.command == "build-three":
+            build_three(args)
         return 0
     except (AdapterError, OSError, SceneContractError, ValueError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
