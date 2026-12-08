@@ -1,0 +1,89 @@
+import copy
+import json
+import unittest
+from pathlib import Path
+
+import jsonschema
+
+SKILL = Path(__file__).resolve().parents[1]
+CAPS = SKILL.parent
+FIXTURES = SKILL / "tests" / "fixtures"
+
+
+def load_json(path):
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def validate_json(instance, schema_path):
+    jsonschema.Draft202012Validator(load_json(schema_path)).validate(instance)
+
+
+class DesignTokenTests(unittest.TestCase):
+    def test_tokens_are_machine_readable_and_default_tiles_clear_source_bar(self):
+        tokens = load_json(SKILL / "assets" / "tokens.json")
+        self.assertEqual(tokens["schema"], "climbing_design_tokens_v1")
+        self.assertEqual(tokens["tiles"], "top-right")
+        self.assertEqual(tokens["typography"]["primary"], 30)
+        self.assertEqual(tokens["typography"]["secondary"], 24)
+        tiles = tokens["layout"]["tiles"]["top_right"]
+        bar = tokens["layout"]["principle_bar"]
+        overlap_w = min(tiles["right"], bar["right"]) - max(tiles["left"], bar["left"])
+        overlap_h = min(tiles["bottom"], bar["bottom"]) - max(tiles["top"], bar["top"])
+        self.assertTrue(overlap_w <= 0 or overlap_h <= 0)
+
+    def test_reference_and_templates_consume_the_same_token_file(self):
+        reference = (SKILL / "references" / "design-tokens.md").read_text(encoding="utf-8")
+        self.assertIn("assets/tokens.json", reference)
+        self.assertIn('"tiles": "top-right"', reference)
+        for name in ("explainer_template.html", "explainer_boulder_template.html"):
+            template = (SKILL / "assets" / name).read_text(encoding="utf-8")
+            self.assertIn("D.tokens", template)
+            self.assertNotIn('beats.get("tiles", "bottom-left")', template)
+
+
+class SegmentContractTests(unittest.TestCase):
+    def test_valid_beats_and_segment_fixtures_pass(self):
+        beats = load_json(FIXTURES / "beats.valid.json")
+        segment = load_json(FIXTURES / "segment.valid.json")
+        validate_json(beats, SKILL / "contracts" / "beats.schema.json")
+        validate_json(segment, SKILL / "contracts" / "segment.schema.json")
+
+    def test_invalid_beats_and_segment_fixtures_fail(self):
+        for name, schema in (("beats.invalid.json", "beats.schema.json"),
+                             ("segment.invalid.json", "segment.schema.json")):
+            with self.subTest(name=name), self.assertRaises(jsonschema.ValidationError):
+                validate_json(load_json(FIXTURES / name), SKILL / "contracts" / schema)
+
+    def test_segment_rejects_non_monotonic_claim_and_foreign_branch(self):
+        segment = load_json(FIXTURES / "segment.valid.json")
+        for update in ({"source_time_monotonic": False}, {"branch": "three_d"}):
+            bad = copy.deepcopy(segment)
+            bad.update(update)
+            with self.subTest(update=update), self.assertRaises(jsonschema.ValidationError):
+                validate_json(bad, SKILL / "contracts" / "segment.schema.json")
+
+
+class UpstreamFixtureTests(unittest.TestCase):
+    def test_pose_contract_fixtures(self):
+        schema = CAPS / "climbing-pose-tracking" / "contracts" / "biomech.schema.json"
+        validate_json(load_json(CAPS / "climbing-pose-tracking" / "tests" / "fixtures" / "biomech.good.json"), schema)
+        with self.assertRaises(jsonschema.ValidationError):
+            validate_json(load_json(CAPS / "climbing-pose-tracking" / "tests" / "fixtures" / "biomech.bad.json"), schema)
+
+    def test_contact_contract_fixtures(self):
+        schema = CAPS / "climbing-grip-contact" / "contracts" / "contacts.schema.json"
+        validator = jsonschema.Draft202012Validator(load_json(schema))
+        for name, valid in (("contacts.valid.jsonl", True), ("contacts.invalid.jsonl", False)):
+            rows = [json.loads(line) for line in (CAPS / "climbing-grip-contact" / "tests" / "fixtures" / name).read_text(encoding="utf-8").splitlines() if line.strip()]
+            errors = [error for row in rows for error in validator.iter_errors(row)]
+            self.assertEqual(not errors, valid, name)
+
+    def test_narration_contract_fixtures(self):
+        schema = CAPS / "climbing-narration" / "contracts" / "narration_timed.schema.json"
+        validate_json(load_json(CAPS / "climbing-narration" / "tests" / "fixtures" / "narration_timed.valid.json"), schema)
+        with self.assertRaises(jsonschema.ValidationError):
+            validate_json(load_json(CAPS / "climbing-narration" / "tests" / "fixtures" / "narration_timed.invalid.json"), schema)
+
+
+if __name__ == "__main__":
+    unittest.main()

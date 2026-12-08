@@ -1,0 +1,21 @@
+{
+  "schema": "climbing_explain_segment_v1",
+  "crux_id": "../escape",
+  "branch": "real",
+  "style": "explainer",
+  "timing": "flow",
+  "video": {
+    "path": "../final.mp4",
+    "sha256": "not-a-sha256",
+    "duration": -3.0,
+    "width": 1080,
+    "height": 1920,
+    "fps": 30.0
+  },
+  "beats": "beats.json",
+  "tokens": {"schema": "climbing_design_tokens_v1", "tiles": "bottom-left"},
+  "hyperframes": {"version": "0.8.6"},
+  "source_time_monotonic": false,
+  "n_frames": 0,
+  "segments": []
+}

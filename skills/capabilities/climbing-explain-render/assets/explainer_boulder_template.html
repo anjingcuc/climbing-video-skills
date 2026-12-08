@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <script src="gsap.min.js"></script>
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      @font-face { font-family: "Microsoft YaHei"; src: local("Microsoft YaHei"); }
+      @font-face { font-family: "PingFang SC"; src: local("PingFang SC"); }
+      @font-face { font-family: "Consolas"; src: local("Consolas"); }
+      html, body { margin: 0; width: 1080px; height: 1920px; overflow: hidden; background: #000; }
+      body { font-family: "Microsoft YaHei", "PingFang SC", sans-serif; }
+      .num { font-family: "Consolas", monospace; font-variant-numeric: tabular-nums; }
+      #stage { position: absolute; inset: 0; overflow: hidden; background: #000; }
+      /* the footage is re-timed upstream; it only ever plays by time, never seeked by script */
+      #film { position: absolute; display: block; }
+      #ov { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; overflow: visible; --aw: 13px; --hw: 25px; }
+
+      /* 抱石风格的叠加层：岩点轮廓高亮、琥珀发力箭头 / 青色位移箭头、深底标签。没有骨架。 */
+      .hl-under { fill: none; stroke: rgba(4,8,14,0.42); stroke-width: 9; stroke-linejoin: round; }
+      .hl-line { stroke-width: 4; stroke-linejoin: round; }
+      .hl-line.target { stroke: #ffd35c; fill: rgba(255,211,92,0.16); }
+      .hl-line.origin, .hl-line.support { stroke: #5ce4ff; fill: rgba(92,228,255,0.16); }
+      .hl-line.void { fill: none; }
+      .halo-shaft { stroke: rgba(4,8,14,0.70); stroke-linecap: round; stroke-width: var(--hw); }
+      .halo-head { fill: rgba(4,8,14,0.80); }
+      .shaft { stroke-linecap: round; stroke-width: var(--aw); }
+      .shaft.force, .head.force { stroke: #ffd35c; fill: #ffd35c; }
+      .shaft.motion, .head.motion { stroke: #5ce4ff; fill: #5ce4ff; }
+      .lb-bg { fill: rgba(8,13,20,0.94); }
+      .lb-line { fill: none; stroke-width: 2; }
+      .lb-line.force { stroke: #ffd35c; }
+      .lb-line.motion { stroke: #5ce4ff; }
+      .lb-t { font-family: "Microsoft YaHei", "PingFang SC", sans-serif; font-weight: 700; letter-spacing: 0;
+        text-anchor: middle; dominant-baseline: central; }
+      .lb-t.force { fill: #ffd35c; }
+      .lb-t.motion { fill: #5ce4ff; }
+
+      /* 顶部纵向堆叠带：技术卡 → [N 点支撑 | 原片时间/速度] → 原理条；整体随 top_offset 下移 */
+      #hud { position: absolute; inset: 0; pointer-events: none; }
+      #top { position: absolute; left: 0; top: {{HUD_TOP}}px; width: 1080px; }
+      .card { position: absolute; left: {{MARGIN_X}}px; top: {{CARD_Y}}px; height: {{CARD_H}}px; }
+      .card-in {
+        height: 100%; padding: 24px 30px; border-radius: 24px; background: rgba(7,22,43,0.80);
+        border: 2px solid rgba(255,211,92,0.70); backdrop-filter: blur(8px);
+      }
+      .card-t { font-size: var(--fs-boulder-title); font-weight: 700; line-height: 84px; color: #eff6fb; letter-spacing: 0; white-space: nowrap; }
+      .card-s { font-size: var(--fs-b); line-height: 32px; color: rgba(190,210,224,0.95); margin-top: 8px; white-space: nowrap; }
+      .pill { position: absolute; height: 48px; border-radius: 999px; display: flex; align-items: center; white-space: nowrap; }
+      #support {
+        left: {{MARGIN_X}}px; top: {{ROW_Y}}px; gap: 12px; padding: 0 22px;
+        background: rgba(7,22,43,0.72); border: 1px solid rgba(92,255,138,0.62);
+        font-size: var(--fs-boulder-support); font-weight: 700; color: #eff6fb;
+      }
+      #support .dot { width: 14px; height: 14px; border-radius: 50%; background: #5cff8a; flex: none; }
+      #speed {
+        right: {{MARGIN_X}}px; top: {{ROW_Y}}px; width: 360px; justify-content: center; gap: 14px; padding: 0 20px;
+        background: rgba(8,13,20,0.72); border: 1px solid rgba(255,255,255,0.14);
+        font-size: var(--fs-b); color: #cfe1ee;
+      }
+      #speed.hidden { display: none; }
+      #speed-v { font-weight: 700; color: #ffd35c; padding-left: 14px; border-left: 1px solid rgba(255,255,255,0.18); }
+      .principle { position: absolute; }
+      .principle-in {
+        padding: 20px 30px; border-radius: 16px; background: rgba(7,22,43,0.91);
+        border: 2px solid rgba(92,228,255,0.67); border-left: 10px solid #5ce4ff;
+      }
+      .pr-t { font-size: var(--fs-boulder-principle); font-weight: 700; line-height: 50px; color: #f5fafd; white-space: nowrap; }
+      .pr-c { font-size: var(--fs-b); line-height: 34px; color: rgba(186,208,224,0.96); white-space: nowrap; }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="main" data-start="0" data-duration="{{DUR}}" data-width="1080" data-height="1920" data-fps="30">
+      <div id="stage" data-layout-allow-overflow>
+        <video id="film" class="clip" src="retimed.mp4" muted playsinline data-start="0" data-duration="{{DUR}}" data-track-index="0"
+          style="left: {{FX}}px; top: {{FY}}px; width: {{FW}}px; height: {{FH}}px"></video>
+        <svg id="ov" class="clip" data-layout-allow-overflow data-layout-allow-overlap data-start="0" data-duration="{{DUR}}" data-track-index="2"
+          width="1080" height="1920" viewBox="0 0 1080 1920">
+          <g id="g-hl">{{HL}}</g>
+          <g id="g-ar">{{ARROWS}}</g>
+          <g id="g-lb">{{LABELS}}</g>
+        </svg>
+      </div>
+      <audio id="narration" src="narration_track.wav" data-start="0" data-duration="{{ADUR}}" data-track-index="1"></audio>
+
+      <div id="hud" class="clip" data-start="0" data-duration="{{DUR}}" data-track-index="3" style="pointer-events: none">
+        <div id="top" data-layout-allow-overflow data-layout-allow-overlap>
+          <div id="support" class="pill" data-layout-allow-overflow><span class="dot"></span><span id="support-t">·</span></div>
+          <div id="speed" class="pill" data-layout-allow-overflow><span>原片</span><span id="tc" class="num">--:--.-</span><span id="speed-v">·</span></div>
+          {{PRINCIPLE}}
+          {{CARDS}}
+        </div>
+      </div>
+    </div>
+
+    <script src="data.js"></script>
+    <script>
+      window.__timelines = window.__timelines || {};
+      const D = window.__EXPL;
+      const T = D.tokens;
+      const tokenStyle = document.documentElement.style;
+      tokenStyle.setProperty("--fs-boulder-title", T.typography.boulder_title + "px");
+      tokenStyle.setProperty("--fs-boulder-principle", T.typography.boulder_principle + "px");
+      tokenStyle.setProperty("--fs-boulder-support", T.typography.boulder_support + "px");
+      tokenStyle.setProperty("--fs-b", T.typography.secondary + "px");
+      const B = D.boulder;
+      const FPS = D.fps, N = D.n, DUR = D.dur;
+      const $ = (id) => document.getElementById(id);
+      // 章节带让位：顶部面板整体下移（标签的避让矩形在 Python 里按同一位移预留）
+      $("top").style.top = (Number(D.top_offset) || 0) + "px";
+      const ov = $("ov");
+      ov.style.setProperty("--aw", B.arrow_w + "px");
+      ov.style.setProperty("--hw", B.halo_w + "px");
+      if (!B.speed_pill) $("speed").classList.add("hidden");
+      const hlEls = B.highlights.map((h, i) => $("hl" + i));
+      const arEls = B.arrows.map((a) => ({
+        g: $("ar" + a.id), hs: $("ar" + a.id + "-hs"), hh: $("ar" + a.id + "-hh"),
+        s: $("ar" + a.id + "-s"), h: $("ar" + a.id + "-h") }));
+      const lbEls = B.arrows.map((a) => (a.label && a.home) ? $("lb" + a.id) : null);
+      const GROW = B.grow_s, FADE = B.fade_out_s, HL_FADE = B.hl_fade_s, LB_IN = B.label_fade_in_s;
+      const tcEl = $("tc"), spdEl = $("speed-v"), supEl = $("support-t");
+      let lastTc = "", lastSpd = "", lastN = null;
+
+      function clamp01(v) { return Math.max(0, Math.min(1, v)); }
+      function fmt(t) {
+        const m = Math.floor(t / 60), s = t - m * 60;
+        return String(m).padStart(2, "0") + ":" + s.toFixed(1).padStart(4, "0");
+      }
+      function beatOf(t) {
+        for (const s of D.seg) if (t >= s.t0 && t < s.t1) return s;
+        return D.seg[D.seg.length - 1];
+      }
+      // 标签在段中点放一次（home）；身体移到它下面才沿箭头反向重放（moves = [[fi0, fi1, x, y]]）
+      function labelAt(a, fi) {
+        for (const r of a.moves || []) if (fi >= r[0] && fi <= r[1]) return [r[2], r[3]];
+        return a.home;
+      }
+      // 箭头 = 深色描边打底 + 彩色线与头部；头部 35×20（随 arrow_scale），线宽 13（随 arrow_scale）
+      function drawArrow(e, p0, tip, a) {
+        const dx = tip[0] - p0[0], dy = tip[1] - p0[1], len = Math.hypot(dx, dy);
+        const show = len >= 1 ? 1 : 0;
+        e.s.setAttribute("opacity", show); e.h.setAttribute("opacity", show);
+        e.hs.setAttribute("opacity", show); e.hh.setAttribute("opacity", show);
+        if (!show) return;
+        const ux = dx / len, uy = dy / len;
+        const sc = Math.min(1, len / B.head_len);        // a short arrow has a shorter head
+        const hl = B.head_len * sc, hw = B.head_half * sc;
+        const bx = tip[0] - ux * hl, by = tip[1] - uy * hl;   // centre of the head's base
+        const px = -uy, py = ux;
+        e.s.setAttribute("x1", p0[0]); e.s.setAttribute("y1", p0[1]);
+        e.s.setAttribute("x2", bx - ux * 2); e.s.setAttribute("y2", by - uy * 2);
+        e.h.setAttribute("points", tip[0] + "," + tip[1] + " " +
+          (bx + px * hw) + "," + (by + py * hw) + " " + (bx - px * hw) + "," + (by - py * hw));
+        const hx = bx - ux * 3, hy = by - uy * 3, hhw = hw + 5;
+        e.hs.setAttribute("x1", p0[0]); e.hs.setAttribute("y1", p0[1]);
+        e.hs.setAttribute("x2", hx); e.hs.setAttribute("y2", hy);
+        e.hh.setAttribute("points", tip[0] + "," + tip[1] + " " +
+          (hx + px * hhw) + "," + (hy + py * hhw) + " " + (hx - px * hhw) + "," + (hy - py * hhw));
+      }
+
+      function draw() {
+        const t = Math.max(0, Math.min(DUR - 1e-3, proxy.t));
+        // hyperframes renders at exact 1/FPS timestamps: frame n <-> t = n/FPS
+        const fi = Math.min(N - 1, Math.round(t * FPS));
+        for (let i = 0; i < B.highlights.length; i++) {
+          const h = B.highlights[i];
+          hlEls[i].setAttribute("opacity", (clamp01((t - h.t0) / HL_FADE) * clamp01((h.t1 - t) / HL_FADE)).toFixed(3));
+        }
+        for (let i = 0; i < B.arrows.length; i++) {
+          const a = B.arrows[i], e = arEls[i], L = lbEls[i];
+          const k = fi - a.f0;
+          const s = (k >= 0 && k < a.s.length) ? a.s[k] : null;      // null = 收起（肢体离点 / 位移太小）
+          if (!s) { e.g.setAttribute("opacity", 0); if (L) L.setAttribute("opacity", 0); continue; }
+          // 亮起后 GROW 秒内从起点长到终点
+          const g = clamp01((t - a.light) / GROW), ease = 1 - (1 - g) * (1 - g);
+          const p0 = s[0], p1 = s[1];
+          drawArrow(e, p0, [p0[0] + (p1[0] - p0[0]) * ease, p0[1] + (p1[1] - p0[1]) * ease], a);
+          e.g.setAttribute("opacity", clamp01((a.t1 - t) / FADE).toFixed(3));
+          if (L) {
+            const p = labelAt(a, fi);
+            L.setAttribute("transform", "translate(" + p[0] + "," + p[1] + ")");
+            L.setAttribute("opacity", (clamp01((t - a.light) / LB_IN) * clamp01((a.t1 - t) / FADE)).toFixed(3));
+          }
+        }
+        // HUD：「N 点支撑」读数（0.2 s 中值消抖）与原片时间 / 速度
+        let run = null;
+        for (const c of B.contacts) { if (t >= c.t0 && t < c.t1) { run = c; break; } }
+        if (run && run.n !== lastN) { lastN = run.n; supEl.textContent = run.n + " 点支撑"; }
+        const tc = fmt(D.frames[fi].t);
+        if (tc !== lastTc) { lastTc = tc; tcEl.textContent = tc; }
+        const beat = beatOf(t);
+        const spd = beat.mode === "play"
+          ? (beat.speed >= 0.995 ? "原速" : (Math.round(beat.speed * 100) / 100).toFixed(2).replace(/0$/, "") + "× 慢放")
+          : (beat.beat === "tail" ? "结束定格" : "定格");
+        if (spd !== lastSpd) {
+          lastSpd = spd; spdEl.textContent = spd;
+          spdEl.style.color = beat.mode === "play" ? "#ffd35c" : "#7fd8ff";
+        }
+      }
+
+      const tl = gsap.timeline({ paused: true });
+      const proxy = { t: 0 };
+      tl.to(proxy, { t: DUR, duration: DUR, ease: "none", onUpdate: draw }, 0);
+      /* 原理条：principle 句起淡入，留到片尾 */
+      {{PRINCIPLE_TWEEN}}
+      tl.from("#support", { opacity: 0, y: -14, duration: 0.5, ease: "power3.out" }, 0.05);
+      tl.from("#speed", { opacity: 0, y: -14, duration: 0.5, ease: "power3.out" }, 0.15);
+      /* 技术卡：每句一张；退出动画之后补 tl.set(opacity 0)（gsap_exit_missing_hard_kill） */
+      {{CARD_TWEENS}}
+      draw();
+      window.__timelines["main"] = tl;
+    </script>
+  </body>
+</html>
