@@ -148,6 +148,9 @@ def cut_intervals(cut, clips):
                       if cut["in"] < t < (cut.get("out") if not tail else float("inf")))
     points = sorted(points)
     intervals = list(zip(points, points[1:]))
+    if any(t1 - t0 < 0.4 - 1e-6 for t0, t1 in intervals):
+        raise PlanError("%s 有短于 0.4 s 的切段；调整标注窗口，装配不允许不足 12 帧" %
+                        cut["source"])
     if tail:
         intervals.append((points[-1], None))
     return intervals

@@ -132,6 +132,15 @@ class BuildPlanCliTest(unittest.TestCase):
         chapter = next(c for c in plan["chapters"] if c["id"] in overlay_chapters)
         self.assertNotEqual(chapter["id"], "hook")
 
+    def test_subframe_annotation_window_is_rejected_before_writing_plan(self):
+        overlay = json.loads(self.overlay.read_text(encoding="utf-8"))
+        overlay["clips"][0]["t1"] = 10.2
+        self.overlay.write_text(json.dumps(overlay), encoding="utf-8")
+        result = self.run_cli(self.document())
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("0.4", result.stderr)
+        self.assertFalse(self.output.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

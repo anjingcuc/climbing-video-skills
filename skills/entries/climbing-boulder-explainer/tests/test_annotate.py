@@ -126,6 +126,7 @@ class AnnotateCliTest(unittest.TestCase):
         self.assertEqual(arrow["p0"], [562.0, 1000.0])
         self.assertEqual(arrow["p1"], [732.0, 1000.0])
         self.assertIn("右手", arrow["label"])
+        self.assertTrue(all(c["t1"] - c["t0"] >= 0.4 - 1e-9 for c in plan["clips"]))
 
     def test_tension_rejects_unknown_instead_of_treating_it_as_contact(self):
         rows = self.contacts.read_text(encoding="utf-8").splitlines()
@@ -158,7 +159,7 @@ class AnnotateCliTest(unittest.TestCase):
                 handle.write(json.dumps(row) + "\n")
         result = self.run_cli({
             "schema": "climbing_boulder_annotations_v1", "route_id": "black-v3", "src": "v01",
-            "flow": {"contact": [{"t0": 10.0, "t1": 10.2}]},
+            "flow": {"contact": [{"t0": 10.0, "t1": 10.5}]},
         })
         self.assertEqual(result.returncode, 0, result.stderr)
         plan = json.loads(self.output.read_text(encoding="utf-8"))

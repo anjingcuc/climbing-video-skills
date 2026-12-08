@@ -504,8 +504,12 @@ def annotate(notes, holds_doc, biomech, contacts, assets_dir, preferred_font=Non
     boundaries = {float(t) for spec in specs for t in (spec["t0"], spec["t1"])}
     for spec in specs:
         if spec["_kind"] in ("facing", "tension", "contact"):
-            boundaries.update(float(f["t"]) for f in contacts
-                              if spec["t0"] < float(f["t"]) < spec["t1"])
+            # chapter_plan_v1 的时间线段至少 12 帧（30 fps 下 0.4 s）。
+            # 只保留离本窗口终点也至少 0.4 s 的采样边界，末段不会缩成一两帧。
+            tick = float(spec["t0"]) + 0.4
+            while float(spec["t1"]) - tick >= 0.4 - 1e-9:
+                boundaries.add(round(tick, 3))
+                tick += 0.4
     boundaries = sorted(boundaries)
     clips, warnings = [], []
     assets_dir.mkdir(parents=True, exist_ok=True)
