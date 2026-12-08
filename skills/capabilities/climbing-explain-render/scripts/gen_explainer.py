@@ -68,7 +68,8 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 TEMPLATE = HERE.parent / "assets" / "explainer_template.html"
 BOULDER_TEMPLATE = HERE.parent / "assets" / "explainer_boulder_template.html"
-STYLES = ("explainer", "boulder")
+ANALYSIS_TEMPLATE = HERE.parent / "assets" / "overlay_template.html"
+STYLES = ("explainer", "boulder", "analysis")
 GSAP_ASSET = HERE.parent / "assets" / "gsap.min.js"
 TOKENS = json.loads((HERE.parent / "assets" / "tokens.json").read_text(encoding="utf-8"))
 FPS = 30
@@ -131,7 +132,7 @@ def load_real_inputs(biomech_path, holds_path, contacts_path):
         frames.append(frame)
     stats = dict(biomech.get("stats") or {})
     stats.update({"fps": float(biomech["fps"]), "torso_px": float(biomech["torso_px"])})
-    analysis = {"frames": frames, "stats": stats}
+    analysis = {"frames": frames, "stats": stats, "params": biomech.get("params") or {}}
     adapted_holds = []
     for hold in holds_doc.get("holds", []):
         item = dict(hold)
@@ -673,7 +674,8 @@ def finalize_segment(a, out, beats, data, principle_card, cues, hf_runner=None, 
     import hf
     meta = {
         "schema": "climbing_explain_segment_v1", "crux_id": data["crux"]["id"],
-        "branch": "real", "style": data.get("style", beats["style"]), "timing": data["timing"],
+        "branch": "analysis" if beats["style"] == "analysis" else "real",
+        "style": data.get("style", beats["style"]), "timing": data["timing"],
         "video": {"path": "final.mp4", "sha256": sha256_file(final), **media},
         "beats": "beats.json",
         "tokens": {"schema": TOKENS["schema"], "tiles": data["tiles"]},
@@ -705,6 +707,7 @@ def main():
     ap.add_argument("--render", action="store_true", help="after ffmpeg, run hf check+render and finalize the segment contract")
     ap.add_argument("--duration", type=float, default=None, help="cap final duration including the 1 s tail (short smoke renders)")
     ap.add_argument("--principle", default=None, help="optional principle.json; narration_timed.citation is the default source")
+    ap.add_argument("--tech", default=None, help="climbing-pose-tracking techniques.json (required for analysis)")
     ap.add_argument("--font", default=None, help="bold font for boulder label metrics; otherwise CLIMBING_BOLD_FONT")
     ap.add_argument("--ffprobe", default="ffprobe")
     ap.add_argument("--hold-labels", choices=("all", "narration", "none"), default="narration")
@@ -722,6 +725,8 @@ def main():
     style = a.style or beats.get("style") or "explainer"
     if a.style and beats.get("style") and a.style != beats["style"]:
         raise SystemExit("--style disagrees with beats.style")
+    if style == "analysis" and not a.tech:
+        raise SystemExit("--style analysis requires --tech techniques.json")
     beats = dict(beats)
     beats.update({"schema": "climbing_explain_beats_v1", "crux_id": crux["id"], "style": style})
     beats.setdefault("kind", "review" if timed.get("kind") == "review" else "explainer")
@@ -731,7 +736,8 @@ def main():
     beats.setdefault("tiles", TOKENS["tiles"])
     beats.setdefault("arrows", [])
     import jsonschema
-    jsonschema.Draft202012Validator(load(HERE.parent / "contracts" / "beats.schema.json")).validate(beats)
+    if style != "analysis":
+        jsonschema.Draft202012Validator(load(HERE.parent / "contracts" / "beats.schema.json")).validate(beats)
     a.style = style
     if a.font:
         import boulder_style
@@ -760,6 +766,14 @@ def main():
         cues = [dict(c, end=min(float(c["end"]), main_end)) for c in cues if float(c["start"]) < main_end]
         if not cues:
             raise SystemExit("--duration ends before the first cue")
+    techniques = None
+    if style == "analysis":
+        import analysis_style
+        beats = analysis_style.normalize_beats(beats, cues)
+        jsonschema.Draft202012Validator(load(HERE.parent / "contracts" / "beats.schema.json")).validate(beats)
+        techniques = load(a.tech)
+        if techniques.get("schema") != "climbing_techniques_v1":
+            raise SystemExit("--tech must be climbing_techniques_v1")
     frames_src, fps, torso = an["frames"], an["stats"]["fps"], an["stats"]["torso_px"]
     fw, fh = route["image_size"]
     out = Path(a.out_dir)
@@ -831,12 +845,22 @@ def main():
             "fi": fi, "t": round(src_t, 3), "k": k, "com": com,
             "c": {k_: {"s": (ev.get(k_) or {}).get("status"), "h": (ev.get(k_) or {}).get("hold_id")}
                   for k_ in ("lh", "rh", "lf", "rf")},
+            "support": fr.get("support"), "support_poly": fr.get("support_poly"),
+            "state": fr.get("state"), "n_support": fr.get("n_support"),
+            "com_in_support": fr.get("com_in_support"),
             "cam": [round(cam[n][0], 1), round(cam[n][1], 1), round(cam[n][2], 1)],
             "seg": si,
         })
 
     # boulder style: every arrow and label is precomputed and gated here, before the
     # footage is rendered (the gates need only the per-frame payload)
+    analysis_overlay = None
+    if a.style == "analysis":
+        import analysis_style
+        analysis_overlay = analysis_style.build_analysis(
+            frames_src, rows, fps, torso, an.get("params"), techniques,
+            beats, cues, FPS, dur,
+        )
     boulder = None
     if a.style == "boulder":
         boulder = build_boulder_overlay(a, payload, cues, beats, holds, anchors, principle_card, crop,
@@ -894,7 +918,7 @@ def main():
                 for c in cues]
     # source time shown per output frame (for the timecode pill)
     data = {"fps": FPS, "dur": round(dur, 3), "n": len(payload), "frames": payload,
-            "timing": timing, "kind": kind, "tokens": TOKENS,
+            "timing": timing, "kind": kind, "tokens": TOKENS, "style": style,
             # arrow prominence multiplier (canvas px): wide shots read as "no arrows" at 1.0
             "arrow_scale": round(float(beats.get("arrow_scale", 1.0)), 2),
             "seg": [{"beat": s["beat"], "mode": s["mode"], "t0": round(s["out_t0"], 3),
@@ -929,10 +953,16 @@ def main():
         # template applies to the whole top panel stack (room for a chapter band)
         data["boulder"] = boulder
         data["top_offset"] = int(max(0, a.hud_top))
+    if analysis_overlay is not None:
+        data["analysis"] = analysis_overlay
     (out / "data.js").write_text("window.__EXPL = " + json.dumps(data, ensure_ascii=False,
                                                                   separators=(",", ":")) + ";",
                                  encoding="utf-8")
-    if boulder is not None:
+    if analysis_overlay is not None:
+        import analysis_style
+        html = analysis_style.render_html(ANALYSIS_TEMPLATE, a, crux, (fw, fh), crop,
+                                          dur, float(cues[-1]["end"]))
+    elif boulder is not None:
         import boulder_style
         html = boulder_style.render_html(BOULDER_TEMPLATE.read_text(encoding="utf-8"), boulder, dur,
                                          float(cues[-1]["end"]), a.hud_top)
@@ -988,6 +1018,11 @@ def main():
                           "arrow_kinds": ["force", "motion"],
                           "arrow_anchor": "force: edge of the hold the limb is really on when the arrow lights up"},
             "note": "real footage + boulder-style hold highlights / arrows / labels; no skeleton, no 3D model"})
+    if analysis_overlay is not None:
+        meta["analysis"] = {"panels": analysis_overlay["panels"],
+                            "events": len(analysis_overlay["events"]),
+                            "arrow_track": len(analysis_overlay["arrow_track"]),
+                            "event_source": "per-limb debounced support stream"}
     meta["style"] = a.style
     (out / "meta.draft.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
     print("wrote", out / "index.html", "data.js, meta.draft.json")

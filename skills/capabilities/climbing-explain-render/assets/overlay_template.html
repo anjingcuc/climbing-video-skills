@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=1080, height=1920" />
+  <script src="gsap.min.js"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    @font-face { font-family: "Microsoft YaHei"; src: local("Microsoft YaHei"); }
+    @font-face { font-family: "PingFang SC"; src: local("PingFang SC"); }
+    html, body { width: 1080px; height: 1920px; overflow: hidden; background: #000; }
+    body { font-family: "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif; }
+    #stage, #cam, #film, #ov { position: absolute; }
+    #stage { inset: 0; overflow: hidden; }
+    #cam { left: 0; top: 0; transform-origin: 0 0; }
+    #ov { overflow: visible; }
+    .pill { position: absolute; top: 28px; padding: 12px 20px; border-radius: 999px;
+      background: var(--panel); color: var(--text); border: 1px solid var(--muted);
+      font-size: var(--fs-b); line-height: 1.2; }
+    #pill-title { left: 24px; max-width: 620px; font-weight: 800; }
+    #pill-state { right: 24px; display: flex; gap: 12px; align-items: center; }
+    #state-dot { width: 14px; height: 14px; border-radius: 50%; background: var(--muted); }
+    #state-sub { color: var(--muted); }
+    #analysis-panels { position: absolute; display: grid; grid-template-columns: 1fr 1fr;
+      gap: 18px; padding: 18px 22px; border-radius: 18px; background: var(--panel);
+      border: 1px solid var(--muted); color: var(--text); }
+    .panel-label { color: var(--muted); font-size: var(--fs-b); letter-spacing: 1px; margin-bottom: 10px; }
+    .limb-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .limb { display: flex; justify-content: space-between; gap: 12px; padding: 12px 14px;
+      border: 1.5px solid var(--muted); border-radius: 12px; font-size: var(--fs-b); }
+    .limb.on { border-color: var(--on); color: var(--on); }
+    .limb.off { border-color: var(--off); color: var(--off); border-style: dashed; }
+    .limb.unknown { color: var(--muted); border-style: dotted; }
+    #tech-now { font-size: var(--fs-a); font-weight: 800; color: var(--motion); margin-top: 18px; }
+    #tech-sub { font-size: var(--fs-b); color: var(--muted); margin-top: 12px; }
+    #event-card { position: absolute; padding: 14px 20px; border-radius: 14px;
+      background: var(--panel); border: 1px solid var(--on); opacity: 0; color: var(--text); }
+    #event-title { font-size: var(--fs-b); font-weight: 800; }
+    #event-sub { font-size: var(--fs-b); color: var(--muted); margin-top: 6px; }
+    #event-dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%;
+      background: var(--on); margin-right: 10px; }
+    #tech-follow { position: absolute; max-width: 300px; padding: 10px 16px; border-radius: 12px;
+      background: var(--panel); border: 1px solid var(--motion); color: var(--motion);
+      font-size: var(--fs-b); font-weight: 800; opacity: 0; white-space: nowrap; }
+    #speech-caption { position: absolute; text-align: center; color: var(--text);
+      font-size: var(--fs-a); font-weight: 600; line-height: 1.45; opacity: 0; }
+    #speech-caption .cap-inner { display: inline-block; padding: 14px 24px; border-radius: 14px;
+      background: var(--panel); }
+    .term { color: var(--on); font-weight: 800; }
+    #source-card { position: absolute; color: var(--text); opacity: 0; }
+    #source-card .inner { height: 100%; padding: 14px 20px; border-left: 6px solid var(--principle);
+      border-radius: 14px; background: var(--panel); }
+    #source-title { color: var(--principle); font-size: var(--fs-b); font-weight: 800; }
+    #source-text { display: inline; font-size: var(--fs-b); margin-left: 14px; }
+    #source-citation { color: var(--muted); font-size: var(--fs-b); margin-top: 6px; }
+  </style>
+</head>
+<body>
+  <div id="root" data-composition-id="main" data-start="0" data-duration="{{DUR}}"
+       data-width="1080" data-height="1920" data-fps="30">
+    <div id="stage" data-layout-allow-overflow>
+      <div id="cam" data-layout-allow-overflow data-layout-allow-overlap style="width:{{FW}}px;height:{{FH}}px">
+        <video id="film" class="clip" src="retimed.mp4" muted playsinline data-start="0"
+               data-duration="{{DUR}}" data-track-index="0"
+               style="left:{{CX}}px;top:{{CY}}px;width:{{CW}}px;height:{{CH}}px"></video>
+        <svg id="ov" class="clip" data-layout-allow-overflow data-layout-allow-overlap data-start="0"
+             data-duration="{{DUR}}" data-track-index="2" width="{{CW}}" height="{{CH}}"
+             viewBox="{{CX}} {{CY}} {{CW}} {{CH}}"
+             style="left:{{CX}}px;top:{{CY}}px;width:{{CW}}px;height:{{CH}}px">
+          <g id="g-support"></g><g id="g-skeleton"></g><g id="g-com"></g>
+          <g id="g-contacts"></g><g id="g-arrows"></g>
+        </svg>
+      </div>
+    </div>
+    <audio id="narration" src="narration_track.wav" data-start="0" data-duration="{{ADUR}}" data-track-index="1"></audio>
+    <div id="hud" class="clip" data-start="0" data-duration="{{DUR}}" data-track-index="3" style="pointer-events:none">
+      <div id="pill-title" class="pill">{{SERIES}} · {{LABEL}}</div>
+      <div id="pill-state" class="pill"><span id="state-dot"></span><span id="state-txt">等待姿态</span><span id="state-sub">—</span></div>
+      <div id="analysis-panels">
+        <div id="contacts-panel"><div class="panel-label">接触三态 CONTACT</div>
+          <div class="limb-grid">
+            <div class="limb unknown" id="contact-lh"><span>左手</span><span class="l-st">未知</span></div>
+            <div class="limb unknown" id="contact-rh"><span>右手</span><span class="l-st">未知</span></div>
+            <div class="limb unknown" id="contact-lf"><span>左脚</span><span class="l-st">未知</span></div>
+            <div class="limb unknown" id="contact-rf"><span>右脚</span><span class="l-st">未知</span></div>
+          </div>
+        </div>
+        <div id="technique-panel"><div class="panel-label">当前技术动作 TECHNIQUE</div>
+          <div id="tech-now">常规攀爬</div><div id="tech-sub">重心转移 · 三点平衡</div>
+        </div>
+      </div>
+      <div id="event-card"><div id="event-title"><span id="event-dot"></span><span id="event-text"></span></div><div id="event-sub"></div></div>
+      <div id="tech-follow"></div>
+      <div id="speech-caption"><div class="cap-inner" id="speech-text"></div></div>
+      <div id="source-card"><div class="inner"><span id="source-title">原理 · 来源</span><span id="source-text"></span><div id="source-citation"></div></div></div>
+    </div>
+  </div>
+  <script src="data.js"></script>
+  <script>
+    window.__timelines = window.__timelines || {};
+    const D = window.__EXPL, T = D.tokens, A = D.analysis;
+    const rootStyle = document.documentElement.style;
+    rootStyle.setProperty("--panel", T.palette.panel);
+    rootStyle.setProperty("--text", T.palette.text);
+    rootStyle.setProperty("--muted", T.palette.muted);
+    rootStyle.setProperty("--on", T.palette.contact_on);
+    rootStyle.setProperty("--off", T.palette.contact_off);
+    rootStyle.setProperty("--motion", T.palette.motion);
+    rootStyle.setProperty("--principle", T.palette.principle);
+    rootStyle.setProperty("--fs-a", T.typography.primary + "px");
+    rootStyle.setProperty("--fs-b", T.typography.secondary + "px");
+    const $ = id => document.getElementById(id);
+    function place(id, rect) {
+      const el = $(id), s = el.style;
+      s.left = rect.left + "px"; s.top = rect.top + "px";
+      s.width = (rect.right - rect.left) + "px"; s.height = (rect.bottom - rect.top) + "px";
+    }
+    place("analysis-panels", T.layout.analysis_panel);
+    place("event-card", T.layout.analysis_event);
+    place("speech-caption", T.layout.analysis_caption);
+    place("source-card", T.layout.principle_bar);
+    const FPS = D.fps, N = D.n, DUR = D.dur, CW = D.canvas[0], CH = D.canvas[1];
+    const AX = CW * D.anchor_x, AY = CH * D.anchor_y, SVGNS = "http://www.w3.org/2000/svg";
+    const BONES = [[5,6],[5,7],[7,9],[6,8],[8,10],[5,11],[6,12],[11,12],[11,13],[13,15],[12,14],[14,16]];
+    const LIMBS = [["lh",9,"左手"],["rh",10,"右手"],["lf",15,"左脚"],["rf",16,"右脚"]];
+    const KP = {lh:[9],rh:[10],lf:[15],rf:[16],hips:[11,12],shoulders:[5,6]};
+    const STATE = {four_point:"四点支撑",three_point:"三点平衡",two_point:"两点·动态",one_point:"单点·移动",no_support:"腾空 / 下放",idle:"地面"};
+    const TECH = {side_on:"侧身",heel_hook:"挂脚",cross_feet:"交叉脚",match_hands:"并手",straight_arm:"直臂休息",flagging:"旗式",drop_knee:"内扣膝",lock_off:"锁臂",knee_bar:"膝勾",high_step:"高脚",foot_swap:"换脚",cross_hands:"交叉手",rock_over:"压重心",dyno:"动态跳跃",mantle:"翻上"};
+    function svg(tag, attrs, parent) {
+      const el = document.createElementNS(SVGNS, tag);
+      Object.entries(attrs || {}).forEach(([k,v]) => el.setAttribute(k,v));
+      (parent || $("g-skeleton")).appendChild(el); return el;
+    }
+    const bones = BONES.map(() => svg("line", {stroke:T.palette.skeleton,"stroke-linecap":"round",opacity:.55}));
+    const joints = Array.from({length:17}, () => svg("circle", {fill:T.palette.text,opacity:.65}));
+    const supportPoly = svg("polygon", {fill:T.palette.motion,"fill-opacity":.10,stroke:T.palette.motion,"stroke-width":4,opacity:0}, $("g-support"));
+    const supportLine = svg("line", {stroke:T.palette.motion,"stroke-width":4,opacity:0}, $("g-support"));
+    const comTrail = svg("polyline", {fill:"none",stroke:T.palette.contact_on,"stroke-opacity":.55,"stroke-width":3,opacity:0}, $("g-com"));
+    const comHalo = svg("circle", {fill:T.palette.contact_on,opacity:.12}, $("g-com"));
+    const comDot = svg("circle", {fill:T.palette.contact_on,stroke:T.palette.text,"stroke-width":2.5}, $("g-com"));
+    const rings = LIMBS.map(() => svg("circle", {fill:"none","stroke-width":4,opacity:0}, $("g-contacts")));
+    const arrowEls = A.arrow_track.map((a,i) => {
+      const color = a.kind === "motion" ? T.palette.motion : a.kind === "torque" ? T.palette.torque : T.palette.force;
+      const marker = svg("marker", {id:"analysis-arrow-"+i,viewBox:"0 0 10 10",refX:8,refY:5,markerWidth:7.5,markerHeight:7.5,orient:"auto"}, $("g-arrows"));
+      svg("path", {d:"M0,0 L10,5 L0,10 z",fill:color}, marker);
+      const group = svg("g", {opacity:0}, $("g-arrows"));
+      const halo = svg("path", {fill:"none",stroke:T.palette.panel,"stroke-width":22,"stroke-linecap":"round"}, group);
+      const line = svg("path", {fill:"none",stroke:color,"stroke-width":T.typography.arrow_line,"stroke-linecap":"round","marker-end":"url(#analysis-arrow-"+i+")"}, group);
+      const label = svg("text", {fill:color,"font-size":T.typography.primary,"font-weight":800,"text-anchor":"middle",stroke:T.palette.panel,"stroke-width":8,"paint-order":"stroke"}, group);
+      return {group,halo,line,label};
+    });
+    function kpt(K,j) { return K && K[j] ? K[j] : null; }
+    function point(spec,K,F) {
+      if (spec === "com") return F.com || null;
+      if (spec === "body") {
+        const pts = (K || []).slice(5,17).filter(Boolean);
+        return pts.length ? [pts.reduce((s,p)=>s+p[0],0)/pts.length,pts.reduce((s,p)=>s+p[1],0)/pts.length] : null;
+      }
+      const ids = KP[spec] || [];
+      const pts = ids.map(j => kpt(K,j)).filter(Boolean);
+      return pts.length ? [pts.reduce((s,p)=>s+p[0],0)/pts.length,pts.reduce((s,p)=>s+p[1],0)/pts.length] : null;
+    }
+    function sideName(side) { return side === "l" ? " · 左" : side === "r" ? " · 右" : ""; }
+    function techniqueAt(sourceT) {
+      const phases = A.techniques.phases || [], events = A.techniques.events || [];
+      const active = phases.filter(p => sourceT >= p.t0-.1 && sourceT <= p.t1+.4).sort((a,b)=>b.t0-a.t0)[0];
+      if (active) return {name:active.name,side:active.side,sub:"持续 " + Math.max(0,Math.min(sourceT,active.t1)-active.t0).toFixed(1) + "s"};
+      const recent = events.filter(e => e.t <= sourceT && sourceT-e.t <= 6).sort((a,b)=>b.t-a.t)[0];
+      if (recent) return {name:recent.name,side:recent.side,sub:"上一动作 · " + Math.round(sourceT-recent.t) + "s 前"};
+      return null;
+    }
+    let lastTech = "", lastState = "";
+    function draw() {
+      const t = Math.max(0,Math.min(DUR-1e-3,proxy.t));
+      const fi = Math.min(N-1,Math.round(t*FPS)), F = D.frames[fi], K = F.k || [];
+      const cx = F.cam[0], cy = F.cam[1], wh = F.cam[2], scale = CH/wh, W = px => px/scale;
+      $("cam").style.transform = "translate("+(AX-cx*scale).toFixed(2)+"px,"+(AY-cy*scale).toFixed(2)+"px) scale("+scale.toFixed(5)+")";
+      BONES.forEach(([a,b],i) => {
+        const p=kpt(K,a),q=kpt(K,b),el=bones[i];
+        if (p&&q) { el.setAttribute("x1",p[0]);el.setAttribute("y1",p[1]);el.setAttribute("x2",q[0]);el.setAttribute("y2",q[1]);el.setAttribute("stroke-width",W(3.2));el.setAttribute("opacity",.55); }
+        else el.setAttribute("opacity",0);
+      });
+      joints.forEach((el,i) => { const p=kpt(K,i); if(p){el.setAttribute("cx",p[0]);el.setAttribute("cy",p[1]);el.setAttribute("r",W(4));el.setAttribute("opacity",.65);}else el.setAttribute("opacity",0); });
+      LIMBS.forEach(([nm,j],i) => {
+        const p=kpt(K,j),st=F.c[nm].s,el=rings[i],tile=$("contact-"+nm);
+        tile.className="limb "+st; tile.querySelector(".l-st").textContent=st==="on"?"接触":st==="off"?"离开":"未知";
+        if(!p){el.setAttribute("opacity",0);return;}
+        el.setAttribute("cx",p[0]);el.setAttribute("cy",p[1]);el.setAttribute("r",W(st==="on"?16:12));
+        el.setAttribute("stroke",st==="on"?T.palette.contact_on:st==="off"?T.palette.contact_off:T.palette.muted);
+        el.setAttribute("opacity",st==="unknown"?.45:.9);
+        if(st!=="on")el.setAttribute("stroke-dasharray",W(7)+" "+W(6));else el.removeAttribute("stroke-dasharray");
+      });
+      const poly=A.panels.support_polygon ? F.support_poly : null;
+      supportPoly.setAttribute("opacity",poly&&poly.length>=3?.8:0); supportLine.setAttribute("opacity",poly&&poly.length===2?.6:0);
+      if(poly&&poly.length>=3)supportPoly.setAttribute("points",poly.map(p=>p[0]+","+p[1]).join(" "));
+      if(poly&&poly.length===2){supportLine.setAttribute("x1",poly[0][0]);supportLine.setAttribute("y1",poly[0][1]);supportLine.setAttribute("x2",poly[1][0]);supportLine.setAttribute("y2",poly[1][1]);}
+      if(F.com){
+        comHalo.setAttribute("cx",F.com[0]);comHalo.setAttribute("cy",F.com[1]);comHalo.setAttribute("r",W(30));comHalo.setAttribute("opacity",.12);
+        comDot.setAttribute("cx",F.com[0]);comDot.setAttribute("cy",F.com[1]);comDot.setAttribute("r",W(12));comDot.setAttribute("opacity",.95);
+        comDot.setAttribute("fill",F.com_in_support===false?T.palette.contact_off:T.palette.contact_on);
+        if(A.panels.com_trail){let pts="";for(let i=Math.max(0,fi-Math.round(A.com_trail_s*FPS));i<=fi;i+=3){const c=D.frames[i].com;if(c)pts+=(pts?" ":"")+c[0].toFixed(1)+","+c[1].toFixed(1);}comTrail.setAttribute("points",pts);comTrail.setAttribute("stroke-width",W(3));comTrail.setAttribute("opacity",.8);}else comTrail.setAttribute("opacity",0);
+      }else{comHalo.setAttribute("opacity",0);comDot.setAttribute("opacity",0);comTrail.setAttribute("opacity",0);}
+      A.arrow_track.forEach((a,i) => {
+        const el=arrowEls[i];
+        if(t<a.t0||t>a.t1||!K.length){el.group.setAttribute("opacity",0);return;}
+        let p0,p1;
+        if(a.kind==="motion"){const F0=D.frames[Math.min(N-1,Math.round(a.t0*FPS))];p0=point(a.motion,F0.k,F0);p1=point(a.motion,K,F);if(p0&&p1&&Math.hypot(p1[0]-p0[0],p1[1]-p0[1])<W(26))p1=null;}
+        else{p0=point(a.from,K,F);p1=point(a.to,K,F);}
+        if(!p0||!p1){el.group.setAttribute("opacity",0);return;}
+        const fade=Math.max(0,Math.min(1,(t-a.t0)/.35))*Math.max(0,Math.min(1,(a.t1-t)/.25));el.group.setAttribute("opacity",fade);
+        let path="M "+p0[0]+" "+p0[1]+" L "+p1[0]+" "+p1[1];
+        if(a.kind==="torque"){const mx=(p0[0]+p1[0])/2,my=(p0[1]+p1[1])/2,dx=p1[0]-p0[0],dy=p1[1]-p0[1];path="M "+p0[0]+" "+p0[1]+" Q "+(mx-dy*.55)+" "+(my+dx*.55)+" "+p1[0]+" "+p1[1];}
+        el.line.setAttribute("d",path);el.halo.setAttribute("d",path);el.line.setAttribute("stroke-width",W(T.typography.arrow_line));el.halo.setAttribute("stroke-width",W(T.typography.arrow_line+12));
+        if(a.kind==="motion")el.line.setAttribute("stroke-dasharray",W(12)+" "+W(8));else el.line.removeAttribute("stroke-dasharray");
+        el.label.setAttribute("x",(p0[0]+p1[0])/2);el.label.setAttribute("y",(p0[1]+p1[1])/2-W(26));el.label.setAttribute("font-size",W(T.typography.primary));el.label.textContent=a.label||"";
+      });
+      const stateKey=F.state||"none";
+      if(stateKey!==lastState){lastState=stateKey;$("state-txt").textContent=STATE[stateKey]||"等待姿态";$("state-sub").textContent=F.state?String(F.n_support)+" 支撑":"—";$("state-dot").style.background=F.state?T.palette.contact_on:T.palette.muted;}
+      const tech=A.panels.technique?techniqueAt(F.t):null, techKey=tech?tech.name+tech.side+tech.sub:"none";
+      if(techKey!==lastTech){lastTech=techKey;$("tech-now").textContent=tech?(TECH[tech.name]||tech.name)+sideName(tech.side):"常规攀爬";$("tech-sub").textContent=tech?tech.sub:"重心转移 · 三点平衡";}
+      const follow=$("tech-follow"), shoulder=point("shoulders",K,F);
+      if(tech&&shoulder){const x=AX+(shoulder[0]-cx)*scale,y=AY+(shoulder[1]-cy)*scale-W(80)*scale;follow.textContent=(TECH[tech.name]||tech.name)+sideName(tech.side);follow.style.left=Math.max(20,Math.min(CW-320,x-120))+"px";follow.style.top=Math.max(340,Math.min(1100,y-90))+"px";follow.style.opacity=1;}else follow.style.opacity=0;
+      const event=A.panels.events?A.events.find(e=>t>=e.out_t0&&t<e.out_t1):null;
+      if(event){const limb=(LIMBS.find(x=>x[0]===event.limb)||[])[2]||"肢体",dirs=[event.dx<-.15?"左移":event.dx>.15?"右移":"",event.dy<-.15?"上升":event.dy>.15?"下降":""].filter(Boolean).join("·")||"重心调整";$("event-text").textContent=event.label+" · "+limb+"移动";$("event-sub").textContent=dirs+" "+event.disp.toFixed(2)+" 身位 · "+event.dur.toFixed(1)+"s";$("event-card").style.opacity=1;}else $("event-card").style.opacity=0;
+      const caption=A.panels.captions?A.captions.find(c=>t>=c.start&&t<c.end):null;
+      if(caption){$("speech-text").innerHTML=caption.html;$("speech-caption").style.opacity=1;}else $("speech-caption").style.opacity=0;
+      const principleCue=D.cues.find(c=>c.role==="principle");
+      if(D.principle&&principleCue&&t>=principleCue.start){$("source-text").textContent=D.principle.short||"";$("source-citation").textContent=D.principle.citation;$("source-card").style.opacity=1;}else $("source-card").style.opacity=0;
+    }
+    $("contacts-panel").style.display=A.panels.contacts?"block":"none";
+    $("technique-panel").style.display=A.panels.technique?"block":"none";
+    const tl=gsap.timeline({paused:true}),proxy={t:0};
+    tl.to(proxy,{t:DUR,duration:DUR,ease:"none",onUpdate:draw},0);
+    draw(); window.__timelines["main"]=tl;
+  </script>
+</body>
+</html>

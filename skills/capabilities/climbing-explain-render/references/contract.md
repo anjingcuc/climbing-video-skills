@@ -19,6 +19,7 @@
 - `speed.min/max` 是默认速度夹取，单拍可用 `min_speed/max_speed` 覆盖。
 - `beats.<role>.moment` 是原片秒，`at` 默认 0.6；label/sub/focus 控制 HUD，holds 控制 boulder 岩点高亮。
 - `arrows[]`：force/torque 写 from/to，motion 写 motion；`not_before` 可让 boulder 力箭头等待稳定接触。
+- `style=analysis` 时必须有 `analysis` 扩展位：`panels` 六键、`debounce.on_s/off_s`、至少一条 `arrow_track`；箭头轨规范化为 cue 内的输出秒，并派生基座 `arrows[]`。字段含义见 [analysis.md](analysis.md)。
 - `tiles` 缺省取 tokens 的 top-right；hidden 只用于不需要支撑瓦片的画面。bottom-left 不是合法契约值。
 - review 角色沿用 narration_timed 的 r0/gN/fN/r9；good/fix/info 各拍需要 label/source，fix 还需要 correct。
 
@@ -37,7 +38,7 @@ schema 管字段形状，`flow_retime.py` 另管跨拍承诺：moment 必须递�
 
 ## meta.json
 
-- `branch=real`、`style=explainer|boulder`、`timing=flow`。
+- 默认真实叠加是 `branch=real`、`style=explainer|boulder`；分析样式是 `branch=analysis`、`style=analysis`；两者都为 `timing=flow`，分支与样式必须匹配。
 - `video` 固定六字段 `path/sha256/duration/width/height/fps`；path 只能是 final.mp4，1080×1920。
 - `beats=beats.json`；`tokens` 记录 tokens schema 与实际 tiles；`hyperframes.version` 是 check/render 实际共用版本。
 - `source_time_monotonic=true` 是生成器核实过的承诺，不是作者手写的声明；发现回退会拒绝写 meta。

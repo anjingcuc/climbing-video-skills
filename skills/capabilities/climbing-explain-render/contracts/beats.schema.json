@@ -106,7 +106,7 @@
           }
         },
         "com_trail_s": {"type": "number", "minimum": 0.5, "maximum": 5, "default": 2.5},
-        "arrow_track": {"type": "array", "items": {"$ref": "#/$defs/analysis_arrow"}}
+        "arrow_track": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/analysis_arrow"}}
       }
     },
     "analysis_arrow": {
