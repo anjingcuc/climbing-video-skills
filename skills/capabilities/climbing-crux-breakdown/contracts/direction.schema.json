@@ -14,7 +14,11 @@
     "style": {"enum": ["explainer", "boulder"]},
     "manifest": {"$ref": "#/$defs/line"},
     "narration": {"$ref": "#/$defs/line"},
-    "crux": {"$ref": "#/$defs/line"},
+    "crux": {
+      "allOf": [{"$ref": "#/$defs/line"}],
+      "pattern": "^crux/[a-z][a-z0-9_]{0,63}\\.json$",
+      "description": "渲染所需原始难点对象的项目相对路径；旧 crux/plan/<id>/crux.json 已退役。"
+    },
     "beats": {"$ref": "#/$defs/line"},
     "segment": {"$ref": "#/$defs/line"},
     "window": {"$ref": "#/$defs/span"},

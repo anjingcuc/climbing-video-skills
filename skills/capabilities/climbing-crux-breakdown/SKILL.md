@@ -47,8 +47,8 @@ description: 难点精讲段：从姿态与接触证据生成候选、几何复�
      --output <项目>/crux/plan/<id>/direction.json [--style boulder] [--tiles top-right]
    ```
 
-   同目录得到 `crux.json` 与 `beats.json`。逐句补上有证据的箭头与 HUD 文案；不要改口播文本、音频或实测时长。
-9. **渲染与交回**：调用 `climbing-explain-render` 的 `gen_explainer.py`，传入本地副本、biomech、holds、contacts、narration_timed、上述 beats/crux，`--out-dir <项目>/segments/<id> --render`。只把含 `final.mp4/meta.json/beats.json` 的 ready 段交回入口写章节计划；本技能不装配草稿。
+   同目录得到 `beats.json`，原始难点对象写到 `<项目>/crux/<segment_id>.json`，`direction.crux` 记录 `crux/<segment_id>.json`。旧 `crux/plan/<id>/crux.json` 不再是新产物。逐句补上有证据的箭头与 HUD 文案；不要改口播文本、音频或实测时长。
+9. **渲染与交回**：调用 `climbing-explain-render` 的 `gen_explainer.py`，传入本地副本、biomech、holds、contacts、narration_timed、上述 beats 与 `<项目>/crux/<segment_id>.json`，`--out-dir <项目>/segments/<id> --render`。只把含 `final.mp4/meta.json/beats.json` 的 ready 段交回入口写章节计划；本技能不装配草稿。
 
 ## 契约
 

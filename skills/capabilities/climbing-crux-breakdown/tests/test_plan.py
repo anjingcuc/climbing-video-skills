@@ -55,6 +55,10 @@ class PlanCliTest(unittest.TestCase):
             schema = json.loads((SKILL / "contracts" / "direction.schema.json").read_text(encoding="utf-8"))
             Draft202012Validator(schema).validate(direction)
             self.assertEqual(direction["crux_id"], "crux_drop_knee")
+            self.assertEqual(direction["crux"], "crux/crux_drop_knee.json")
+            retired = copy.deepcopy(direction)
+            retired["crux"] = "crux.json"
+            self.assertFalse(Draft202012Validator(schema).is_valid(retired))
             self.assertEqual(direction["tokens"], {"schema": "climbing_design_tokens_v1", "tiles": "top-right"})
             moments = [cue["moment"] for cue in direction["cues"]]
             self.assertEqual(moments, sorted(moments))
@@ -68,7 +72,8 @@ class PlanCliTest(unittest.TestCase):
             beats = json.loads((output.parent / "beats.json").read_text(encoding="utf-8"))
             Draft202012Validator(json.loads(BEATS_SCHEMA.read_text(encoding="utf-8"))).validate(beats)
             self.assertEqual(beats["window"], [1.0, 3.0])
-            self.assertTrue((output.parent / "crux.json").exists())
+            self.assertTrue((tmp / "crux" / "crux_drop_knee.json").is_file())
+            self.assertFalse((output.parent / "crux.json").exists())
 
             pending = copy.deepcopy(manifest())
             pending["confirmation"]["status"] = "pending"
@@ -101,6 +106,9 @@ class PlanCliTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             direction = json.loads(output.read_text(encoding="utf-8"))
             self.assertEqual(direction["segment_id"], "review_crux_drop_knee")
+            self.assertEqual(direction["crux"], "crux/review_crux_drop_knee.json")
+            self.assertTrue((tmp / "crux" / "review_crux_drop_knee.json").is_file())
+            self.assertFalse((output.parent / "crux.json").exists())
             schema = json.loads((SKILL / "contracts" / "direction.schema.json").read_text(encoding="utf-8"))
             validator = Draft202012Validator(schema)
             validator.validate(direction)

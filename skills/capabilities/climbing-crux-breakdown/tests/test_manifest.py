@@ -87,7 +87,7 @@ class ManifestCliTest(unittest.TestCase):
             self.assertEqual(manifest["superseded"][0]["superseded_by"]["tech"], "side_on")
             self.assertTrue(manifest["superseded"][0]["evidence_refs"])
 
-            instance = tmp / "crux" / "plan" / "crux_side_on_start" / "crux.json"
+            instance = tmp / "crux" / "crux_side_on_start.json"
             exported = subprocess.run(
                 [sys.executable, str(SKILL / "scripts" / "export_manifest.py"), "instance",
                  str(output), "--crux-id", "crux_side_on_start", "--output", str(instance)],

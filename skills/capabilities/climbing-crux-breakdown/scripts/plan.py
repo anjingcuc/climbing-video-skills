@@ -86,8 +86,11 @@ def main(argv: list[str] | None = None) -> int:
         if args.kind == "explainer" and args.review_content:
             raise ContractError("--review-content 只用于 kind=review")
         segment_id = args.crux_id if args.kind == "explainer" else f"review_{args.crux_id}"
-        if args.output.name != "direction.json" or args.output.parent.name != segment_id:
+        if (args.output.name != "direction.json" or args.output.parent.name != segment_id
+                or args.output.parent.parent.name != "plan"
+                or args.output.parent.parent.parent.name != "crux"):
             raise ContractError(f"--output 必须是 crux/plan/{segment_id}/direction.json")
+        raw_crux_path = args.output.parent.parent.parent / f"{segment_id}.json"
         t0, peak, t1 = crux["t0"], crux["t_peak"], crux["t1"]
         moments = anchors(timed["cues"], t0, peak, t1)
         boundaries = [t0] + [(a + b) / 2 for a, b in zip(moments, moments[1:])] + [t1]
@@ -143,7 +146,7 @@ def main(argv: list[str] | None = None) -> int:
             "schema": "climbing_crux_direction_v1", "kind": args.kind,
             "crux_id": args.crux_id, "segment_id": segment_id, "style": args.style,
             "manifest": str(args.manifest), "narration": str(args.narration),
-            "crux": "crux.json", "beats": "beats.json", "segment": f"segments/{segment_id}",
+            "crux": f"crux/{segment_id}.json", "beats": "beats.json", "segment": f"segments/{segment_id}",
             "window": window, "window_limits": window_limits,
             "speed": {"min": args.min_speed, "max": args.max_speed},
             "tokens": {"schema": "climbing_design_tokens_v1", "tiles": args.tiles},
@@ -160,7 +163,7 @@ def main(argv: list[str] | None = None) -> int:
         }
         validate(direction, OWN, "direction")
         validate(beats, "climbing-explain-render", "beats")
-        write_json(args.output.parent / "crux.json", raw_crux)
+        write_json(raw_crux_path, raw_crux)
         write_json(args.output.parent / "beats.json", beats, "climbing-explain-render", "beats")
         write_json(args.output, direction, OWN, "direction")
     except (ContractError, KeyError, TypeError) as exc:

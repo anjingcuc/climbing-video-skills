@@ -15,7 +15,7 @@
 1. 完成精讲 manifest 与几何复核，从证据写点评草稿：做得好的、可改进的现状与正确做法、可选练习。
 2. 调 `climbing-narration` 的 `review_lines.py`，得到内部 `review.json`、逐句 WAV 与 `narration_timed.json(kind=review)`。结构句只由口播技能生成：r0 → g1…gN → f1…fN → r9。
 3. 写 `--review-content` JSON，给每条 g/f 配 HUD 短标题、来源与证据；每条 f 另写 `correct`。
-4. 跑 `plan.py --kind review`，输出 review direction、crux.json 与 beats.json。
+4. 跑 `plan.py --kind review`，输出 review direction 与 beats.json，并把原始难点对象写到 `crux/review_<crux_id>.json`；不再写段计划目录内的 crux.json。
 5. 用 `climbing-explain-render` 渲染 `segments/review_<crux_id>/`，抽帧核对 good/fix 标识、现状与正确做法，再交回入口。
 
 ## review-content 示例

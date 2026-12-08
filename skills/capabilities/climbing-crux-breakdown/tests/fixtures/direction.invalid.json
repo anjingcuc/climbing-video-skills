@@ -6,7 +6,7 @@
   "style": "explainer",
   "manifest": "crux/manifest.json",
   "narration": "narration/narration_timed.json",
-  "crux": "crux.json",
+  "crux": "crux/crux_drop_knee.json",
   "beats": "beats.json",
   "segment": "segments/crux_drop_knee",
   "window": [1.0, 3.0],

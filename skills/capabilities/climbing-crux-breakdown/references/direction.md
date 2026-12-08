@@ -5,15 +5,16 @@
 ## 目录与产物
 
 ```text
-crux/plan/<segment_id>/
-├── direction.json   # 本契约：口播、原片与证据的对应关系
-├── crux.json        # 渲染所需的已确认难点原始对象
-└── beats.json       # climbing-explain-render / beats 的输入
+crux/
+├── <segment_id>.json           # 渲染所需的已确认难点原始对象
+└── plan/<segment_id>/
+    ├── direction.json          # 本契约：口播、原片与证据的对应关系
+    └── beats.json              # climbing-explain-render / beats 的输入
 ```
 
 - 精讲：`kind=explainer`，`segment_id=<crux_id>`，渲染到 `segments/<crux_id>/`。
-- 点评：`kind=review`，`segment_id=review_<crux_id>`，渲染到 `segments/review_<crux_id>/`；原始难点窗口不变，crux.json 的 id 换成 segment_id。
-- `manifest/narration` 记录输入来源；`crux/beats` 固定为同目录文件名；`segment` 是给入口的目標目录。
+- 点评：`kind=review`，`segment_id=review_<crux_id>`，渲染到 `segments/review_<crux_id>/`；原始难点窗口不变，`crux/review_<crux_id>.json` 的 id 换成 segment_id。
+- `manifest/narration` 记录输入来源；`crux` 是项目相对的 `crux/<segment_id>.json`，`beats` 固定为段计划同目录的 `beats.json`；`segment` 是给入口的目标目录。旧 `crux/plan/<id>/crux.json` 已退役。
 
 ## 输入门禁
 

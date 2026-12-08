@@ -9,7 +9,7 @@
 | 1 | `crux/candidates.json` | 内部候选，不是跨技能契约 | `candidates.py` |
 | 2 | `crux/reviewed.json` | 内部几何复核，不是跨技能契约 | `review.py` |
 | 3 | `crux/manifest.json` | 契约 `climbing_crux_manifest_v1` | 用户确认后 `export_manifest.py build` |
-| 4 | `crux/plan/<id>/crux.json` | selected 原样实例，供渲染 `--crux` | `plan.py`，或 `export_manifest.py instance` |
+| 4 | `crux/<segment_id>.json` | selected 原始对象，供渲染 `--crux`；旧 `crux/plan/<id>/crux.json` 已退役 | `plan.py`，或 `export_manifest.py instance` |
 
 未确认时没有 manifest：pending 只存在于 confirmation 输入，不得改文件后缀冒充已确认清单。
 
@@ -83,7 +83,7 @@
 
 - `export_manifest.py build ...`：先检查 confirmed、review.ready、引用、覆盖与顺序，全部通过才写 manifest。
 - `export_manifest.py check <manifest>`：已落盘清单的复核门。
-- `export_manifest.py instance <manifest> --crux-id <id> --output <crux.json>`：导出 selected 原始对象；pending 或 id 不唯一均拒绝。
+- `export_manifest.py instance <manifest> --crux-id <id> --output <项目>/crux/<id>.json`：导出 selected 原始对象；pending 或 id 不唯一均拒绝。
 - 退出码：0 通过；2 输入、契约、确认或写出失败。契约失败不写目标；不把警告当通过。
 
 ## 契约夹具
