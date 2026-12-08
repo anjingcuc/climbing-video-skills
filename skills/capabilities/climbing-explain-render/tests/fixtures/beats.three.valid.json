@@ -1,0 +1,18 @@
+{
+  "schema": "climbing_explain_beats_v1",
+  "crux_id": "drop_knee",
+  "style": "three",
+  "timing": "flow",
+  "window": [10.0, 11.0],
+  "window_limits": [9.5, 11.5],
+  "speed": {"min": 0.05, "max": 1.0},
+  "tiles": "hidden",
+  "beats": {
+    "hook": {"label": "为什么折膝"},
+    "step1": {"moment": 10.4, "at": 0.6, "focus": ["lf", "hips"], "label": "脚尖踩高"},
+    "principle": {"label": "转髋贴近岩壁"}
+  },
+  "arrows": [
+    {"beat": "step1", "from": "lf", "to": "hips", "kind": "force", "label": "踩住送髋"}
+  ]
+}

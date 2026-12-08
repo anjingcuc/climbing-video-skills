@@ -1,0 +1,184 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:climbing-explain-render:scene-3d",
+  "title": "climbing_scene_3d_v1",
+  "description": "Auditable declared 2.5D/light-3D geometry for one crux; never a claim of measured single-image depth.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "coordinate_system", "wall", "camera", "routes", "crux", "avatar", "assets", "delivery", "provenance", "limitations"],
+  "properties": {
+    "schema_version": {"const": "climbing-scene-3d/v1"},
+    "coordinate_system": {
+      "type": "object",
+      "required": ["world", "camera", "pixels", "default_wall"],
+      "properties": {
+        "world": {"type": "string"}, "camera": {"type": "string"},
+        "pixels": {"type": "string"}, "default_wall": {"type": "string"}
+      },
+      "additionalProperties": true
+    },
+    "wall": {
+      "type": "object",
+      "required": ["kind", "plane", "tilt_deg", "front_surface", "photo"],
+      "properties": {
+        "kind": {"type": "string"},
+        "plane": {"$ref": "#/$defs/plane"},
+        "tilt_deg": {"type": "number", "minimum": -60, "maximum": 60},
+        "tilt_semantics": {"type": "string"},
+        "front_surface": {"type": "string"},
+        "photo": {
+          "oneOf": [
+            {"type": "null"},
+            {
+              "type": "object", "required": ["file", "sha256", "role"],
+              "properties": {
+                "file": {"type": "string", "minLength": 1},
+                "sha256": {"$ref": "#/$defs/sha256"},
+                "staged": {"type": "string"},
+                "role": {"type": "string"}
+              },
+              "additionalProperties": true
+            }
+          ]
+        }
+      },
+      "additionalProperties": true
+    },
+    "camera": {
+      "type": "object",
+      "required": ["mode", "intrinsics", "R_world_to_camera", "camera_center_world", "image_size", "match_evidence", "depth_status"],
+      "properties": {
+        "mode": {"enum": ["synthetic_2p5d", "matched"]},
+        "intrinsics": {
+          "type": "object", "additionalProperties": false,
+          "required": ["fx", "fy", "cx", "cy"],
+          "properties": {
+            "fx": {"type": "number", "exclusiveMinimum": 0},
+            "fy": {"type": "number", "exclusiveMinimum": 0},
+            "cx": {"type": "number"}, "cy": {"type": "number"}
+          }
+        },
+        "R_world_to_camera": {"$ref": "#/$defs/rotation"},
+        "camera_center_world": {"$ref": "#/$defs/vec3"},
+        "image_size": {"$ref": "#/$defs/size"},
+        "match_evidence": {"type": "array", "items": {"$ref": "#/$defs/evidence"}},
+        "depth_status": {"const": "declared_plane_intersection_not_measured_depth"}
+      },
+      "additionalProperties": true
+    },
+    "routes": {
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object", "required": ["id", "holds"],
+        "properties": {
+          "id": {"oneOf": [{"type": "string"}, {"type": "integer"}]},
+          "holds": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/hold"}}
+        },
+        "additionalProperties": true
+      }
+    },
+    "crux": {"type": "object"},
+    "avatar": {
+      "type": "object",
+      "required": ["height_cm", "arm_span_cm", "weight_kg", "model_file", "model_source", "license_verified"],
+      "properties": {
+        "height_cm": {"type": "number", "exclusiveMinimum": 0},
+        "arm_span_cm": {"type": "number", "exclusiveMinimum": 0},
+        "weight_kg": {"type": "number", "exclusiveMinimum": 0},
+        "model_file": {"type": "string", "pattern": "\\.glb$"},
+        "model_source": {"enum": ["prebuilt_glb", "procedural"]},
+        "license_verified": {"type": "boolean"}
+      },
+      "additionalProperties": true
+    },
+    "assets": {
+      "type": "object", "required": ["wall_glb", "holds_glb", "character_glb"],
+      "properties": {
+        "wall_glb": {"$ref": "#/$defs/optionalPath"},
+        "holds_glb": {"$ref": "#/$defs/optionalPath"},
+        "character_glb": {"type": "string", "pattern": "\\.glb$"}
+      },
+      "additionalProperties": true
+    },
+    "delivery": {
+      "type": "object",
+      "required": ["mode", "procedural_character_allowed", "requires_prebuilt_glb", "requires_enriched_narration"],
+      "properties": {
+        "mode": {"enum": ["preview", "final"]},
+        "procedural_character_allowed": {"type": "boolean"},
+        "requires_prebuilt_glb": {"type": "boolean"},
+        "requires_enriched_narration": {"type": "boolean"}
+      },
+      "additionalProperties": true
+    },
+    "provenance": {
+      "type": "object",
+      "required": ["generator", "route_geometry_source", "inputs", "camera_match_evidence"],
+      "properties": {
+        "generator": {"const": "climbing-explain-render/scripts/build_scene.py"},
+        "route_geometry_source": {"type": "string"},
+        "inputs": {
+          "type": "object",
+          "additionalProperties": {"$ref": "#/$defs/evidence"}
+        },
+        "camera_match_evidence": {"type": "array", "items": {"$ref": "#/$defs/evidence"}}
+      },
+      "additionalProperties": true
+    },
+    "limitations": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"camera": {"properties": {"mode": {"const": "matched"}}, "required": ["mode"]}}, "required": ["camera"]},
+      "then": {"properties": {"camera": {"properties": {"match_evidence": {"minItems": 1}}}}}
+    },
+    {
+      "if": {"properties": {"delivery": {"properties": {"mode": {"const": "final"}}, "required": ["mode"]}}, "required": ["delivery"]},
+      "then": {
+        "properties": {
+          "delivery": {"properties": {
+            "procedural_character_allowed": {"const": false},
+            "requires_prebuilt_glb": {"const": true},
+            "requires_enriched_narration": {"const": true}
+          }},
+          "avatar": {"properties": {"model_source": {"const": "prebuilt_glb"}, "license_verified": {"const": true}}},
+          "routes": {"items": {"properties": {"holds": {"items": {"properties": {"contact_point_reviewed": {"const": true}}}}}}}
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "vec2": {"type": "array", "prefixItems": [{"type": "number"}, {"type": "number"}], "items": false, "minItems": 2, "maxItems": 2},
+    "vec3": {"type": "array", "prefixItems": [{"type": "number"}, {"type": "number"}, {"type": "number"}], "items": false, "minItems": 3, "maxItems": 3},
+    "size": {"oneOf": [{"$ref": "#/$defs/vec2"}, {"type": "object", "required": ["width", "height"], "properties": {"width": {"type": "number", "exclusiveMinimum": 0}, "height": {"type": "number", "exclusiveMinimum": 0}}, "additionalProperties": false}]},
+    "rotation": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"$ref": "#/$defs/vec3"}},
+    "plane": {"type": "object", "required": ["point", "normal"], "properties": {"point": {"$ref": "#/$defs/vec3"}, "normal": {"$ref": "#/$defs/vec3"}}, "additionalProperties": false},
+    "optionalPath": {"oneOf": [{"type": "null"}, {"type": "string"}]},
+    "evidence": {"type": "object", "required": ["path", "sha256"], "properties": {"kind": {"type": "string"}, "path": {"type": "string", "minLength": 1}, "sha256": {"$ref": "#/$defs/sha256"}}, "additionalProperties": true},
+    "hold": {
+      "type": "object",
+      "required": ["id", "source_pixel", "world_position", "normal", "contact_point", "contact_point_source", "contact_point_reviewed", "surface_contact_point", "surface_normal", "radius", "depth", "depth_ratio", "type", "type_source", "color_hex", "source_radius_px", "limbs"],
+      "properties": {
+        "id": {"oneOf": [{"type": "string"}, {"type": "integer"}]},
+        "source_pixel": {"$ref": "#/$defs/vec2"},
+        "world_position": {"$ref": "#/$defs/vec3"},
+        "normal": {"$ref": "#/$defs/vec3"},
+        "contact_point": {"$ref": "#/$defs/vec3"},
+        "contact_point_source": {"enum": ["explicit_pixel", "explicit_world", "surface_fallback_requires_review"]},
+        "contact_point_reviewed": {"type": "boolean"},
+        "surface_contact_point": {"$ref": "#/$defs/vec3"},
+        "surface_normal": {"$ref": "#/$defs/vec3"},
+        "radius": {"type": "number", "exclusiveMinimum": 0},
+        "depth": {"type": "number", "exclusiveMinimum": 0},
+        "depth_ratio": {"type": "number", "exclusiveMinimum": 0, "maximum": 1.5},
+        "type": {"enum": ["foothold", "jib", "crimp", "sloper", "jug", "pinch", "rail", "undercling", "volume", "handhold"]},
+        "type_source": {"type": "string"},
+        "color_hex": {"type": "string", "pattern": "^#[0-9a-f]{6}$"},
+        "source_radius_px": {"type": "number", "exclusiveMinimum": 0},
+        "limbs": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true}
+      },
+      "additionalProperties": true
+    }
+  }
+}

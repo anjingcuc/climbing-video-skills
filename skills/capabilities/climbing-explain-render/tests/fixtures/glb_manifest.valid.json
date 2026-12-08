@@ -1,0 +1,20 @@
+{
+  "schema": "climbing_glb_manifest_v1",
+  "mode": "preview",
+  "scene": "scene.json",
+  "scene_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "data_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "character": {
+    "model_source": "blender_clean_single_rig",
+    "rig": "makehuman_game_engine_53",
+    "clean_single_rig": true,
+    "prebuilt_renderer_verified": false
+  },
+  "assets": [
+    {"role": "character", "path": "scene_assets/character.glb", "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "bytes": 18, "required": true},
+    {"role": "character_joints", "path": "scene_assets/character/base_body.joints.json", "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "bytes": 24, "required": true},
+    {"role": "license", "path": "scene_assets/licenses/LICENSE-NOTES.md", "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "bytes": 12, "required": true},
+    {"role": "wall", "path": "scene_assets/wall.glb", "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "bytes": 12, "required": false},
+    {"role": "holds", "path": "scene_assets/holds.glb", "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "bytes": 12, "required": false}
+  ]
+}

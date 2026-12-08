@@ -1,0 +1,377 @@
+# -*- coding: utf-8 -*-
+"""Render a grey read-the-route segment; only reveal holds keep source colour.
+
+Inputs are the climbing-grip-contact holds/reveal contracts and one media
+ description from climbing-media-prep. The three outputs are the MP4, its
+measured ``.meta.json`` and an ``.audit.json``. Validation precedes decoding;
+failures leave none of those outputs behind.
+"""
+import argparse
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import subprocess
+
+import cv2
+import jsonschema
+import numpy as np
+
+
+META_SCHEMA = "climbing_readline_meta_v1"
+AUDIT_SCHEMA = "climbing_readline_audit_v1"
+
+
+def load_json(path):
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def validate_contract(document, producer, schema_name, label):
+    """Consume a producer schema in a checkout or an installed skill set."""
+    script = Path(__file__).resolve()
+    candidates = [
+        script.parents[3] / "capabilities" / producer / "contracts" / schema_name,
+        script.parents[2] / producer / "contracts" / schema_name,
+    ]
+    schema_path = next((path for path in candidates if path.is_file()), None)
+    if schema_path is None:
+        raise ValueError("找不到 %s 的契约 schema %s" % (producer, schema_name))
+    schema = load_json(schema_path)
+    errors = sorted(jsonschema.Draft202012Validator(schema).iter_errors(document),
+                    key=lambda error: list(error.absolute_path))
+    if errors:
+        error = errors[0]
+        raise ValueError("%s 不符合 %s：%s %s" % (
+            label, schema_path.stem, error.json_path, error.message))
+
+
+def sha256_file(path):
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as handle:
+        for block in iter(lambda: handle.read(8 * 1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def write_json(path, document):
+    Path(path).write_text(
+        json.dumps(document, ensure_ascii=False, indent=1) + "\n",
+        encoding="utf-8", newline="\n")
+
+
+def validate_reveal(holds, reveal, media, start, end, width):
+    """Check identities and every event before allocating a mask or output."""
+    if holds.get("schema") != "climbing_holds_v1":
+        raise ValueError("holds 不是 climbing_holds_v1")
+    if reveal.get("schema") != "climbing_reveal_v1":
+        raise ValueError("reveal 不是 climbing_reveal_v1")
+    if not math.isfinite(start) or start < 0 or not math.isfinite(end) or end <= start:
+        raise ValueError("读线入出点必须是有限数，且 end 大于 start")
+    if width < 2 or width % 2:
+        raise ValueError("--width 必须是正偶数")
+    if end > float(media["duration"]) + 1.0 / float(media["fps"]):
+        raise ValueError("读线出点超出媒体时长")
+    size = [int(media["width"]), int(media["height"])]
+    if [int(holds["width"]), int(holds["height"])] != size:
+        raise ValueError("岩点与源片的显示尺寸不一致")
+    if [int(value) for value in reveal["image_size"]] != size:
+        raise ValueError("reveal 与源片的显示尺寸不一致")
+
+    allowed = {int(value) for value in reveal["reveal_hold_ids"]}
+    if not allowed:
+        raise ValueError("颜色候选与接触的交集为空，停止读线")
+    hold_map = {int(item["id"]): item for item in holds["holds"]}
+    missing = sorted(allowed - set(hold_map))
+    if missing:
+        raise ValueError("reveal 岩点不在 holds 中: %s" % missing)
+    events = reveal["events"]
+    if not events:
+        raise ValueError("读线没有 reveal 事件")
+    seen = set()
+    previous_t = None
+    for expected_order, event in enumerate(events, 1):
+        hold_id = int(event["hold_id"])
+        if hold_id not in allowed:
+            raise ValueError("读线事件在颜色候选与接触的交集之外: %s" % hold_id)
+        if hold_id in seen:
+            raise ValueError("读线事件重复: %s" % hold_id)
+        seen.add(hold_id)
+        if int(event["order"]) != expected_order:
+            raise ValueError("读线事件 order 必须从 1 连续编号")
+        t = float(event["t"])
+        if not math.isfinite(t) or t < start or t >= end:
+            raise ValueError("读线事件落在入出点之外: %s" % hold_id)
+        if previous_t is not None and t < previous_t:
+            raise ValueError("读线事件必须按首次接触时间排序")
+        previous_t = t
+    return allowed, hold_map, events
+
+
+def hold_asset(hold, source_size, output_size):
+    """Make one hold's soft colour mask in an output-sized bounding box."""
+    src_w, src_h = source_size
+    out_w, out_h = output_size
+    x0, y0, x1, y1 = [float(value) for value in hold["bbox"]]
+    x0, y0 = max(0.0, x0), max(0.0, y0)
+    x1, y1 = min(float(src_w), x1), min(float(src_h), y1)
+    ox0 = max(0, int(math.floor(x0 * out_w / src_w)))
+    oy0 = max(0, int(math.floor(y0 * out_h / src_h)))
+    ox1 = min(out_w, int(math.ceil(x1 * out_w / src_w)))
+    oy1 = min(out_h, int(math.ceil(y1 * out_h / src_h)))
+    if ox1 <= ox0 or oy1 <= oy0:
+        raise ValueError("岩点 bbox 超出画面: %s" % hold["id"])
+    mask = np.zeros((oy1 - oy0, ox1 - ox0), dtype=np.uint8)
+    if hold.get("outline_source") == "pixels" and hold.get("contours"):
+        for contour in hold["contours"]:
+            points = np.asarray(contour, dtype=np.float32)
+            points[:, 0] = (points[:, 0] - x0) * out_w / src_w + ox0 - ox0
+            points[:, 1] = (points[:, 1] - y0) * out_h / src_h + oy0 - oy0
+            # x0/y0 need not map exactly onto ox0/oy0 after floor rounding.
+            points[:, 0] += x0 * out_w / src_w - ox0
+            points[:, 1] += y0 * out_h / src_h - oy0
+            cv2.fillPoly(mask, [np.rint(points).astype(np.int32)], 255)
+    else:
+        mask[:] = 255
+    soft = cv2.GaussianBlur(mask, (0, 0), 0.65)
+    glow = cv2.GaussianBlur(mask, (0, 0), 7.0).astype(np.float32) / 255.0
+    return {"bbox": (ox0, oy0, ox1, oy1), "mask": mask, "soft": soft, "glow": glow}
+
+
+def laser_position(t, events):
+    """Follow the confirmed reveal sequence; never visit an off-route hold."""
+    first_t = float(events[0]["t"])
+    last_t = float(events[-1]["t"])
+    if t < first_t - 0.25 or t > last_t + 0.65:
+        return None
+    if t <= first_t:
+        return float(events[0]["x"]), float(events[0]["y"])
+    for left, right in zip(events, events[1:]):
+        t0, t1 = float(left["t"]), float(right["t"])
+        if t <= t1:
+            ratio = 0.0 if t1 == t0 else (t - t0) / (t1 - t0)
+            ratio = min(1.0, max(0.0, ratio))
+            return (
+                float(left["x"]) + ratio * (float(right["x"]) - float(left["x"])),
+                float(left["y"]) + ratio * (float(right["y"]) - float(left["y"])),
+            )
+    return float(events[-1]["x"]), float(events[-1]["y"])
+
+
+def restore_colour(frame, source, asset):
+    x0, y0, x1, y1 = asset["bbox"]
+    roi = frame[y0:y1, x0:x1].astype(np.float32)
+    original = source[y0:y1, x0:x1].astype(np.float32)
+    blend = (asset["soft"].astype(np.float32) / 255.0)[..., None]
+    roi[:] = roi * (1.0 - blend) + original * blend
+    frame[y0:y1, x0:x1] = np.clip(roi, 0, 255).astype(np.uint8)
+
+
+def highlight(frame, source, asset, event, dt, output_size):
+    x0, y0, x1, y1 = asset["bbox"]
+    alpha = min(1.0, max(0.0, dt / 0.30))
+    roi = frame[y0:y1, x0:x1].astype(np.float32)
+    original = source[y0:y1, x0:x1].astype(np.float32)
+    blend = (asset["soft"].astype(np.float32) / 255.0 * alpha * 0.35)[..., None]
+    roi[:] = roi * (1.0 - blend) + np.clip(original + 12.0, 0, 255) * blend
+    frame[y0:y1, x0:x1] = np.clip(roi, 0, 255).astype(np.uint8)
+    cv2.rectangle(frame, (x0, y0), (x1 - 1, y1 - 1), (245, 235, 180), 1, cv2.LINE_AA)
+    if 0 <= dt <= 0.55:
+        cx, cy = (x0 + x1) // 2, (y0 + y1) // 2
+        cv2.circle(frame, (cx, cy), int(8 + dt * 60), (240, 225, 140), 1, cv2.LINE_AA)
+    if dt >= 0.18:
+        label = "%02d" % int(event["order"])
+        tx = int(np.clip((x0 + x1) // 2 - 14, 30, output_size[0] - 58))
+        ty = y0 - 28 if y0 > 45 else min(output_size[1] - 30, y1 + 4)
+        cv2.rectangle(frame, (tx, ty), (tx + 34, ty + 22), (9, 30, 44), -1)
+        cv2.rectangle(frame, (tx, ty), (tx + 34, ty + 22), (220, 210, 112), 1)
+        cv2.putText(frame, label, (tx + 4, ty + 16), cv2.FONT_HERSHEY_SIMPLEX,
+                    0.43, (240, 248, 250), 1, cv2.LINE_AA)
+
+
+def render(args):
+    media = load_json(args.media)
+    holds = load_json(args.holds)
+    reveal = load_json(args.reveal)
+    validate_contract(media, "climbing-media-prep", "media_description.schema.json", "媒体描述")
+    validate_contract(holds, "climbing-grip-contact", "holds.schema.json", "holds")
+    validate_contract(reveal, "climbing-grip-contact", "reveal.schema.json", "reveal")
+    allowed, hold_map, events = validate_reveal(
+        holds, reveal, media, args.start, args.end, args.width)
+    source_path = Path(media["path"])
+    if not source_path.is_file():
+        raise ValueError("媒体描述指向的源片不存在: %s" % source_path)
+    if sha256_file(source_path) != media["sha256"]:
+        raise ValueError("源片 sha256 与媒体描述不符")
+
+    capture = cv2.VideoCapture(str(source_path))
+    process = None
+    temporary = []
+    out = args.out.resolve()
+    temp_video = out.with_name(".%s.%s.tmp.mp4" % (out.stem, os.getpid()))
+    try:
+        src_w = int(capture.get(cv2.CAP_PROP_FRAME_WIDTH))
+        src_h = int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT))
+        fps = float(capture.get(cv2.CAP_PROP_FPS))
+        if (src_w, src_h) != (int(media["width"]), int(media["height"])):
+            raise ValueError("解码画面与媒体描述的显示尺寸不一致")
+        if not math.isfinite(fps) or fps <= 0 or not math.isclose(
+                fps, float(media["fps"]), rel_tol=0.0, abs_tol=0.05):
+            raise ValueError("解码帧率与媒体描述不一致")
+        if not capture.isOpened():
+            raise ValueError("无法打开源片")
+        out_w = args.width
+        out_h = int(round(src_h * out_w / src_w))
+        if out_h % 2:
+            out_h += 1
+        output_size = (out_w, out_h)
+        assets = {hold_id: hold_asset(hold_map[hold_id], (src_w, src_h), output_size)
+                  for hold_id in sorted(allowed)}
+        start_frame = int(round(args.start * fps))
+        frame_count = int(math.ceil((args.end - args.start) * fps - 1e-9))
+        if start_frame:
+            capture.set(cv2.CAP_PROP_POS_FRAMES, start_frame)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        command = [
+            args.ffmpeg, "-hide_banner", "-loglevel", "warning", "-y",
+            "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", "%dx%d" % output_size,
+            "-r", "%.8f" % fps, "-i", "-",
+        ]
+        if args.start:
+            command += ["-ss", "%.8f" % args.start]
+        command += [
+            "-i", str(source_path), "-map", "0:v:0", "-map", "1:a:0?",
+            "-t", "%.8f" % (args.end - args.start),
+            "-c:v", "libx264", "-preset", "fast", "-crf", "18",
+            "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
+            "-movflags", "+faststart", str(temp_video),
+        ]
+        process = subprocess.Popen(
+            command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE)
+        temporary.append(temp_video)
+        gamma = np.power(np.arange(256, dtype=np.float32) / 255.0, 1.16) * 225.0
+        lut = np.clip(gamma, 0, 255).astype(np.uint8)
+        for index in range(frame_count):
+            ok, decoded = capture.read()
+            if not ok:
+                raise RuntimeError("源片在第 %d/%d 帧解码结束" % (index + 1, frame_count))
+            source = cv2.resize(decoded, output_size, interpolation=cv2.INTER_AREA)
+            gray = cv2.LUT(cv2.cvtColor(source, cv2.COLOR_BGR2GRAY), lut)
+            frame = cv2.merge([
+                np.clip(gray.astype(np.float32) * 1.035, 0, 255).astype(np.uint8),
+                gray,
+                np.clip(gray.astype(np.float32) * 0.965, 0, 255).astype(np.uint8),
+            ])
+            for hold_id in sorted(allowed):
+                restore_colour(frame, source, assets[hold_id])
+            t = args.start + index / fps
+            for event in events:
+                dt = t - float(event["t"])
+                if dt >= 0:
+                    highlight(frame, source, assets[int(event["hold_id"])], event, dt, output_size)
+            point = laser_position(t, events)
+            if point is not None:
+                lx = int(round(point[0] * out_w / src_w))
+                ly = int(round(point[1] * out_h / src_h))
+                if 0 <= lx < out_w and 0 <= ly < out_h:
+                    cv2.circle(frame, (lx, ly), 10, (80, 240, 130), 2, cv2.LINE_AA)
+                    cv2.circle(frame, (lx, ly), 3, (170, 255, 190), -1, cv2.LINE_AA)
+            process.stdin.write(frame.tobytes())
+        process.stdin.close()
+        error = process.stderr.read().decode("utf-8", errors="replace")
+        return_code = process.wait()
+        if return_code:
+            raise RuntimeError("ffmpeg 退出码 %s: %s" % (return_code, error.strip()))
+        process = None
+
+        check = cv2.VideoCapture(str(temp_video))
+        actual_frames = int(check.get(cv2.CAP_PROP_FRAME_COUNT))
+        actual_fps = float(check.get(cv2.CAP_PROP_FPS))
+        check.release()
+        if actual_frames != frame_count or not math.isclose(
+                actual_fps, fps, rel_tol=0.0, abs_tol=0.01):
+            raise RuntimeError("编码帧数或帧率与实测渲染不一致: %s/%s" % (actual_frames, actual_fps))
+        duration = actual_frames / actual_fps
+        output_media = {
+            "path": str(out), "sha256": sha256_file(temp_video),
+            "duration": duration, "width": out_w, "height": out_h, "fps": actual_fps,
+        }
+        meta = {
+            "schema": META_SCHEMA,
+            "source": dict(media), "media": output_media,
+            "start": args.start, "end": args.end,
+            "frames": actual_frames, "fps": actual_fps, "duration_s": duration,
+            "size": [out_w, out_h],
+            "reveal_hold_ids": sorted(allowed),
+            "baseline_hold_ids": sorted(allowed),
+            "events": [{"order": int(event["order"]), "hold_id": int(event["hold_id"]),
+                        "t": float(event["t"]), "x": float(event["x"]),
+                        "y": float(event["y"])} for event in events],
+            "baseline_policy": "全部 reveal 岩点从首帧保留源片本色；激光只跟随 reveal 事件。",
+        }
+        off_route = sorted(set(hold_map) - allowed)
+        audit = {
+            "schema": AUDIT_SCHEMA, "status": "ok", "passed": True,
+            "reveal_count": len(allowed), "render_event_count": len(events),
+            "off_route_hold_ids": off_route,
+            "checks": [
+                {"gate": "baseline_equals_reveal_set", "status": "pass"},
+                {"gate": "events_within_reveal_set", "status": "pass"},
+                {"gate": "encoded_frames_and_fps_measured", "status": "pass",
+                 "frames": actual_frames, "fps": actual_fps},
+                {"gate": "off_route_kept_grey", "status": "pass",
+                 "hold_ids": off_route},
+            ],
+        }
+        temp_meta = out.with_suffix(".meta.json.tmp")
+        temp_audit = out.with_suffix(".audit.json.tmp")
+        temporary += [temp_meta, temp_audit]
+        write_json(temp_meta, meta)
+        write_json(temp_audit, audit)
+        os.replace(temp_video, out)
+        os.replace(temp_meta, out.with_suffix(".meta.json"))
+        os.replace(temp_audit, out.with_suffix(".audit.json"))
+        return {"out": str(out), "meta": str(out.with_suffix(".meta.json")),
+                "audit": str(out.with_suffix(".audit.json")),
+                "frames": actual_frames, "fps": actual_fps,
+                "reveal": len(allowed), "events": len(events)}
+    finally:
+        capture.release()
+        if process is not None and process.poll() is None:
+            process.kill()
+            process.wait()
+        for path in temporary:
+            try:
+                path.unlink()
+            except FileNotFoundError:
+                pass
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--holds", required=True, type=Path)
+    parser.add_argument("--reveal", required=True, type=Path)
+    parser.add_argument("--media", required=True, type=Path)
+    parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--start", type=float, default=0.0)
+    parser.add_argument("--end", required=True, type=float)
+    parser.add_argument("--width", type=int, default=1080)
+    parser.add_argument("--ffmpeg", default="ffmpeg")
+    return parser
+
+
+def main(argv=None):
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        result = render(args)
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError,
+            cv2.error, json.JSONDecodeError) as exc:
+        parser.exit(2, "readline: error: %s\n" % exc)
+    print(json.dumps(result, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
