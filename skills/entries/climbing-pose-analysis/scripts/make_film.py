@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import shutil
+import subprocess
 import sys
 import wave
 from pathlib import Path
@@ -16,6 +17,10 @@ PANELS = ("contacts", "technique", "events", "com_trail", "support_polygon", "ca
 
 
 class FilmError(Exception):
+    pass
+
+
+class VerificationError(Exception):
     pass
 
 
@@ -265,6 +270,110 @@ def prepare(args):
     return 0
 
 
+def probe(executable, final):
+    result = subprocess.run([
+        executable, "-v", "error", "-show_entries",
+        "stream=index,codec_type,codec_name,width,height,avg_frame_rate,nb_frames,duration:format=duration",
+        "-of", "json", str(final),
+    ], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if result.returncode:
+        raise VerificationError("ffprobe 失败：%s" % result.stderr.strip())
+    return json.loads(result.stdout)
+
+
+def fps_value(value):
+    numerator, denominator = (value.split("/", 1) + ["1"])[:2] if "/" in value else (value, "1")
+    return float(numerator) / float(denominator)
+
+
+def check(args):
+    project = Path(args.project).resolve()
+    spec_path, _ = project_path(project, args.spec, "成片规格")
+    segment = Path(args.segment).resolve()
+    try:
+        segment_rel = segment.relative_to(project).as_posix()
+    except ValueError as exc:
+        raise FilmError("段目录必须位于项目目录内") from exc
+    if not segment.is_dir():
+        raise FilmError("段目录不存在：%s" % args.segment)
+    verification_path = segment / "verification.json"
+    verification_path.unlink(missing_ok=True)
+    spec = load(spec_path)
+    validate(spec, schema("film_spec"), "成片规格")
+    if segment_rel != spec["output"]:
+        raise VerificationError("段目录与成片规格 output 不一致")
+    beats = load(segment / "beats.json")
+    meta = load(segment / "meta.json")
+    validate(beats, producer_schema("climbing-explain-render", "beats"), "beats")
+    validate(meta, producer_schema("climbing-explain-render", "segment"), "segment")
+    if beats["style"] != "analysis" or meta["style"] != "analysis":
+        raise VerificationError("只接受 analysis 样式成片")
+    final = segment / "final.mp4"
+    if not final.is_file():
+        raise VerificationError("缺少 final.mp4")
+    text = (segment / "data.js").read_text(encoding="utf-8")
+    prefix = "window.__EXPL = "
+    if not text.startswith(prefix) or not text.rstrip().endswith(";"):
+        raise VerificationError("data.js 不是分析样式产物")
+    data = json.loads(text.rstrip()[len(prefix):-1])
+    analysis = data.get("analysis") or {}
+    for name, enabled in spec["panels"].items():
+        if not (analysis.get("panels") or {}).get(name) is enabled:
+            raise VerificationError("面板 %s 未按成片规格出现" % name)
+    if not analysis.get("captions"):
+        raise VerificationError(" captions 面板没有字幕数据")
+    if not isinstance(analysis.get("events"), list):
+        raise VerificationError("缺少重心转移事件队列")
+    frames = data.get("frames") or []
+    if len(frames) != meta["n_frames"]:
+        raise VerificationError("data.js 帧数与 meta 不一致")
+    source_times = [float(frame["t"]) for frame in frames]
+    if source_times != sorted(source_times):
+        raise VerificationError("源时间发生回退")
+
+    media = probe(args.ffprobe, final)
+    videos = [stream for stream in media.get("streams", []) if stream.get("codec_type") == "video"]
+    audios = [stream for stream in media.get("streams", []) if stream.get("codec_type") == "audio"]
+    if len(videos) != 1:
+        raise VerificationError("成片必须恰有一条视频流")
+    if not audios:
+        raise VerificationError("成片缺少语音音轨")
+    video = videos[0]
+    duration = float(media.get("format", {}).get("duration") or video["duration"])
+    fps = fps_value(video["avg_frame_rate"])
+    measured = {
+        "path": "final.mp4", "sha256": sha256(final), "duration": duration,
+        "width": int(video["width"]), "height": int(video["height"]), "fps": fps,
+    }
+    if (measured["width"], measured["height"]) != (1080, 1920):
+        raise VerificationError("成片不是 1080×1920 的 9:16 画布")
+    if abs(fps - 30.0) > 1e-6:
+        raise VerificationError("成片帧率不是 30 fps")
+    if measured["sha256"] != meta["video"]["sha256"]:
+        raise VerificationError("final.mp4 sha256 与 meta 不一致")
+    if abs(duration - float(meta["video"]["duration"])) > 2.0 / 30:
+        raise VerificationError("final.mp4 时长与 meta 不一致")
+    expected = spec["window"][1] - spec["window"][0] + spec["parameters"]["tail_s"]
+    if abs(duration - expected) > 2.0 / 30:
+        raise VerificationError("成片时长 %.4f 与规格 %.4f 不一致" % (duration, expected))
+    decoded = subprocess.run([
+        args.ffmpeg, "-v", "error", "-i", str(final), "-f", "null", "-",
+    ], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if decoded.returncode:
+        raise VerificationError("成片完整解码失败：%s" % decoded.stderr.strip())
+    report = {
+        "status": "verified", "schema": "climbing_pose_analysis_verification_v1",
+        "final": (segment_rel + "/final.mp4"), "video": measured,
+        "checks": {
+            "contracts": True, "decode": True, "audio": True, "panels": True,
+            "source_time_monotonic": True, "duration_matches_spec": True,
+        },
+    }
+    dump(verification_path, report)
+    print(json.dumps(report, ensure_ascii=False))
+    return 0
+
+
 def parser():
     result = argparse.ArgumentParser(description=__doc__)
     sub = result.add_subparsers(dest="command", required=True)
@@ -281,6 +390,13 @@ def parser():
     prep.add_argument("--on-s", type=float, default=0.2)
     prep.add_argument("--off-s", type=float, default=0.2)
     prep.set_defaults(func=prepare)
+    verify = sub.add_parser("check", help="verify final.mp4, contracts, panels and audio")
+    verify.add_argument("--project", required=True)
+    verify.add_argument("--spec", required=True)
+    verify.add_argument("--segment", required=True)
+    verify.add_argument("--ffprobe", default="ffprobe")
+    verify.add_argument("--ffmpeg", default="ffmpeg")
+    verify.set_defaults(func=check)
     return result
 
 
@@ -288,6 +404,9 @@ def main(argv=None):
     args = parser().parse_args(argv)
     try:
         return args.func(args)
+    except VerificationError as exc:
+        print("make_film.py: %s" % exc, file=sys.stderr)
+        return 3
     except (FilmError, OSError, ValueError, json.JSONDecodeError, wave.Error) as exc:
         print("make_film.py: %s" % exc, file=sys.stderr)
         return 2
