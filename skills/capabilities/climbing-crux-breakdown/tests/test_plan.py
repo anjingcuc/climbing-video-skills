@@ -12,6 +12,7 @@ from jsonschema import Draft202012Validator
 ROOT = Path(__file__).resolve().parents[4]
 SKILL = ROOT / "skills" / "capabilities" / "climbing-crux-breakdown"
 TIMED = ROOT / "skills" / "capabilities" / "climbing-narration" / "tests" / "fixtures" / "narration_timed.valid.json"
+TIMED_REVIEW = ROOT / "skills" / "capabilities" / "climbing-narration" / "tests" / "fixtures" / "narration_timed.review.valid.json"
 BEATS_SCHEMA = ROOT / "skills" / "capabilities" / "climbing-explain-render" / "contracts" / "beats.schema.json"
 
 
@@ -76,6 +77,41 @@ class PlanCliTest(unittest.TestCase):
             blocked = subprocess.run(command[:-1] + [str(blocked_output)], text=True, capture_output=True, check=False)
             self.assertNotEqual(blocked.returncode, 0)
             self.assertFalse(blocked_output.exists())
+
+    def test_review_direction_enforces_good_fix_structure(self):
+        content = {
+            "g1": {"label": "脚点稳定", "source": "通用生物力学"},
+            "f1": {"label": "出手时机", "source": "《示例书》p.12", "correct": "先蹬直右腿再出手"},
+            "f2": {"label": "重心跟进", "source": "通用生物力学", "correct": "手到位后髋跟上去"},
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            manifest_path = tmp / "crux" / "manifest.json"
+            manifest_path.parent.mkdir(parents=True)
+            manifest_path.write_text(json.dumps(manifest()), encoding="utf-8")
+            content_path = tmp / "review-content.json"
+            content_path.write_text(json.dumps(content), encoding="utf-8")
+            output = tmp / "crux" / "plan" / "review_crux_drop_knee" / "direction.json"
+            result = subprocess.run(
+                [sys.executable, str(SKILL / "scripts" / "plan.py"), str(manifest_path),
+                 "--crux-id", "crux_drop_knee", "--narration", str(TIMED_REVIEW),
+                 "--kind", "review", "--review-content", str(content_path), "--output", str(output)],
+                text=True, capture_output=True, check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            direction = json.loads(output.read_text(encoding="utf-8"))
+            self.assertEqual(direction["segment_id"], "review_crux_drop_knee")
+            schema = json.loads((SKILL / "contracts" / "direction.schema.json").read_text(encoding="utf-8"))
+            validator = Draft202012Validator(schema)
+            validator.validate(direction)
+            f1 = next(cue for cue in direction["cues"] if cue["role"] == "f1")
+            self.assertEqual(f1["correct"], "先蹬直右腿再出手")
+            beats = json.loads((output.parent / "beats.json").read_text(encoding="utf-8"))
+            self.assertEqual(beats["beats"]["f1"]["correct"], "先蹬直右腿再出手")
+
+            invalid = copy.deepcopy(direction)
+            next(cue for cue in invalid["cues"] if cue["role"] == "f1").pop("correct")
+            self.assertFalse(validator.is_valid(invalid), "review 的 fN 缺少正确做法必须被 schema 拒绝")
 
 
 if __name__ == "__main__":

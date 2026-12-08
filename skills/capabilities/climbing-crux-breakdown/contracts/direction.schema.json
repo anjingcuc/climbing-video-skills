@@ -31,6 +31,29 @@
     "citation": {"$ref": "#/$defs/line"},
     "cues": {"type": "array", "minItems": 2, "items": {"$ref": "#/$defs/cue"}}
   },
+  "allOf": [
+    {
+      "if": {"properties": {"kind": {"const": "review"}}, "required": ["kind"]},
+      "then": {
+        "properties": {
+          "cues": {
+            "items": {
+              "allOf": [
+                {
+                  "if": {"properties": {"role": {"pattern": "^f[1-9][0-9]*$"}}, "required": ["role"]},
+                  "then": {"required": ["correct", "source", "tone"], "properties": {"tone": {"const": "fix"}}}
+                },
+                {
+                  "if": {"properties": {"role": {"pattern": "^g[1-9][0-9]*$"}}, "required": ["role"]},
+                  "then": {"required": ["source", "tone"], "properties": {"tone": {"const": "good"}}}
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  ],
   "$defs": {
     "line": {"type": "string", "pattern": "^(?!\\s*$)[^\\r\\n]*$"},
     "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$"},
