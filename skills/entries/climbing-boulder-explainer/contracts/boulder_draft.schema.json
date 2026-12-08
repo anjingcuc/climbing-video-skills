@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "climbing-boulder-explainer/contracts/boulder_draft.schema.json",
+  "title": "climbing_boulder_draft_v1",
+  "description": "抱石草稿清单：源片本地副本、原始章节切点、可选叠加图层计划与 ready 难点精讲段。由智能体写 draft/boulder.json，build_plan.py 据此写 chapter_plan_v1；不重定义章节计划字段。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "route_id", "sources", "chapters"],
+  "properties": {
+    "schema": {"const": "climbing_boulder_draft_v1"},
+    "route_id": {"$ref": "#/$defs/id"},
+    "series": {"type": "string", "minLength": 1},
+    "sources": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/source"}},
+    "chapters": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/chapter"}},
+    "overlay_plan": {"$ref": "#/$defs/path"},
+    "explains": {"type": "array", "items": {"$ref": "#/$defs/explain"}}
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$"},
+    "path": {"type": "string", "minLength": 1},
+    "source": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "media", "subs"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "media": {"$ref": "#/$defs/path", "description": "assets/identity.json 里某条记录的 local_copy。"},
+        "subs": {"$ref": "#/$defs/path", "description": "含 cues.json 与 transcript.json 的字幕目录。"}
+      }
+    },
+    "cut": {
+      "type": "object", "additionalProperties": false,
+      "required": ["source", "in"],
+      "properties": {
+        "source": {"$ref": "#/$defs/id"},
+        "in": {"type": "number", "minimum": 0},
+        "out": {"type": ["number", "null"], "exclusiveMinimum": 0},
+        "role": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"}
+      }
+    },
+    "chapter": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "title", "cuts"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "title": {"type": "string", "minLength": 1},
+        "short": {"type": "string", "minLength": 1},
+        "cuts": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/cut"}}
+      }
+    },
+    "explain": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "after", "directory", "captions"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "after": {"$ref": "#/$defs/id", "description": "插到哪一个原始章节之后。"},
+        "directory": {"$ref": "#/$defs/path", "description": "ready 段目录，含 meta.json；meta.video.path 必须为 final.mp4。"},
+        "captions": {"$ref": "#/$defs/path", "description": "讲解段 cues.json。"},
+        "role": {"enum": ["explain", "review"]}
+      }
+    }
+  }
+}

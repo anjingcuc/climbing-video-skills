@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "climbing-boulder-explainer/contracts/overlay_plan.schema.json",
+  "title": "climbing_boulder_overlay_plan_v1",
+  "description": "抱石叠加图层计划：已对齐标注在源片时间上的标注窗口，每个窗口一张 1080×1920 全画布透明 PNG，附可复核的箭头端点。由 annotate.py 产出，build_plan.py 消费。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "route_id", "src", "clips", "warnings"],
+  "properties": {
+    "schema": {"const": "climbing_boulder_overlay_plan_v1"},
+    "route_id": {"$ref": "#/$defs/id"},
+    "src": {"$ref": "#/$defs/id"},
+    "clips": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "src", "t0", "t1", "image", "annotation_ids", "arrows"],
+        "properties": {
+          "id": {"$ref": "#/$defs/id"},
+          "src": {"$ref": "#/$defs/id"},
+          "t0": {"type": "number", "minimum": 0},
+          "t1": {"type": "number", "exclusiveMinimum": 0},
+          "image": {"$ref": "#/$defs/image"},
+          "annotation_ids": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+          "support_points": {"type": "integer", "minimum": 0, "maximum": 4},
+          "legend": {"type": "boolean"},
+          "arrows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "kind", "p0", "p1"],
+              "properties": {
+                "id": {"type": "string", "minLength": 1},
+                "kind": {"enum": ["force", "motion", "facing", "tension"]},
+                "p0": {"$ref": "#/$defs/point"},
+                "p1": {"$ref": "#/$defs/point"},
+                "from_hold": {"type": "integer", "minimum": 0},
+                "to_hold": {"type": "integer", "minimum": 0},
+                "label": {"type": "string", "minLength": 1}
+              }
+            }
+          }
+        }
+      }
+    },
+    "warnings": {"type": "array", "items": {"type": "string", "minLength": 1}}
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$"},
+    "point": {
+      "type": "array", "minItems": 2, "maxItems": 2,
+      "prefixItems": [{"type": "number"}, {"type": "number"}], "items": false
+    },
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256", "width", "height"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "width": {"const": 1080},
+        "height": {"const": 1920}
+      }
+    }
+  }
+}
