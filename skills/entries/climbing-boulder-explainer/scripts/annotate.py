@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""已对齐抱石标注 → 原子时间窗的全画布 PNG 与叠加图层计划。
+"""已对齐抱石标注 → 标注窗口的全画布 PNG 与叠加图层计划。
 
 用法：python annotate.py <annotations.aligned.json> --holds <holds.json>
        --biomech <biomech.json> --contacts <contacts.jsonl>

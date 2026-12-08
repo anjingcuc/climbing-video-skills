@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "climbing-boulder-explainer/contracts/overlay_plan.schema.json",
   "title": "climbing_boulder_overlay_plan_v1",
-  "description": "抱石叠加图层计划：已对齐标注在源片时间上的原子窗口，每个窗口一张 1080×1920 全画布透明 PNG，附可复核的箭头端点。由 annotate.py 产出，build_plan.py 消费。",
+  "description": "抱石叠加图层计划：已对齐标注在源片时间上的标注窗口，每个窗口一张 1080×1920 全画布透明 PNG，附可复核的箭头端点。由 annotate.py 产出，build_plan.py 消费。",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "route_id", "src", "clips", "warnings"],
