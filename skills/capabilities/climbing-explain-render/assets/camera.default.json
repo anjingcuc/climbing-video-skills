@@ -1,0 +1,34 @@
+{
+  "schema_version": "climbing-camera/v1",
+  "mode": "synthetic_2p5d",
+  "description": "Deterministic synthetic 2.5D example only; this is not an fSpy solve or measured depth.",
+  "intrinsics": {
+    "fx": 1080.0,
+    "fy": 1080.0,
+    "cx": 540.0,
+    "cy": 960.0
+  },
+  "R_world_to_camera": [
+    [1.0, 0.0, 0.0],
+    [0.0, -1.0, 0.0],
+    [0.0, 0.0, -1.0]
+  ],
+  "camera_center_world": [0.0, 0.0, 5.0],
+  "wall": {
+    "kind": "plane",
+    "tilt_deg": 0.0,
+    "tilt_semantics": "positive=overhang; negative=slab; declare only from human/measured evidence",
+    "plane": {
+      "point": [0.0, 0.0, 0.0],
+      "normal": [0.0, 0.0, 1.0]
+    }
+  },
+  "assets": {
+    "wall_glb": "wall.glb",
+    "holds_glb": "holds.glb"
+  },
+  "scale": "relative_scene_units_not_measured_metres",
+  "fspy_file": null,
+  "blender_file": null,
+  "matched_usage": "Only after a human solves/imports the camera, copies the calibrated intrinsics and R/C here, and supplies an existing fspy_file or blender_file, set mode=matched. Supplying a filename alone is not a solve."
+}

@@ -1,0 +1,65 @@
+{
+  "schema_version": "climbing-avatar-assets/v1",
+  "user": {
+    "height_cm": 165,
+    "arm_span_cm": 162,
+    "weight_kg": 60
+  },
+  "height_cm": 165,
+  "arm_span_cm": 162,
+  "weight_kg": 60,
+  "model_file": "character.glb",
+  "model_source": "prebuilt_glb",
+  "asset_status": "required_user_supplied",
+  "generator": "CharacterCreator+MakeHuman/MPFB2",
+  "rig": "makehuman_game_engine_53",
+  "units": "centimetres for body parameters; GLB scene units must be metres",
+  "prebuilt_glb": {
+    "required_for_final": true,
+    "path": "character.glb",
+    "requirements": [
+      "Clothed full-body mesh with clean shoulder, hip, elbow and knee deformation",
+      "makehuman_game_engine_53 compatible humanoid skeleton and skin weights",
+      "Y-up, metre scale, 165 cm standing height; documented root/rest-pose transform",
+      "Separate named material/asset provenance; no external texture paths left unresolved",
+      "Climbing poses or animation clips must preserve GRIP hand/foot contact rather than slide"
+    ],
+    "preferred_workflow": "Generate the body with MakeHuman/MPFB2, dress and rig it in Blender, then use CharacterCreator's GLB/Three.js export path; inspect the actual GLB rather than trusting the preset name."
+  },
+  "procedural_policy": "preview_only_never_final",
+  "license": {
+    "character_creator_code": "GPL-3.0-or-later",
+    "makehuman_output_baseline": "CC0",
+    "baseline_scope": "MakeHuman-generated base mesh, skeleton, skin and assets explicitly marked CC0 by their owning repositories; code licences and output-asset licences are separate.",
+    "verification_required": "Check the current upstream LICENSE-NOTES.md and every selected third-party asset before final; CC0 for MakeHuman output does not automatically cover downloaded clothing, hair, shoes, textures or animations.",
+    "third_party_assets": [
+      {
+        "item": "MakeHuman base body and makehuman_game_engine_53 rig",
+        "expected_license": "CC0",
+        "status": "verify_against_current_upstream"
+      },
+      {
+        "item": "Clothing",
+        "expected_license": "per_selected_asset",
+        "status": "not_supplied_record_source_author_license_and_url"
+      },
+      {
+        "item": "Shoes",
+        "expected_license": "per_selected_asset",
+        "status": "not_supplied_record_source_author_license_and_url"
+      },
+      {
+        "item": "Hair, skin and other textures",
+        "expected_license": "per_selected_asset",
+        "status": "not_supplied_record_source_author_license_and_url"
+      },
+      {
+        "item": "Climbing poses or animation clips",
+        "expected_license": "per_selected_asset_or_user_created",
+        "status": "not_supplied_record_source_author_license_and_url"
+      }
+    ]
+  },
+  "license_verified": false,
+  "final_gate": "Set model_source=prebuilt_glb, place the real character.glb beside scene.json, record each asset licence and set license_verified=true. A missing GLB or procedural source fails final."
+}

@@ -2,15 +2,15 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:climbing-explain-render:segment",
   "title": "climbing_explain_segment_v1",
-  "description": "A ready real-footage explanation segment at segments/<crux_id>/: final.mp4 + meta.json + beats.json.",
+  "description": "A ready explanation segment at segments/<crux_id>/: final.mp4 + meta.json + beats.json; three also needs scene/GLB/browser evidence.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "crux_id", "branch", "style", "timing", "video", "beats", "tokens", "hyperframes", "source_time_monotonic", "n_frames", "segments", "citation"],
   "properties": {
     "schema": {"const": "climbing_explain_segment_v1"},
     "crux_id": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$"},
-    "branch": {"enum": ["real", "analysis"]},
-    "style": {"enum": ["explainer", "boulder", "analysis"]},
+    "branch": {"enum": ["real", "analysis", "three"]},
+    "style": {"enum": ["explainer", "boulder", "analysis", "three"]},
     "timing": {"const": "flow"},
     "video": {
       "type": "object", "additionalProperties": false,
@@ -35,16 +35,36 @@
     "source_time_monotonic": {"const": true},
     "n_frames": {"type": "integer", "minimum": 1},
     "segments": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/segment"}},
-    "citation": {"type": "string", "minLength": 1, "maxLength": 240}
+    "citation": {"type": "string", "minLength": 1, "maxLength": 240},
+    "three": {"$ref": "#/$defs/three"}
   },
   "allOf": [
     {
       "if": {"properties": {"branch": {"const": "analysis"}}, "required": ["branch"]},
-      "then": {"properties": {"style": {"const": "analysis"}}},
-      "else": {"properties": {"style": {"enum": ["explainer", "boulder"]}}}
+      "then": {"properties": {"style": {"const": "analysis"}}}
+    },
+    {
+      "if": {"properties": {"branch": {"const": "real"}}, "required": ["branch"]},
+      "then": {"properties": {"style": {"enum": ["explainer", "boulder"]}}}
+    },
+    {
+      "if": {"properties": {"branch": {"const": "three"}}, "required": ["branch"]},
+      "then": {"required": ["three"], "properties": {"style": {"const": "three"}}},
+      "else": {"not": {"required": ["three"]}}
     }
   ],
   "$defs": {
+    "three": {
+      "type": "object", "additionalProperties": false,
+      "required": ["scene", "glb_manifest", "camera_mode", "verification", "prebuilt_glb"],
+      "properties": {
+        "scene": {"const": "scene.json"},
+        "glb_manifest": {"const": "glb_manifest.json"},
+        "camera_mode": {"enum": ["synthetic_2p5d", "matched"]},
+        "verification": {"const": "verification.json"},
+        "prebuilt_glb": {"const": true}
+      }
+    },
     "segment": {
       "type": "object", "additionalProperties": false,
       "required": ["beat", "mode", "out_t0", "out_t1", "src_t0", "src_t1", "speed"],

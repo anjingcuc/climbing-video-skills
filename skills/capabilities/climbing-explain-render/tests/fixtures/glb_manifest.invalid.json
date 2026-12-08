@@ -1,0 +1,16 @@
+{
+  "schema": "climbing_glb_manifest_v1",
+  "mode": "final",
+  "scene": "scene.json",
+  "scene_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "data_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "character": {
+    "model_source": "procedural",
+    "rig": "makehuman_game_engine_53",
+    "clean_single_rig": false,
+    "prebuilt_renderer_verified": false
+  },
+  "assets": [
+    {"role": "license", "path": "scene_assets/licenses/LICENSE-NOTES.md", "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "bytes": 12, "required": true}
+  ]
+}
