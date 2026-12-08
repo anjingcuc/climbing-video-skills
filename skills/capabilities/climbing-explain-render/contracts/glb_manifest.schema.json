@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:climbing-explain-render:glb-manifest",
+  "title": "climbing_glb_manifest_v1",
+  "description": "Separately staged wall/holds/character GLBs and their required sidecars and licence evidence.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "mode", "scene", "scene_sha256", "data_sha256", "character", "assets"],
+  "properties": {
+    "schema": {"const": "climbing_glb_manifest_v1"},
+    "mode": {"enum": ["preview", "final"]},
+    "scene": {"const": "scene.json"},
+    "scene_sha256": {"$ref": "#/$defs/sha256"},
+    "data_sha256": {"$ref": "#/$defs/sha256"},
+    "character": {
+      "type": "object", "additionalProperties": false,
+      "required": ["model_source", "rig", "clean_single_rig", "prebuilt_renderer_verified"],
+      "properties": {
+        "model_source": {"type": "string", "minLength": 1},
+        "rig": {"const": "makehuman_game_engine_53"},
+        "clean_single_rig": {"type": "boolean"},
+        "prebuilt_renderer_verified": {"type": "boolean"}
+      }
+    },
+    "assets": {
+      "type": "array", "minItems": 1,
+      "items": {"$ref": "#/$defs/asset"},
+      "allOf": [
+        {"contains": {"properties": {"role": {"const": "character"}, "required": {"const": true}}, "required": ["role", "required"]}},
+        {"contains": {"properties": {"role": {"const": "character_joints"}}, "required": ["role"]}},
+        {"contains": {"properties": {"role": {"const": "license"}}, "required": ["role"]}}
+      ]
+    }
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "asset": {
+      "type": "object", "additionalProperties": false,
+      "required": ["role", "path", "sha256", "bytes", "required"],
+      "properties": {
+        "role": {"enum": ["character", "wall", "holds", "character_joints", "attachment", "license", "wall_photo", "support"]},
+        "path": {"type": "string", "pattern": "^scene_assets/(?![^ ]*\\.{2})[^\\\\]+\\.[^\\\\/]+$"},
+        "sha256": {"$ref": "#/$defs/sha256"},
+        "bytes": {"type": "integer", "minimum": 1},
+        "required": {"type": "boolean"}
+      }
+    }
+  }
+}

@@ -9,7 +9,7 @@
     "schema": {"const": "climbing_explain_beats_v1"},
     "crux_id": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$"},
     "kind": {"enum": ["explainer", "review"], "default": "explainer"},
-    "style": {"enum": ["explainer", "boulder", "analysis"]},
+    "style": {"enum": ["explainer", "boulder", "analysis", "three"]},
     "timing": {"const": "flow"},
     "window": {"$ref": "#/$defs/window"},
     "window_limits": {"$ref": "#/$defs/window"},
