@@ -63,6 +63,19 @@ class PrepareFilmTest(unittest.TestCase):
             self.assertEqual(summary["status"], "prepared")
             self.assertEqual(summary["cue_count"], 2)
 
+    def test_real_time_film_has_no_caption_flow_anchors(self):
+        """An unanchored real-time window renders as one continuous MCI chain."""
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = make_project(tmp)
+            result = subprocess.run(
+                [sys.executable, str(SCRIPT), *prepare_args(paths)],
+                capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            beats = read(paths["project"] / "work/pose-analysis/render/beats.json")
+            anchored = [role for role, beat in beats["beats"].items() if "moment" in beat]
+            self.assertEqual(anchored, [])
+
 
 if __name__ == "__main__":
     unittest.main()

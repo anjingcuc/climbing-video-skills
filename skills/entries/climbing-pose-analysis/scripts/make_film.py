@@ -207,10 +207,9 @@ def prepare(args):
             "dur": end - start, "start": start, "end": end,
             "terms": term_offsets(cue, terms),
         })
-        beat_map[role] = {
-            "moment": start + 0.6 * (end - start), "at": 0.6,
-            "label": "教练原声", "source": "教练原声",
-        }
+        beat_map[role] = {"label": "教练原声", "source": "教练原声"}
+    # A real-time window needs no narration anchor: flow then keeps one
+    # continuous source piece instead of fanning ffmpeg out into 4K MCI chains.
     arrow_role = timed_cues[-1]["role"]
     arrow_track = [{
         "cue": arrow_role, "kind": "motion", "motion": "com", "label": "重心移动",
