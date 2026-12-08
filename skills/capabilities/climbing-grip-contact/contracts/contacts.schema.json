@@ -27,7 +27,7 @@
       "properties": {
         "status": { "enum": [ "on", "off", "unknown" ] },
         "reason": {
-          "description": "on: grip = tip on a GRIP hold; ground = foot below the mat line; dwell = foot parked off every hold. off: away = localised tip out of reach of every usable hold; pass_through = over a hold but too fast to be planted. unknown: no_pose = the frame has no pose; keypoint = that joint was not localised; no_holds = no usable hold to measure against",
+          "description": "on: grip = tip on a GRIP hold; ground = foot below every usable hold, or off every hold while the climber is not climbing; dwell = foot parked off every hold. off: away = localised tip out of reach of every usable hold; pass_through = over a hold but too fast to be planted. unknown: no_pose = the frame has no pose; keypoint = that joint was not localised; no_holds = no usable hold to measure against",
           "enum": [ "grip", "ground", "dwell", "away", "pass_through", "no_pose", "keypoint", "no_holds" ]
         },
         "hold_id": {
@@ -183,14 +183,14 @@
             "enter_hand": { "description": "How far in torso lengths a wrist may be from a hold's box and still be on it", "type": "number", "exclusiveMinimum": 0 },
             "enter_foot": { "description": "The same for an ankle", "type": "number", "exclusiveMinimum": 0 },
             "max_on_speed": { "description": "Fastest a tip may move (torso lengths / s) and still count as on, unless the support proxy is latched", "type": "number", "exclusiveMinimum": 0 },
+            "enter_still": { "description": "A latched-stationary tip (the pose skill's support) reaches up to this many torso lengths from a hold's box: a hanging hand's wrist is 0.2-0.28 torso below its palm", "type": "number", "exclusiveMinimum": 0 },
             "pass_speed": { "description": "A foot's touch on a hold that lasts at most pass_frames frames with the tip faster than this on every frame is a pass-through", "type": "number", "minimum": 0 },
             "pass_frames": { "type": "integer", "minimum": 1 },
             "bridge_frames": { "description": "Off frames between two contacts on the same hold, at most this many, become contacts too", "type": "integer", "minimum": 0 },
-            "ground_frac": { "description": "A foot whose ankle is below this fraction of the frame height is on the mat", "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
             "dwell_window_s": { "description": "A foot off every hold that stays within dwell_range for every window of this length is parked on an inferred foothold", "type": "number", "exclusiveMinimum": 0 },
             "dwell_range": { "description": "Excursion allowed per axis inside a dwell window, in torso lengths", "type": "number", "exclusiveMinimum": 0 }
           },
-          "required": [ "enter_hand", "enter_foot", "max_on_speed", "pass_speed", "pass_frames", "bridge_frames", "ground_frac", "dwell_window_s", "dwell_range" ],
+          "required": [ "enter_hand", "enter_foot", "enter_still", "max_on_speed", "pass_speed", "pass_frames", "bridge_frames", "dwell_window_s", "dwell_range" ],
           "additionalProperties": false
         },
         "anchors": { "description": "Inferred footholds, by limb then time", "type": "array", "items": { "$ref": "#/$defs/anchor" } },

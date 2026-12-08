@@ -2,15 +2,18 @@
 
 Behind `run.py contacts`:
 
-    python scripts/run.py contacts holds.json biomech.json -o contacts.jsonl [--ledger pose.jsonl] [--ground-frac 0.9] [--enter-hand 0.18] [--enter-foot 0.27]
+    python scripts/run.py contacts holds.json biomech.json -o contacts.jsonl [--ledger pose.jsonl] [--enter-hand 0.18] [--enter-foot 0.27]
 
 The tip of each limb (frames[].limbs of climbing-pose-tracking's biomech.json:
 wrist for a hand, ankle for a foot) is measured against the usable holds of
 holds.json, frame by frame. The tri-state, the only definition of it:
 
   on       grip         the tip is within the limb's enter radius of a hold's box
-                        and not moving too fast (or latched stationary: support)
-          ground       a foot below the mat line
+                        and not moving too fast (or latched stationary: support);
+                        a latched tip reaches up to enter_still - a hand hanging
+                        from a hold has its palm on it, its wrist below the box
+          ground       a foot below every usable hold, or off every hold while the
+                        pose skill does not count the climber as climbing
           dwell        a foot parked off every hold for a while (inferred foothold)
   off      away         a localised tip out of reach of every usable hold
           pass_through  over a hold but too fast to be planted; a sweep of at
@@ -34,10 +37,13 @@ import grip_common as common
 LIMBS = common.LIMBS
 FEET = ("lf", "rf")
 ENTER_HAND, ENTER_FOOT = 0.18, 0.27    # torso lengths from a hold's box
+ENTER_STILL = 0.30                     # a latched tip's reach: a hanging hand's wrist
 MAX_ON_SPEED = 1.8                     # torso lengths / s
 PASS_SPEED, PASS_FRAMES = 1.0, 3       # a foot's touch <= 3 frames, faster than 1.0 on every frame
 BRIDGE_FRAMES = 2                      # off frames between two contacts on one hold
-GROUND_FRAC = 0.90                     # ankle below this fraction of the height = on the mat
+# The mat is not at a fixed share of the frame: a foot is on the ground when it
+# is below every usable hold, or when the pose skill says the climber is not
+# climbing (on the mat before and after the climb).
 DWELL_WINDOW_S, DWELL_RANGE = 0.5, 0.06
 DWELL_RADIUS = 0.12                    # drawn radius of an inferred foothold, torso lengths
 MERGE_GAP_S, MERGE_DIST = 1.0, 0.35    # dwells of one foot this close in time and place share an anchor
@@ -63,23 +69,28 @@ def nearest_hold(xy, usable):
     return best, best_d
 
 
-def classify(limb, xy, speed, support, near_id, distance, enter, ground_y):
+def classify(limb, xy, speed, support, near_id, distance, enter, on_ground, torso):
     """The tri-state of one localised tip in one frame."""
-    if near_id is None:                                   # nothing to measure against
-        if limb in FEET and xy[1] >= ground_y:
-            return {"status": "on", "reason": "ground", "hold_id": "ground", "nearest_hold_id": None, "edge_d": None}
-        return unknown("no_holds")
-    near = distance <= enter[limb]
+    near = near_id is not None and distance <= enter[limb]
+    # a latched-stationary tip reaches further: a hand hanging from a hold has its
+    # palm on it and its wrist 0.2-0.28 torso lengths below the box (calibrated on
+    # the boulder fixture: locked hands sit at 0.00 or 0.20-0.28 torso)
+    latched = near_id is not None and support and distance <= ENTER_STILL * torso
     slow = (speed is not None and speed <= MAX_ON_SPEED) or support
-    if near and slow:
-        return {"status": "on", "reason": "grip", "hold_id": near_id, "nearest_hold_id": near_id, "edge_d": round(distance, 1)}
-    if limb in FEET and xy[1] >= ground_y:
-        return {"status": "on", "reason": "ground", "hold_id": "ground", "nearest_hold_id": near_id, "edge_d": round(distance, 1)}
+    nearest = (near_id, round(distance, 1)) if near_id is not None else (None, None)
+    if (near and slow) or latched:
+        return {"status": "on", "reason": "grip", "hold_id": near_id,
+                "nearest_hold_id": near_id, "edge_d": round(distance, 1)}
+    if on_ground:
+        return {"status": "on", "reason": "ground", "hold_id": "ground",
+                "nearest_hold_id": nearest[0], "edge_d": nearest[1]}
+    if near_id is None:                                   # nothing to measure against
+        return unknown("no_holds")
     return {"status": "off", "reason": "pass_through" if near else "away",
             "hold_id": None, "nearest_hold_id": near_id, "edge_d": round(distance, 1)}
 
 
-def measure(src_frames, usable, enter, ground_y):
+def measure(src_frames, usable, enter, floor_y, torso):
     """Frame-by-frame measurement before any temporal step."""
     n = len(src_frames)
     evidence, pos, speed, pose, climbing, times = [], {c: [None] * n for c in LIMBS}, {c: [None] * n for c in LIMBS}, [], [], []
@@ -101,7 +112,8 @@ def measure(src_frames, usable, enter, ground_y):
             pos[limb][i], speed[limb][i] = xy, tip.get("speed")
             near_id, distance = nearest_hold(xy, usable)
             support = bool((src.get("support") or {}).get(limb))
-            row[limb] = classify(limb, xy, speed[limb][i], support, near_id, distance, enter, ground_y)
+            on_ground = limb in FEET and (not climbing[i] or (near_id is not None and xy[1] >= floor_y))
+            row[limb] = classify(limb, xy, speed[limb][i], support, near_id, distance, enter, on_ground, torso)
         evidence.append(row)
     return evidence, pos, speed, pose, climbing, times
 
@@ -151,14 +163,15 @@ def remove_pass_throughs(evidence, speed):
             i = j + 1
 
 
-def parked_runs(off, above, pos, window, reach):
+def parked_runs(off, pos, window, reach):
     """Frame index runs in which an off foot stays within `reach` per axis over
-    every window of `window` frames."""
+    every window of `window` frames. A foot on the mat is already ground, so
+    every off foot left is on the wall."""
     n = len(off)
     stable = [False] * n
     for i in range(n - window + 1):
         seg = range(i, i + window)
-        if not all(off[k] and above[k] and pos[k] is not None for k in seg):
+        if not all(off[k] and pos[k] is not None for k in seg):
             continue
         xs, ys = [pos[k][0] for k in seg], [pos[k][1] for k in seg]
         if max(xs) - min(xs) <= reach and max(ys) - min(ys) <= reach:
@@ -175,8 +188,8 @@ def parked_runs(off, above, pos, window, reach):
     return runs
 
 
-def infer_footholds(evidence, pos, times, ground_y, fps, torso):
-    """Off feet parked off every hold become contacts on inferred footholds.
+def infer_footholds(evidence, pos, times, fps, torso):
+    """Off feet parked off every hold while climbing become contacts on inferred footholds.
     Returns the anchors (without the private run extents)."""
     n = len(evidence)
     window = max(2, int(round(DWELL_WINDOW_S * fps)))
@@ -184,8 +197,7 @@ def infer_footholds(evidence, pos, times, ground_y, fps, torso):
     raw = []
     for limb in FEET:
         off = [evidence[k][limb]["status"] == "off" for k in range(n)]
-        above = [pos[limb][k] is not None and pos[limb][k][1] < ground_y for k in range(n)]
-        for i0, i1 in parked_runs(off, above, pos[limb], window, reach):
+        for i0, i1 in parked_runs(off, pos[limb], window, reach):
             xs = sorted(pos[limb][k][0] for k in range(i0, i1 + 1))
             ys = sorted(pos[limb][k][1] for k in range(i0, i1 + 1))
             x = (xs[(len(xs) - 1) // 2] + xs[len(xs) // 2]) / 2
@@ -216,7 +228,7 @@ def infer_footholds(evidence, pos, times, ground_y, fps, torso):
     return merged
 
 
-def compute(holds_doc, biomech_doc, ground_frac=GROUND_FRAC, enter_hand=ENTER_HAND, enter_foot=ENTER_FOOT):
+def compute(holds_doc, biomech_doc, enter_hand=ENTER_HAND, enter_foot=ENTER_FOOT):
     """(meta record, frame records) of the contact product for one clip."""
     width, height = int(holds_doc["width"]), int(holds_doc["height"])
     usable = [(h["id"], h["bbox"]) for h in holds_doc["holds"] if h.get("usable")]
@@ -226,12 +238,12 @@ def compute(holds_doc, biomech_doc, ground_frac=GROUND_FRAC, enter_hand=ENTER_HA
         raise common.InputError("the biomechanics summary has no frames")
     if biomech_doc.get("n_frames") != len(src_frames):
         raise common.InputError(f"biomech n_frames {biomech_doc.get('n_frames')} != {len(src_frames)} frames")
-    ground_y = ground_frac * height
+    floor_y = max((bbox[3] for _, bbox in usable), default=0)   # the lowest a hold reaches: the mat starts there
     enter = {"lh": enter_hand * torso, "rh": enter_hand * torso, "lf": enter_foot * torso, "rf": enter_foot * torso}
-    evidence, pos, speed, pose, climbing, times = measure(src_frames, usable, enter, ground_y)
+    evidence, pos, speed, pose, climbing, times = measure(src_frames, usable, enter, floor_y, torso)
     bridge(evidence, pos, usable)
     remove_pass_throughs(evidence, speed)
-    anchors = infer_footholds(evidence, pos, times, ground_y, fps, torso)
+    anchors = infer_footholds(evidence, pos, times, fps, torso)
 
     stats = {"pose_frames": sum(pose), "ground_frames": {c: 0 for c in FEET}, "dwell_frames": {c: 0 for c in FEET},
              "limbs": {c: {"on": 0, "off": 0, UNKNOWN: 0} for c in LIMBS}}
@@ -244,9 +256,9 @@ def compute(holds_doc, biomech_doc, ground_frac=GROUND_FRAC, enter_hand=ENTER_HA
             elif e["reason"] == "dwell":
                 stats["dwell_frames"][limb] += 1
         frames.append({"kind": "frame", "i": i, "t": times[i], "pose": pose[i], "climbing": climbing[i], **row})
-    params = {"enter_hand": enter_hand, "enter_foot": enter_foot, "max_on_speed": MAX_ON_SPEED,
+    params = {"enter_hand": enter_hand, "enter_foot": enter_foot, "enter_still": ENTER_STILL, "max_on_speed": MAX_ON_SPEED,
               "pass_speed": PASS_SPEED, "pass_frames": PASS_FRAMES, "bridge_frames": BRIDGE_FRAMES,
-              "ground_frac": ground_frac, "dwell_window_s": DWELL_WINDOW_S, "dwell_range": DWELL_RANGE}
+              "dwell_window_s": DWELL_WINDOW_S, "dwell_range": DWELL_RANGE}
     meta = {"kind": "meta", "schema": common.CONTACTS_SCHEMA, "source": None,
             "width": width, "height": height, "fps": fps, "n_frames": len(frames), "torso_px": torso,
             "params": params, "anchors": anchors, "stats": stats}
@@ -271,18 +283,16 @@ def check_ledger(ledger, width, height, fps, n_frames):
         raise common.InputError(f"the pose ledger has {meta.get('n_frames')} frames, the summary {n_frames}")
 
 
-def run(holds_path, biomech_path, out, ledger=None, ground_frac=GROUND_FRAC, enter_hand=ENTER_HAND, enter_foot=ENTER_FOOT):
+def run(holds_path, biomech_path, out, ledger=None, enter_hand=ENTER_HAND, enter_foot=ENTER_FOOT):
     """Read the inputs, write contacts.jsonl, return (meta, frames)."""
     holds_doc, biomech_doc = common.read_json(holds_path), common.read_json(biomech_path)
     if holds_doc.get("schema") != common.HOLDS_SCHEMA:
         raise common.InputError(f"{holds_path} is not a {common.HOLDS_SCHEMA} product")
     if biomech_doc.get("schema") != common.BIOMECH_SCHEMA:
         raise common.InputError(f"{biomech_path} is not a {common.BIOMECH_SCHEMA} product")
-    if not 0 < ground_frac <= 1:
-        raise common.InputError(f"--ground-frac must be in (0, 1], got {ground_frac}")
     if enter_hand <= 0 or enter_foot <= 0:
         raise common.InputError("enter radii must be positive")
-    meta, frames = compute(holds_doc, biomech_doc, ground_frac, enter_hand, enter_foot)
+    meta, frames = compute(holds_doc, biomech_doc, enter_hand, enter_foot)
     if ledger:
         check_ledger(ledger, meta["width"], meta["height"], meta["fps"], meta["n_frames"])
     meta["source"] = {"holds": str(holds_path), "biomech": str(biomech_path),
@@ -303,13 +313,11 @@ def main(argv=None):
     parser.add_argument("-o", "--out", required=True, help="contacts.jsonl 的路径")
     parser.add_argument("--ledger", default=None,
                         help="pose.jsonl：核对姿态账本与岩点帧是同一画面尺寸、同一帧率（建议总是给）")
-    parser.add_argument("--ground-frac", type=float, default=GROUND_FRAC,
-                        help=f"踝低于画面高度的这一比例即站在垫上（默认 {GROUND_FRAC}；垫在画面更低处时调大）")
     parser.add_argument("--enter-hand", type=float, default=ENTER_HAND, help=f"手腕离岩点框多少身位内算接触（默认 {ENTER_HAND}）")
     parser.add_argument("--enter-foot", type=float, default=ENTER_FOOT, help=f"脚踝离岩点框多少身位内算接触（默认 {ENTER_FOOT}）")
     args = parser.parse_args(argv)
     try:
-        meta, _ = run(args.holds, args.biomech, args.out, args.ledger, args.ground_frac, args.enter_hand, args.enter_foot)
+        meta, _ = run(args.holds, args.biomech, args.out, args.ledger, args.enter_hand, args.enter_foot)
     except common.InputError as exc:
         print(f"run.py contacts: {exc}", file=sys.stderr)
         return 2

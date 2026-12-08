@@ -198,11 +198,13 @@ def write_climb(tmp, spec=CLIMB, **holds_kwargs):
 def biomech(spec, fps=B_FPS, torso=B_TORSO):
     """A biomechanics summary with only what contacts reads.
 
-    spec: one item per frame - None (no pose), or {limb: (x, y, speed[, support])};
+    spec: one item per frame - None (no pose), {limb: (x, y, speed[, support])}, or
+    ({...}, False) for a frame in which the climber is on the mat (not climbing);
     a limb left out was not localised in that frame.
     """
     frames = []
-    for i, limbs in enumerate(spec):
+    for i, item in enumerate(spec):
+        limbs, climbing = (item, True) if isinstance(item, dict) or item is None else item
         support, tips = {}, {}
         for code in LIMBS:
             value = None if limbs is None else limbs.get(code)
@@ -212,6 +214,6 @@ def biomech(spec, fps=B_FPS, torso=B_TORSO):
                 support[code] = bool(value[3]) if len(value) > 3 else False
                 tips[code] = {"xy": [float(value[0]), float(value[1])], "speed": float(value[2])}
         frames.append({"i": i, "t": round(i / fps, 4), "state": None if limbs is None else "three_point",
-                       "climbing": limbs is not None, "support": support, "limbs": tips})
+                       "climbing": limbs is not None and climbing, "support": support, "limbs": tips})
     return {"schema": "climbing_biomech_v1", "source": {"main_track_id": 1}, "fps": fps,
             "n_frames": len(frames), "torso_px": torso, "frames": frames}

@@ -4,7 +4,8 @@ The seam is `grip_contacts.main` (what `run.py contacts` calls). Every input is
 hand-made (support.py): a 400x600 frame, torso 100 px, 10 fps, four holds:
 A [100,100,120,120] id 1, B [200,300,220,320] id 2, a 2x2 sliver id 3 that is
 too small to be a contact target, and a low hold [190,550,210,570] id 4.
-Enter radii: 18 px for a hand, 27 px for a foot. The mat starts at y = 540.
+Enter radii: 18 px for a hand, 27 px for a foot. The lowest hold ends at y = 570
+(the mat starts there); a frame may also say the climber is not climbing.
 Unknown is never off: a missing pose, a missing joint or a wall without usable
 holds is reported as unknown, and nothing later may turn it into flight.
 """
@@ -103,6 +104,24 @@ class Contacts(unittest.TestCase):
         self.assertEqual(f[1]["lh"]["status"], "on")
         self.assertEqual(f[2]["lf"]["reason"], "pass_through")
 
+    def test_a_latched_tip_hanging_under_a_hold_is_on_it(self):
+        """A hand hangs from a hold with its palm on it and its wrist 0.2-0.28
+        torso lengths below the box; only a tip that stayed put may reach that far.
+        Beyond the latched reach the tip stays off (a gap is bridged only within
+        the moving radius, so no off frame beyond it can become a contact)."""
+        _, f = self.compute([
+            {"lh": (110, 145, 0.0, True)},       # 25 px (0.25 torso) below A, latched: on
+            {"lh": (110, 145, 0.0)},             # the same spot, not latched: out of reach of a moving tip
+            {"lh": (110, 155, 0.0, True)},       # 35 px (0.35 torso): beyond even a latched tip
+            {"lf": (210, 349, 0.0, True)},       # a foot: 29 px is beyond its 27 px reach, but latched
+            {"lf": (210, 353, 0.0, True)},       # 43 px (0.43 torso): beyond latched reach, stays off
+        ])
+        self.assertEqual(f[0]["lh"], ev("on", "grip", 1, 1, 25.0))
+        self.assertEqual(f[1]["lh"], ev("off", "away", None, 1, 25.0))
+        self.assertEqual(f[2]["lh"], ev("off", "away", None, 1, 35.0))
+        self.assertEqual(f[3]["lf"], ev("on", "grip", 2, 2, 29.0))
+        self.assertEqual(f[4]["lf"], ev("off", "away", None, 2, 33.0))
+
     def test_a_foot_sweeping_over_a_hold_is_off_a_hand_briefly_touching_is_on(self):
         sweep = [{"lf": (210, 310, s), "lh": (110, 110, s)} for s in (1.2, 1.3, 1.2)] + \
                 [{"lf": FAR, "lh": FAR}]
@@ -135,22 +154,33 @@ class Contacts(unittest.TestCase):
         _, f = self.compute([{"lh": (110, 110, 0.0)}] * 2 + [{"rh": FAR}] * 2 + [{"lh": (110, 110, 0.0)}] * 2)
         self.assertEqual([x["lh"]["status"] for x in f], ["on", "on", "unknown", "unknown", "on", "on"])
 
-    def test_standing_on_the_mat_is_contact_with_the_ground(self):
+    def test_a_foot_below_every_hold_is_on_the_ground(self):
+        """The mat is wherever the lowest hold ends, not at a fixed share of the frame."""
         meta, f = self.compute([
-            {"lf": (260, 560, 0.0), "rf": (60, 580, 0.0), "lh": (20, 570, 0.0)},
-            {"lf": (200, 500, 0.0)},                                          # above the mat line, out of reach of the low hold
+            {"lf": (260, 580, 0.0), "rf": (60, 580, 0.0), "lh": (20, 580, 0.0)},
+            {"lf": (200, 500, 0.0)},                                          # above the low hold, out of its reach
             {"lf": (235, 560, 0.0)},                                          # on the mat but within reach of the low hold: the hold wins
+            {"lf": (235, 575, 0.0)},                                          # below the low hold, still within reach of it
         ])
-        self.assertEqual(f[0]["lf"], ev("on", "ground", "ground", 4, 50.0))
+        self.assertEqual(f[0]["lf"], ev("on", "ground", "ground", 4, 51.0))
         self.assertEqual(f[0]["rf"]["hold_id"], "ground")
-        self.assertEqual(f[0]["lh"], ev("off", "away", None, 4, 170.0))      # a hand has no ground
+        self.assertEqual(f[0]["lh"], ev("off", "away", None, 4, 170.3))      # a hand has no ground
         self.assertEqual(f[1]["lf"]["reason"], "away")
-        self.assertEqual(f[2]["lf"], ev("on", "grip", 4, 4, 25.0))           # 25 px right of the low hold's box
+        self.assertEqual(f[2]["lf"], ev("on", "grip", 4, 4, 25.0))
+        self.assertEqual(f[3]["lf"], ev("on", "grip", 4, 4, 25.5))           # 25 px right, 5 px below the box: still in reach
         self.assertEqual(meta["stats"]["ground_frames"], {"lf": 1, "rf": 1})
 
-    def test_the_mat_line_follows_the_framing(self):
-        _, f = self.compute([{"lf": (260, 560, 0.0)}], None, "--ground-frac", "0.95")
-        self.assertEqual(f[0]["lf"]["reason"], "away")
+    def test_while_the_climber_is_on_the_mat_a_foot_off_every_hold_is_on_the_ground(self):
+        """Before and after the climb (the pose skill's climbing flag is false) a
+        foot that is not on a hold stands, kneels or sits on the mat - never an
+        inferred foothold, wherever in the frame the mat is."""
+        parked = [({"lf": (50, 200, 0.3), "rh": (50, 200, 0.3)}, False)] * 8
+        meta, f = self.compute(parked)
+        self.assertEqual({x["lf"]["reason"] for x in f}, {"ground"})
+        self.assertEqual({x["rh"]["status"] for x in f}, {"off"})            # hands are never on the ground
+        self.assertEqual(meta["anchors"], [])
+        meta, f = self.compute([({"lf": (110, 110, 0.0)}, False)])             # a hold still wins over the mat
+        self.assertEqual((f[0]["lf"]["reason"], f[0]["lf"]["hold_id"]), ("grip", 1))
 
     def test_a_planted_foot_off_every_hold_becomes_an_inferred_anchor(self):
         still = [{"lf": (50 + (1 if k % 2 else -1), 200, 0.3)} for k in range(1, 11)]
@@ -179,11 +209,13 @@ class Contacts(unittest.TestCase):
         self.assertEqual({x["lf"]["hold_id"] for x in f[12:]}, {"inf_lf_12"})
         self.assertEqual([a["id"] for a in meta["anchors"]], ["inf_lf_0", "inf_lf_12"])
 
-    def test_without_usable_holds_the_wall_is_unknown_but_the_mat_is_still_the_mat(self):
+    def test_without_usable_holds_nothing_is_known_while_climbing_but_the_mat_is_still_the_mat(self):
         _, f = self.compute([{"lh": (301, 101, 0.0), "lf": (200, 560, 0.0), "rf": (100, 300, 0.0)}],
                             holds_doc([(HOLD_TINY[0], HOLD_TINY[1], False)]))
         self.assertEqual((f[0]["lh"]["status"], f[0]["lh"]["reason"]), ("unknown", "no_holds"))
         self.assertEqual((f[0]["rf"]["status"], f[0]["rf"]["reason"]), ("unknown", "no_holds"))
+        self.assertEqual((f[0]["lf"]["status"], f[0]["lf"]["reason"]), ("unknown", "no_holds"))
+        _, f = self.compute([({"lf": (200, 560, 0.0)}, False)], holds_doc([(HOLD_TINY[0], HOLD_TINY[1], False)]))
         self.assertEqual((f[0]["lf"]["status"], f[0]["lf"]["reason"]), ("on", "ground"))
 
     def test_meta_and_stats_describe_the_clip(self):
@@ -192,7 +224,8 @@ class Contacts(unittest.TestCase):
         self.assertEqual((meta["width"], meta["height"], meta["fps"], meta["n_frames"], meta["torso_px"]),
                          (400, 600, 10.0, 3, 100.0))
         self.assertEqual(meta["params"]["enter_hand"] * meta["torso_px"], 18.0)
-        self.assertEqual(meta["params"]["ground_frac"], 0.9)
+        self.assertEqual(meta["params"]["enter_still"], 0.3)
+        self.assertEqual(meta["params"]["dwell_window_s"], 0.5)
         self.assertEqual(meta["stats"]["pose_frames"], 2)
         self.assertEqual(meta["stats"]["limbs"], {"lh": {"on": 1, "off": 0, "unknown": 2},
                                                  "rh": {"on": 0, "off": 1, "unknown": 2},

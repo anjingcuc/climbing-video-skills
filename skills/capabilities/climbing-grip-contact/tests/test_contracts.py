@@ -112,7 +112,7 @@ class ContactsContract(unittest.TestCase):
         self.assertTrue(self.changed(1, lambda f: f["lh"].update(reason="keypoint")))              # one reason for the whole frame
 
     def test_every_threshold_is_recorded(self):
-        self.assertTrue(self.changed(0, lambda m: m["params"].pop("ground_frac")))
+        self.assertTrue(self.changed(0, lambda m: m["params"].pop("dwell_range")))
         self.assertTrue(self.changed(0, lambda m: m["stats"]["limbs"].pop("rf")))
         self.assertTrue(self.changed(0, lambda m: m.update(reviewed=[])))                          # no field nobody defined
 

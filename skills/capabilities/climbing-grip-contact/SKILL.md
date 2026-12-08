@@ -23,7 +23,7 @@ description: GRIP 引擎识别全线岩点与颜色候选，结合姿态输出�
    完成判据：退出码 0；打印的岩点数与颜色簇合理（整面墙几十到几百个点、颜色名对得上墙上真实的线路色）。
 2. **判接触**：`python scripts/run.py contacts <项目>/holds/holds.json <项目>/pose/biomech.json -o <项目>/holds/contacts.jsonl --ledger <项目>/pose/pose.jsonl`。
    完成判据：退出码 0；打印的 unknown 不占大头（攀爬者全程在画面里时通常一两成），on 多于 off。
-   垫子在画面更低处、脚站在垫上却被记成离开：加 `--ground-frac`（踝低于画面高度的这一比例算站在垫上）。
+   垫子不在固定画面比例处：脚低于全部可用岩点、或姿态技能判定「不在攀爬」时算站在垫上，不用调阈值。
 3. **定线路**（读线段、封面、要标出整条线时才做）：
    `python scripts/run.py reveal <项目>/holds/holds.json <项目>/holds/contacts.jsonl -o <项目>/holds/reveal.json --color <线路颜色>`。
    完成判据：退出码 0；reveal 数是这条线实际用到的点数（几到十几个），没有 `no hold of the line was touched` 警告。
