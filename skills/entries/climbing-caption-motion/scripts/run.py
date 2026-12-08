@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 
 from jsonschema import Draft202012Validator
@@ -157,6 +158,31 @@ def cmd_check(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_render(args: argparse.Namespace) -> int:
+    launcher = Path(args.hf or os.environ.get("CLIMBING_HF_LAUNCHER", ""))
+    cwd = Path(args.cwd).resolve()
+    if not launcher.is_file():
+        raise CaptionMotionError(EXIT_MISSING, "缺渲染启动器；用 --hf 或 CLIMBING_HF_LAUNCHER 指向 climbing-explain-render 的 hf.py")
+    if not cwd.is_dir():
+        raise CaptionMotionError(EXIT_MISSING, f"渲染工作目录不存在：{cwd}")
+    output = Path(args.output).resolve()
+    output.parent.mkdir(parents=True, exist_ok=True)
+    hf_args = ["render", args.composition, "-o", str(output), "--fps", str(args.fps)]
+    if not args.software:
+        hf_args += ["--gpu", "--browser-gpu"]
+    command = [sys.executable, str(launcher.resolve()), "--cwd", str(cwd), "--", *hf_args]
+    try:
+        result = subprocess.run(command, cwd=str(cwd), check=False)
+    except OSError as error:
+        raise CaptionMotionError(EXIT_RUNTIME, f"无法启动渲染器：{error}") from error
+    if result.returncode:
+        raise CaptionMotionError(EXIT_RUNTIME, f"渲染器退出码 {result.returncode}")
+    if not output.is_file() or output.stat().st_size == 0:
+        raise CaptionMotionError(EXIT_RUNTIME, "渲染器成功退出但没有产出成片")
+    print(json.dumps({"ok": True, "output": str(output)}, ensure_ascii=False, indent=2))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -170,6 +196,14 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument("--project", required=True)
     check.add_argument("--stage", choices=("plan",), required=True)
     check.set_defaults(handler=cmd_check)
+    render = commands.add_parser("render", help="经 climbing-explain-render 的 hf.py 渲染合成")
+    render.add_argument("--hf", default=None, help="hf.py 路径；缺省读 CLIMBING_HF_LAUNCHER")
+    render.add_argument("--cwd", required=True, help="合成与渲染日志所在工作目录")
+    render.add_argument("--composition", required=True, help="HyperFrames 合成目录，如 public")
+    render.add_argument("--output", required=True, help="输出 MP4（项目 dist/ 内）")
+    render.add_argument("--fps", type=int, default=30)
+    render.add_argument("--software", action="store_true", help="不传 --gpu --browser-gpu")
+    render.set_defaults(handler=cmd_render)
     return parser
 
 

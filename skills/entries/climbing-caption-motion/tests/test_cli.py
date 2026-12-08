@@ -125,6 +125,37 @@ class CaptionMotionCliTest(unittest.TestCase):
             valid = self.run_cli("check", "--project", project, "--stage", "plan")
             self.assertEqual(valid.returncode, 0, valid.stderr)
             self.assertIn('"stage": "plan"', valid.stdout)
+    def test_render_forwards_to_explain_render_launcher(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            work = root / "work" / "caption-motion"
+            work.mkdir(parents=True)
+            output = root / "dist" / "preview-1080.mp4"
+            launcher = root / "hf.py"
+            launcher.write_text(
+                "import json, sys\n"
+                "from pathlib import Path\n"
+                "args = sys.argv[1:]\n"
+                "cwd = Path(args[args.index('--cwd') + 1])\n"
+                "(cwd / 'argv.json').write_text(json.dumps(args), encoding='utf-8')\n"
+                "out = Path(args[args.index('-o') + 1])\n"
+                "out.parent.mkdir(parents=True, exist_ok=True)\n"
+                "out.write_bytes(b'fake playable mp4')\n",
+                encoding="utf-8",
+            )
+
+            result = self.run_cli(
+                "render", "--hf", launcher, "--cwd", work,
+                "--composition", "public", "--output", output, "--fps", 30,
+            )
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            forwarded = json.loads((work / "argv.json").read_text(encoding="utf-8"))
+            self.assertEqual(forwarded, [
+                "--cwd", str(work.resolve()), "--", "render", "public",
+                "-o", str(output.resolve()), "--fps", "30", "--gpu", "--browser-gpu",
+            ])
+            self.assertEqual(output.read_bytes(), b"fake playable mp4")
 
 
 if __name__ == "__main__":
