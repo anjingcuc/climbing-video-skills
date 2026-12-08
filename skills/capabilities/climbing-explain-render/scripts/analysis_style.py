@@ -6,7 +6,6 @@ can turn several moves into one 3--5 s window and hide three-point transfers.
 """
 import copy
 import html as html_lib
-import json
 import math
 from pathlib import Path
 
@@ -17,7 +16,7 @@ PANEL_DEFAULTS = {
     "events": True,
     "com_trail": True,
     "support_polygon": True,
-    "captions": True,
+    "captions": False,
 }
 
 
