@@ -74,6 +74,7 @@ class AnalysisGeneratorTests(unittest.TestCase):
             self.assertEqual((track["t0"], track["t1"]), (0.45, 1.25))
             self.assertEqual(beats["arrows"][0]["beat"], "step1")
             self.assertTrue(beats["analysis"]["panels"]["com_trail"])
+            self.assertFalse(beats["analysis"]["panels"]["captions"])  # avoid burned captions covering the climber
             data = json.loads((out / "data.js").read_text(encoding="utf-8")[len("window.__EXPL = "):-1])
             self.assertEqual(data["tokens"]["schema"], "climbing_design_tokens_v1")
             self.assertEqual(data["analysis"]["techniques"]["phases"][0]["name"], "drop_knee")

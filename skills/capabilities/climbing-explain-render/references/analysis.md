@@ -15,7 +15,7 @@ python scripts/gen_overlay.py --video <本地副本> --biomech <biomech.json> \
 
 ## 面板规格
 
-`beats.analysis.panels` 是分析样式的扩展位；输入可省略键，生成器把下表缺省值补全并写回 beats.json。六个键均为布尔值，缺省都是 `true`。
+`beats.analysis.panels` 是分析样式的扩展位；输入可省略键，生成器把下表缺省值补全并写回 beats.json。六个键均为布尔值；`captions` 缺省 `false`（讲解段把字幕留给草稿原生轨，避免烧录字幕遮人），其余缺省 `true`。姿态分析整片需要烧录字幕时由票 18 显式打开。
 
 | 键 | 画面内容 | 事实源与约束 |
 |---|---|---|
