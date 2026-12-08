@@ -2,6 +2,7 @@ import contextlib
 import copy
 import io
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -159,6 +160,32 @@ class GeneratorTests(unittest.TestCase):
             self.assertEqual(meta["video"]["duration"], 3.0)
             self.assertEqual(meta["hyperframes"]["version"], "0.9.84")
             self.assertTrue(meta["source_time_monotonic"])
+
+    def test_short_cue_step_cards_never_occlude_the_next_card(self):
+        cue_meta = [
+            {"role": "hook", "text": "开场", "label": "开场", "start": 0.0, "end": 0.4},
+            {"role": "step1", "text": "动作", "label": "动作", "start": 0.45, "end": 1.25},
+            {"role": "principle", "text": "原理", "label": "原理", "start": 1.3, "end": 2.0},
+        ]
+        args = SimpleNamespace(series="测试", crux_label="短句")
+        html = ge.skeleton_html(args, {"tech": "weight_transfer"}, 1080, 1920,
+                                [0, 0, 1080, 1920], 3.0, cue_meta, cue_meta)
+        entrances = {int(i): float(t) for i, t in re.findall(r'tl\.to\("#stepin(\d+)", \{opacity:1[^}]+\}, ([0-9.-]+)\)', html)}
+        exits = {int(i): float(t) for i, t in re.findall(r'tl\.set\("#stepin(\d+)", \{opacity:0\}, ([0-9.-]+)\)', html)}
+        self.assertEqual(len(entrances), 3)
+        self.assertEqual(len(exits), 3)
+        for i in range(2):
+            self.assertLessEqual(exits[i], entrances[i + 1], (exits, entrances))
+
+    def test_boulder_short_cue_cards_use_the_same_occlusion_guard(self):
+        import boulder_style
+        cards = [{"role": role, "t0": start, "t1": end, "title": [role], "sub": [], "w": 300, "label": role}
+                 for role, start, end in (("hook", 0.0, 0.4), ("step1", 0.45, 1.25), ("principle", 1.3, 2.0))]
+        _clips, tweens = boulder_style.card_html(cards)
+        entrances = {int(i): float(t) for i, t in re.findall(r'fromTo\("#cardin(\d+)"[^\n]+, ([0-9.-]+)\);', tweens)}
+        exits = {int(i): float(t) for i, t in re.findall(r'tl\.set\("#cardin(\d+)", \{opacity:0\}, ([0-9.-]+)\)', tweens)}
+        for i in range(2):
+            self.assertLessEqual(exits[i], entrances[i + 1], (exits, entrances))
 
     def test_general_biomechanics_citation_is_allowed_without_fake_page(self):
         import boulder_style

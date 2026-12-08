@@ -1142,11 +1142,13 @@ def card_html(cards):
                      'data-track-index="%d" style="width:%dpx"><div id="cardin%d" class="card-in" '
                      'style="opacity:0">%s</div></div>' % (
                          i, max(0.0, cs - 0.15), (ce - cs) + 0.60, 4 + i, card["w"], i, body))
+        next_start = cards[i + 1]["t0"] if i + 1 < len(cards) else None
+        exit_at = ce + 0.1 if next_start is None else min(ce + 0.1, next_start - 0.35)
         tweens.append('tl.fromTo("#cardin%d", {opacity:0, y:14}, {opacity:1, y:0, duration:0.35, '
                       'ease:"power3.out"}, %.2f);' % (i, max(0.0, cs - 0.1)))
-        tweens.append('tl.to("#cardin%d", {opacity:0, y:-8, duration:0.3, ease:"power2.in"}, %.2f);'
-                      % (i, ce + 0.1))
-        tweens.append('tl.set("#cardin%d", {opacity:0}, %.2f);' % (i, ce + 0.42))
+        tweens.append('tl.to("#cardin%d", {opacity:0, y:-8, duration:0.15, ease:"power2.in"}, %.2f);'
+                      % (i, exit_at))
+        tweens.append('tl.set("#cardin%d", {opacity:0}, %.2f);' % (i, exit_at + 0.16))
     return "\n        ".join(clips), "\n      ".join(tweens)
 
 

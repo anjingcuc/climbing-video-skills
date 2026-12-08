@@ -556,9 +556,11 @@ def skeleton_html(a, crux, fw, fh, crop, dur, cue_meta, cues):
             '<span><span class="step-k">%s</span><br><span class="step-t">%s</span>%s</span></div></div>'
             % (k, ws, win, 4 + k, k, cls, key, label,
                ('<br><span class="step-c">正确做法：%s</span>' % c["correct"]) if c.get("correct") else ''))
+        next_start = cue_meta[k + 1]["start"] if k + 1 < len(cue_meta) else None
+        exit_at = ce + 0.1 if next_start is None else min(ce + 0.1, next_start - 0.35)
         tweens.append('tl.to("#stepin%d", {opacity:1, y:0, duration:0.35, ease:"power3.out"}, %.2f);' % (k, cs - 0.1))
-        tweens.append('tl.to("#stepin%d", {opacity:0, y:-8, duration:0.3, ease:"power2.in"}, %.2f);' % (k, ce + 0.1))
-        tweens.append('tl.set("#stepin%d", {opacity:0}, %.2f);' % (k, ce + 0.42))
+        tweens.append('tl.to("#stepin%d", {opacity:0, y:-8, duration:0.15, ease:"power2.in"}, %.2f);' % (k, exit_at))
+        tweens.append('tl.set("#stepin%d", {opacity:0}, %.2f);' % (k, exit_at + 0.16))
     html = TEMPLATE.read_text(encoding="utf-8")
     rep = {
         "{{DUR}}": "%.3f" % dur, "{{FW}}": str(fw), "{{FH}}": str(fh),
