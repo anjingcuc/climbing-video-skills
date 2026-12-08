@@ -40,6 +40,27 @@ class CandidatesCliTest(unittest.TestCase):
             self.assertTrue(any(ref["artifact"] == "techniques" for ref in dyno["evidence_refs"]))
             self.assertFalse(any(item["tech"] == "contact_transition" for item in candidates))
 
+    def test_user_directive_keeps_its_origin_and_identity(self):
+        directives = [{"id": "user_start", "tech": "side_on", "t0": 50.0, "t1": 53.0,
+                       "t_peak": 51.5, "note": "用户指定起步侧身"}]
+        with tempfile.TemporaryDirectory() as tmp:
+            directives_path = Path(tmp) / "directives.json"
+            directives_path.write_text(json.dumps(directives), encoding="utf-8")
+            output = Path(tmp) / "candidates.json"
+            result = subprocess.run(
+                [sys.executable, str(SKILL / "scripts" / "candidates.py"),
+                 "--techniques", str(TECHNIQUES), "--contacts", str(CONTACTS),
+                 "--directives", str(directives_path), "--output", str(output)],
+                text=True, capture_output=True, check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            payload = json.loads(output.read_text(encoding="utf-8"))
+            self.assertEqual(payload["user_directed"], directives)
+            chosen = next(item for item in payload["candidates"] if item.get("directive_id") == "user_start")
+            self.assertEqual(chosen["origin"], "user")
+            self.assertEqual(chosen["t_peak"], 51.5)
+            self.assertEqual(chosen["evidence_refs"][0]["artifact"], "user")
+
     def test_contact_candidate_counts_only_explicit_off_frames(self):
         def evidence(status):
             if status == "on":

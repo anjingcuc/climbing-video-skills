@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
+import re
 import sys
 
 from crux_common import ContractError, load_json, load_jsonl, write_json
@@ -44,6 +45,27 @@ def pose_candidates(techniques: dict, techniques_path: Path) -> list[dict]:
                 }],
             })
     return sorted(result, key=lambda item: (item["t_peak"], item["id"]))
+
+
+def user_candidates(directives: list[dict], path: Path) -> list[dict]:
+    result = []
+    safe = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
+    for index, item in enumerate(directives):
+        if not isinstance(item, dict) or not safe.fullmatch(item.get("id", "")) or not safe.fullmatch(item.get("tech", "")):
+            raise ContractError(f"directives[{index}] 需要安全的小写 id 与 tech")
+        t0, t1 = item.get("t0"), item.get("t1")
+        if not isinstance(t0, (int, float)) or not isinstance(t1, (int, float)) or not 0 <= t0 < t1:
+            raise ContractError(f"directives[{index}] 需要 0 <= t0 < t1")
+        peak = item.get("t_peak", (t0 + t1) / 2)
+        if not isinstance(peak, (int, float)) or not t0 <= peak <= t1:
+            raise ContractError(f"directives[{index}].t_peak 必须在窗口内")
+        result.append({
+            "id": f"cand_{item['id']}", "tech": item["tech"], "origin": "user",
+            "directive_id": item["id"], "t0": t0, "t1": t1, "t_peak": peak,
+            "evidence": {"note": item.get("note", "用户指定")},
+            "evidence_refs": [{"artifact": "user", "path": str(path), "pointer": f"/{index}"}],
+        })
+    return result
 
 
 def contact_candidates(records: list[dict], contacts_path: Path) -> list[dict]:
@@ -95,19 +117,23 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--techniques", required=True, type=Path)
     parser.add_argument("--contacts", required=True, type=Path)
+    parser.add_argument("--directives", type=Path, help="用户指定难点数组；仍须几何复核与用户确认")
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args(argv)
     try:
         techniques = load_json(args.techniques, "climbing-pose-tracking", "techniques")
         contacts = load_jsonl(args.contacts, "climbing-grip-contact", "contacts")
-        candidates = sorted(
-            pose_candidates(techniques, args.techniques) + contact_candidates(contacts, args.contacts),
-            key=lambda item: (item["t_peak"], item["id"]),
-        )
+        directives = load_json(args.directives) if args.directives else []
+        if not isinstance(directives, list):
+            raise ContractError("--directives 必须是 JSON 数组")
+        candidate_items = pose_candidates(techniques, args.techniques) + contact_candidates(contacts, args.contacts)
+        if args.directives:
+            candidate_items += user_candidates(directives, args.directives)
+        candidates = sorted(candidate_items, key=lambda item: (item["t_peak"], item["id"]))
         payload = {
             "schema": "climbing_crux_candidates_v1",
             "sources": {"techniques": str(args.techniques), "contacts": str(args.contacts)},
-            "user_directed": [],
+            "user_directed": directives,
             "candidates": candidates,
         }
         write_json(args.output, payload)
