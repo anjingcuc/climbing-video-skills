@@ -1,0 +1,1519 @@
+[
+ {
+  "id": 1,
+  "start": 5.898,
+  "end": 7.968,
+  "reason": "start",
+  "words": [
+   {
+    "gid": 0,
+    "text": "我们",
+    "punct_after": "",
+    "start": 5.898,
+    "end": 5.998
+   },
+   {
+    "gid": 1,
+    "text": "来看",
+    "punct_after": "",
+    "start": 5.998,
+    "end": 6.358
+   },
+   {
+    "gid": 2,
+    "text": "这",
+    "punct_after": "",
+    "start": 6.358,
+    "end": 6.438
+   },
+   {
+    "gid": 3,
+    "text": "条",
+    "punct_after": "",
+    "start": 6.438,
+    "end": 6.598
+   },
+   {
+    "gid": 4,
+    "text": "黑色",
+    "punct_after": "",
+    "start": 6.598,
+    "end": 6.919
+   },
+   {
+    "gid": 5,
+    "text": "的",
+    "punct_after": "",
+    "start": 6.919,
+    "end": 7.019
+   },
+   {
+    "gid": 6,
+    "text": "V3",
+    "punct_after": "，",
+    "start": 7.019,
+    "end": 7.459
+   },
+   {
+    "gid": 7,
+    "text": "这",
+    "punct_after": "",
+    "start": 7.459,
+    "end": 7.579
+   },
+   {
+    "gid": 8,
+    "text": "是",
+    "punct_after": "。",
+    "start": 7.579,
+    "end": 7.968
+   }
+  ],
+  "text": "我们来看这条黑色的V3，这是。"
+ },
+ {
+  "id": 2,
+  "start": 8.639,
+  "end": 11.213,
+  "reason": "cut_punct",
+  "words": [
+   {
+    "gid": 9,
+    "text": "这",
+    "punct_after": "",
+    "start": 8.639,
+    "end": 8.779
+   },
+   {
+    "gid": 10,
+    "text": "批线",
+    "punct_after": "",
+    "start": 8.779,
+    "end": 9.119
+   },
+   {
+    "gid": 11,
+    "text": "里面",
+    "punct_after": "，",
+    "start": 9.119,
+    "end": 9.3
+   },
+   {
+    "gid": 12,
+    "text": "我",
+    "punct_after": "",
+    "start": 9.3,
+    "end": 9.44
+   },
+   {
+    "gid": 13,
+    "text": "非常",
+    "punct_after": "",
+    "start": 9.44,
+    "end": 9.74
+   },
+   {
+    "gid": 14,
+    "text": "喜欢",
+    "punct_after": "",
+    "start": 9.74,
+    "end": 10.06
+   },
+   {
+    "gid": 15,
+    "text": "的",
+    "punct_after": "",
+    "start": 10.06,
+    "end": 10.16
+   },
+   {
+    "gid": 16,
+    "text": "一条",
+    "punct_after": "",
+    "start": 10.16,
+    "end": 10.4
+   },
+   {
+    "gid": 17,
+    "text": "V3",
+    "punct_after": "，",
+    "start": 10.4,
+    "end": 10.9
+   },
+   {
+    "gid": 18,
+    "text": "就是",
+    "punct_after": "。",
+    "start": 10.9,
+    "end": 11.213
+   }
+  ],
+  "text": "这批线里面，我非常喜欢的一条V3，就是。"
+ },
+ {
+  "id": 3,
+  "start": 12.201,
+  "end": 14.415,
+  "reason": "cut_punct",
+  "words": [
+   {
+    "gid": 19,
+    "text": "它",
+    "punct_after": "",
+    "start": 12.201,
+    "end": 12.361
+   },
+   {
+    "gid": 21,
+    "text": "没有",
+    "punct_after": "",
+    "start": 12.581,
+    "end": 12.841
+   },
+   {
+    "gid": 22,
+    "text": "大",
+    "punct_after": "",
+    "start": 12.841,
+    "end": 13.021
+   },
+   {
+    "gid": 23,
+    "text": "动态",
+    "punct_after": "，",
+    "start": 13.021,
+    "end": 13.421
+   },
+   {
+    "gid": 24,
+    "text": "但是",
+    "punct_after": "",
+    "start": 13.421,
+    "end": 13.681
+   },
+   {
+    "gid": 25,
+    "text": "它",
+    "punct_after": "",
+    "start": 13.681,
+    "end": 13.882
+   },
+   {
+    "gid": 26,
+    "text": "整个",
+    "punct_after": "",
+    "start": 13.882,
+    "end": 14.415
+   }
+  ],
+  "text": "它没有大动态，但是它整个"
+ },
+ {
+  "id": 4,
+  "start": 14.982,
+  "end": 16.677,
+  "reason": "cut_pause",
+  "words": [
+   {
+    "gid": 27,
+    "text": "发力",
+    "punct_after": "",
+    "start": 14.982,
+    "end": 15.402
+   },
+   {
+    "gid": 28,
+    "text": "和",
+    "punct_after": "",
+    "start": 15.402,
+    "end": 15.602
+   },
+   {
+    "gid": 29,
+    "text": "衔接",
+    "punct_after": "",
+    "start": 15.602,
+    "end": 16.043
+   },
+   {
+    "gid": 30,
+    "text": "的",
+    "punct_after": "",
+    "start": 16.043,
+    "end": 16.203
+   },
+   {
+    "gid": 31,
+    "text": "过程",
+    "punct_after": "，",
+    "start": 16.203,
+    "end": 16.677
+   }
+  ],
+  "text": "发力和衔接的过程，"
+ },
+ {
+  "id": 5,
+  "start": 17.103,
+  "end": 18.38,
+  "reason": "cut_punct",
+  "words": [
+   {
+    "gid": 32,
+    "text": "会",
+    "punct_after": "",
+    "start": 17.103,
+    "end": 17.203
+   },
+   {
+    "gid": 33,
+    "text": "让",
+    "punct_after": "",
+    "start": 17.203,
+    "end": 17.423
+   },
+   {
+    "gid": 34,
+    "text": "你",
+    "punct_after": "",
+    "start": 17.423,
+    "end": 17.523
+   },
+   {
+    "gid": 35,
+    "text": "感觉",
+    "punct_after": "。",
+    "start": 17.523,
+    "end": 18.38
+   }
+  ],
+  "text": "会让你感觉。"
+ },
+ {
+  "id": 6,
+  "start": 19.044,
+  "end": 21.025,
+  "reason": "cut_punct",
+  "words": [
+   {
+    "gid": 36,
+    "text": "这个",
+    "punct_after": "",
+    "start": 19.044,
+    "end": 19.344
+   },
+   {
+    "gid": 37,
+    "text": "力量",
+    "punct_after": "",
+    "start": 19.344,
+    "end": 19.684
+   },
+   {
+    "gid": 38,
+    "text": "的",
+    "punct_after": "",
+    "start": 19.684,
+    "end": 19.784
+   },
+   {
+    "gid": 39,
+    "text": "流动",
+    "punct_after": "",
+    "start": 19.784,
+    "end": 20.224
+   },
+   {
+    "gid": 40,
+    "text": "感",
+    "punct_after": "",
+    "start": 20.224,
+    "end": 20.404
+   },
+   {
+    "gid": 41,
+    "text": "特别",
+    "punct_after": "",
+    "start": 20.404,
+    "end": 20.665
+   },
+   {
+    "gid": 42,
+    "text": "好",
+    "punct_after": "，",
+    "start": 20.665,
+    "end": 21.025
+   }
+  ],
+  "text": "这个力量的流动感特别好，"
+ },
+ {
+  "id": 7,
+  "start": 21.025,
+  "end": 23.483,
+  "reason": "cut_punct",
+  "words": [
+   {
+    "gid": 43,
+    "text": "就是",
+    "punct_after": "",
+    "start": 21.025,
+    "end": 21.325
+   },
+   {
+    "gid": 44,
+    "text": "你",
+    "punct_after": "",
+    "start": 21.325,
+    "end": 21.585
+   },
+   {
+    "gid": 45,
+    "text": "可以",
+    "punct_after": "",
+    "start": 21.585,
+    "end": 21.785
+   },
+   {
+    "gid": 46,
+    "text": "很",
+    "punct_after": "",
+    "start": 21.785,
+    "end": 21.945
+   },
+   {
+    "gid": 47,
+    "text": "流畅",
+    "punct_after": "",
+    "start": 21.945,
+    "end": 22.305
+   },
+   {
+    "gid": 48,
+    "text": "的",
+    "punct_after": "",
+    "start": 22.305,
+    "end": 22.385
+   },
+   {
+    "gid": 49,
+    "text": "把",
+    "punct_after": "",
+    "start": 22.385,
+    "end": 22.605
+   },
+   {
+    "gid": 50,
+    "text": "动作",
+    "punct_after": "",
+    "start": 22.605,
+    "end": 22.885
+   },
+   {
+    "gid": 51,
+    "text": "连贯起来",
+    "punct_after": "，",
+    "start": 22.885,
+    "end": 23.483
+   }
+  ],
+  "text": "就是你可以很流畅的把动作连贯起来，"
+ },
+ {
+  "id": 8,
+  "start": 24.026,
+  "end": 27.608,
+  "reason": "cut_punct",
+  "words": [
+   {
+    "gid": 52,
+    "text": "然后",
+    "punct_after": "",
+    "start": 24.026,
+    "end": 25.587
+   },
+   {
+    "gid": 53,
+    "text": "感觉",
+    "punct_after": "",
+    "start": 25.587,
+    "end": 25.867
+   },
+   {
+    "gid": 54,
+    "text": "很",
+    "punct_after": "",
+    "start": 25.867,
+    "end": 26.047
+   },
+   {
+    "gid": 55,
+    "text": "流畅",
+    "punct_after": "，",
+    "start": 26.047,
+    "end": 27.087
+   },
+   {
+    "gid": 56,
+    "text": "很",
+    "punct_after": "",
+    "start": 27.087,
+    "end": 27.207
+   },
+   {
+    "gid": 57,
+    "text": "容易",
+    "punct_after": "",
+    "start": 27.207,
+    "end": 27.367
+   },
+   {
+    "gid": 58,
+    "text": "进入",
+    "punct_after": "。",
+    "start": 27.367,
+    "end": 27.608
+   }
+  ],
+  "text": "然后感觉很流畅，很容易进入。"
+ },
+ {
+  "id": 9,
+  "start": 27.608,
+  "end": 28.268,
+  "reason": "cut_punct",
+  "words": [
+   {
+    "gid": 59,
+    "text": "心流",
+    "punct_after": "。",
+    "start": 27.608,
+    "end": 28.268
+   }
+  ],
+  "text": "心流。"
+ },
+ {
+  "id": 10,
+  "start": 28.388,
+  "end": 32.89,
+  "reason": "cut_deleted",
+  "words": [
+   {
+    "gid": 62,
+    "text": "首先",
+    "punct_after": "",
+    "start": 28.388,
+    "end": 29.128
+   },
+   {
+    "gid": 63,
+    "text": "它",
+    "punct_after": "",
+    "start": 29.128,
+    "end": 29.268
+   },
+   {
+    "gid": 64,
+    "text": "的",
+    "punct_after": "",
+    "start": 29.268,
+    "end": 29.448
+   },
+   {
+    "gid": 65,
+    "text": "起步",
+    "punct_after": "",
+    "start": 29.448,
+    "end": 29.809
+   },
+   {
+    "gid": 66,
+    "text": "的",
+    "punct_after": "",
+    "start": 29.809,
+    "end": 29.949
+   },
+   {
+    "gid": 67,
+    "text": "点",
+    "punct_after": "，",
+    "start": 29.949,
+    "end": 30.149
+   },
+   {
+    "gid": 68,
+    "text": "就是",
+    "punct_after": "",
+    "start": 30.149,
+    "end": 31.109
+   },
+   {
+    "gid": 69,
+    "text": "在",
+    "punct_after": "",
+    "start": 31.109,
+    "end": 31.229
+   },
+   {
+    "gid": 70,
+    "text": "合集",
+    "punct_after": "",
+    "start": 31.229,
+    "end": 31.569
+   },
+   {
+    "gid": 71,
+    "text": "里面",
+    "punct_after": "",
+    "start": 31.569,
+    "end": 31.789
+   },
+   {
+    "gid": 72,
+    "text": "我",
+    "punct_after": "",
+    "start": 31.789,
+    "end": 31.849
+   },
+   {
+    "gid": 73,
+    "text": "已经",
+    "punct_after": "",
+    "start": 31.849,
+    "end": 32.05
+   },
+   {
+    "gid": 74,
+    "text": "说",
+    "punct_after": "",
+    "start": 32.05,
+    "end": 32.23
+   },
+   {
+    "gid": 75,
+    "text": "了",
+    "punct_after": "，",
+    "start": 32.23,
+    "end": 32.35
+   },
+   {
+    "gid": 76,
+    "text": "你",
+    "punct_after": "",
+    "start": 32.35,
+    "end": 32.45
+   },
+   {
+    "gid": 77,
+    "text": "的",
+    "punct_after": "",
+    "start": 32.45,
+    "end": 32.61
+   },
+   {
+    "gid": 78,
+    "text": "脚",
+    "punct_after": "",
+    "start": 32.61,
+    "end": 32.87
+   },
+   {
+    "gid": 79,
+    "text": "得",
+    "punct_after": "。",
+    "start": 32.87,
+    "end": 32.89
+   }
+  ],
+  "text": "首先它的起步的点，就是在合集里面我已经说了，你的脚得。"
+ },
+ {
+  "id": 11,
+  "start": 34.22,
+  "end": 36.457,
+  "reason": "cut_punct",
+  "words": [
+   {
+    "gid": 80,
+    "text": "靠左",
+    "punct_after": "",
+    "start": 34.22,
+    "end": 34.64
+   },
+   {
+    "gid": 81,
+    "text": "上",
+    "punct_after": "",
+    "start": 34.64,
+    "end": 34.801
+   },
+   {
+    "gid": 82,
+    "text": "一些",
+    "punct_after": "，",
+    "start": 34.801,
+    "end": 35.101
+   },
+   {
+    "gid": 83,
+    "text": "你",
+    "punct_after": "",
+    "start": 35.101,
+    "end": 35.201
+   },
+   {
+    "gid": 84,
+    "text": "如果",
+    "punct_after": "",
+    "start": 35.201,
+    "end": 35.461
+   },
+   {
+    "gid": 85,
+    "text": "挂",
+    "punct_after": "",
+    "start": 35.461,
+    "end": 35.581
+   },
+   {
+    "gid": 86,
+    "text": "得",
+    "punct_after": "",
+    "start": 35.581,
+    "end": 35.701
+   },
+   {
+    "gid": 87,
+    "text": "太",
+    "punct_after": "",
+    "start": 35.701,
+    "end": 35.981
+   },
+   {
+    "gid": 88,
+    "text": "下面",
+    "punct_after": "。",
+    "start": 35.981,
+    "end": 36.457
+   }
+  ],
+  "text": "靠左上一些，你如果挂得太下面。"
+ },
+ {
+  "id": 12,
+  "start": 37.062,
+  "end": 39.263,
+  "reason": "cut_punct",
+  "words": [
+   {
+    "gid": 89,
+    "text": "你",
+    "punct_after": "",
+    "start": 37.062,
+    "end": 37.142
+   },
+   {
+    "gid": 90,
+    "text": "是",
+    "punct_after": "",
+    "start": 37.142,
+    "end": 37.722
+   },
+   {
+    "gid": 91,
+    "text": "够不着",
+    "punct_after": "",
+    "start": 37.722,
+    "end": 38.042
+   },
+   {
+    "gid": 93,
+    "text": "的",
+    "punct_after": "，",
+    "start": 38.242,
+    "end": 38.602
+   },
+   {
+    "gid": 94,
+    "text": "够不着",
+    "punct_after": "",
+    "start": 38.602,
+    "end": 38.842
+   },
+   {
+    "gid": 95,
+    "text": "这个",
+    "punct_after": "",
+    "start": 38.842,
+    "end": 38.983
+   },
+   {
+    "gid": 96,
+    "text": "点",
+    "punct_after": "",
+    "start": 38.983,
+    "end": 39.143
+   },
+   {
+    "gid": 97,
+    "text": "的",
+    "punct_after": "，",
+    "start": 39.143,
+    "end": 39.263
+   }
+  ],
+  "text": "你是够不着的，够不着这个点的，"
+ },
+ {
+  "id": 13,
+  "start": 39.263,
+  "end": 40.943,
+  "reason": "cut_punct",
+  "words": [
+   {
+    "gid": 98,
+    "text": "你",
+    "punct_after": "",
+    "start": 39.263,
+    "end": 39.363
+   },
+   {
+    "gid": 99,
+    "text": "看",
+    "punct_after": "",
+    "start": 39.363,
+    "end": 40.183
+   },
+   {
+    "gid": 100,
+    "text": "很",
+    "punct_after": "",
+    "start": 40.183,
+    "end": 40.303
+   },
+   {
+    "gid": 101,
+    "text": "难",
+    "punct_after": "，",
+    "start": 40.303,
+    "end": 40.943
+   }
+  ],
+  "text": "你看很难，"
+ },
+ {
+  "id": 14,
+  "start": 40.943,
+  "end": 43.365,
+  "reason": "cut_punct",
+  "words": [
+   {
+    "gid": 102,
+    "text": "但是",
+    "punct_after": "",
+    "start": 40.943,
+    "end": 41.184
+   },
+   {
+    "gid": 103,
+    "text": "如果",
+    "punct_after": "",
+    "start": 41.184,
+    "end": 41.424
+   },
+   {
+    "gid": 104,
+    "text": "你",
+    "punct_after": "",
+    "start": 41.424,
+    "end": 41.584
+   },
+   {
+    "gid": 105,
+    "text": "挂",
+    "punct_after": "",
+    "start": 41.584,
+    "end": 41.744
+   },
+   {
+    "gid": 106,
+    "text": "得",
+    "punct_after": "",
+    "start": 41.744,
+    "end": 42.304
+   },
+   {
+    "gid": 107,
+    "text": "高",
+    "punct_after": "",
+    "start": 42.304,
+    "end": 42.484
+   },
+   {
+    "gid": 108,
+    "text": "一点",
+    "punct_after": "，",
+    "start": 42.484,
+    "end": 43.365
+   }
+  ],
+  "text": "但是如果你挂得高一点，"
+ },
+ {
+  "id": 15,
+  "start": 43.365,
+  "end": 45.426,
+  "reason": "cut_punct",
+  "words": [
+   {
+    "gid": 109,
+    "text": "左脚",
+    "punct_after": "",
+    "start": 43.365,
+    "end": 43.725
+   },
+   {
+    "gid": 110,
+    "text": "提高",
+    "punct_after": "",
+    "start": 43.725,
+    "end": 43.985
+   },
+   {
+    "gid": 111,
+    "text": "一点",
+    "punct_after": "，",
+    "start": 43.985,
+    "end": 44.257
+   },
+   {
+    "gid": 114,
+    "text": "就",
+    "punct_after": "",
+    "start": 44.845,
+    "end": 44.945
+   },
+   {
+    "gid": 115,
+    "text": "很",
+    "punct_after": "",
+    "start": 44.945,
+    "end": 45.025
+   },
+   {
+    "gid": 116,
+    "text": "容易",
+    "punct_after": "",
+    "start": 45.025,
+    "end": 45.266
+   },
+   {
+    "gid": 117,
+    "text": "挂",
+    "punct_after": "。",
+    "start": 45.266,
+    "end": 45.426
+   }
+  ],
+  "text": "左脚提高一点，就很容易挂。"
+ },
+ {
+  "id": 16,
+  "start": 46.366,
+  "end": 47.727,
+  "reason": "cut_punct",
+  "words": [
+   {
+    "gid": 119,
+    "text": "然后",
+    "punct_after": "",
+    "start": 46.366,
+    "end": 46.606
+   },
+   {
+    "gid": 120,
+    "text": "上来",
+    "punct_after": "",
+    "start": 46.606,
+    "end": 46.886
+   },
+   {
+    "gid": 121,
+    "text": "以后",
+    "punct_after": "，",
+    "start": 46.886,
+    "end": 47.727
+   }
+  ],
+  "text": "然后上来以后，"
+ },
+ {
+  "id": 17,
+  "start": 47.727,
+  "end": 49.694,
+  "reason": "cut_punct",
+  "words": [
+   {
+    "gid": 122,
+    "text": "我们",
+    "punct_after": "",
+    "start": 47.727,
+    "end": 47.967
+   },
+   {
+    "gid": 123,
+    "text": "直接",
+    "punct_after": "",
+    "start": 47.967,
+    "end": 48.276
+   },
+   {
+    "gid": 124,
+    "text": "点墙",
+    "punct_after": "",
+    "start": 48.627,
+    "end": 49.067
+   },
+   {
+    "gid": 125,
+    "text": "去",
+    "punct_after": "",
+    "start": 49.067,
+    "end": 49.227
+   },
+   {
+    "gid": 126,
+    "text": "反提",
+    "punct_after": "",
+    "start": 49.227,
+    "end": 49.528
+   },
+   {
+    "gid": 127,
+    "text": "它",
+    "punct_after": "。",
+    "start": 49.528,
+    "end": 49.694
+   }
+  ],
+  "text": "我们直接点墙去反提它。"
+ },
+ {
+  "id": 18,
+  "start": 50.308,
+  "end": 54.49,
+  "reason": "cut_punct",
+  "words": [
+   {
+    "gid": 128,
+    "text": "然后",
+    "punct_after": "",
+    "start": 50.308,
+    "end": 50.766
+   },
+   {
+    "gid": 129,
+    "text": "交叉",
+    "punct_after": "",
+    "start": 51.108,
+    "end": 51.328
+   },
+   {
+    "gid": 130,
+    "text": "脚",
+    "punct_after": "",
+    "start": 51.328,
+    "end": 51.468
+   },
+   {
+    "gid": 131,
+    "text": "回来",
+    "punct_after": "，",
+    "start": 51.468,
+    "end": 51.829
+   },
+   {
+    "gid": 134,
+    "text": "所以",
+    "punct_after": "",
+    "start": 52.109,
+    "end": 52.329
+   },
+   {
+    "gid": 135,
+    "text": "这",
+    "punct_after": "",
+    "start": 52.329,
+    "end": 52.449
+   },
+   {
+    "gid": 136,
+    "text": "就是",
+    "punct_after": "",
+    "start": 52.449,
+    "end": 53.029
+   },
+   {
+    "gid": 137,
+    "text": "很",
+    "punct_after": "",
+    "start": 53.029,
+    "end": 53.169
+   },
+   {
+    "gid": 138,
+    "text": "流畅",
+    "punct_after": "，",
+    "start": 53.169,
+    "end": 53.469
+   },
+   {
+    "gid": 139,
+    "text": "你",
+    "punct_after": "",
+    "start": 53.469,
+    "end": 53.549
+   },
+   {
+    "gid": 140,
+    "text": "感觉",
+    "punct_after": "",
+    "start": 53.549,
+    "end": 53.77
+   },
+   {
+    "gid": 141,
+    "text": "到",
+    "punct_after": "",
+    "start": 53.77,
+    "end": 53.87
+   },
+   {
+    "gid": 142,
+    "text": "了",
+    "punct_after": "",
+    "start": 53.87,
+    "end": 53.97
+   },
+   {
+    "gid": 143,
+    "text": "吗",
+    "punct_after": "？",
+    "start": 53.97,
+    "end": 54.49
+   }
+  ],
+  "text": "然后交叉脚回来，所以这就是很流畅，你感觉到了吗？"
+ },
+ {
+  "id": 19,
+  "start": 54.49,
+  "end": 55.831,
+  "reason": "cut_punct",
+  "words": [
+   {
+    "gid": 144,
+    "text": "然后",
+    "punct_after": "",
+    "start": 54.49,
+    "end": 54.73
+   },
+   {
+    "gid": 145,
+    "text": "一",
+    "punct_after": "",
+    "start": 54.73,
+    "end": 54.91
+   },
+   {
+    "gid": 146,
+    "text": "甩",
+    "punct_after": "",
+    "start": 54.91,
+    "end": 55.31
+   },
+   {
+    "gid": 147,
+    "text": "就",
+    "punct_after": "",
+    "start": 55.31,
+    "end": 55.43
+   },
+   {
+    "gid": 148,
+    "text": "过来",
+    "punct_after": "",
+    "start": 55.43,
+    "end": 55.67
+   },
+   {
+    "gid": 149,
+    "text": "了",
+    "punct_after": "。",
+    "start": 55.67,
+    "end": 55.831
+   }
+  ],
+  "text": "然后一甩就过来了。"
+ },
+ {
+  "id": 20,
+  "start": 56.851,
+  "end": 58.412,
+  "reason": "cut_punct",
+  "words": [
+   {
+    "gid": 151,
+    "text": "再",
+    "punct_after": "",
+    "start": 56.851,
+    "end": 57.631
+   },
+   {
+    "gid": 152,
+    "text": "交叉",
+    "punct_after": "",
+    "start": 57.631,
+    "end": 57.892
+   },
+   {
+    "gid": 153,
+    "text": "手",
+    "punct_after": "",
+    "start": 57.892,
+    "end": 58.032
+   },
+   {
+    "gid": 154,
+    "text": "过来",
+    "punct_after": "。",
+    "start": 58.032,
+    "end": 58.412
+   }
+  ],
+  "text": "再交叉手过来。"
+ },
+ {
+  "id": 21,
+  "start": 59.052,
+  "end": 60.633,
+  "reason": "cut_punct",
+  "words": [
+   {
+    "gid": 155,
+    "text": "然后",
+    "punct_after": "",
+    "start": 59.052,
+    "end": 59.232
+   },
+   {
+    "gid": 156,
+    "text": "这时候",
+    "punct_after": "",
+    "start": 59.232,
+    "end": 59.512
+   },
+   {
+    "gid": 157,
+    "text": "脚",
+    "punct_after": "",
+    "start": 59.512,
+    "end": 59.652
+   },
+   {
+    "gid": 158,
+    "text": "一点",
+    "punct_after": "",
+    "start": 59.652,
+    "end": 59.893
+   },
+   {
+    "gid": 159,
+    "text": "墙",
+    "punct_after": "，",
+    "start": 59.893,
+    "end": 60.433
+   },
+   {
+    "gid": 160,
+    "text": "一",
+    "punct_after": "",
+    "start": 60.433,
+    "end": 60.613
+   },
+   {
+    "gid": 161,
+    "text": "甩",
+    "punct_after": "。",
+    "start": 60.613,
+    "end": 60.633
+   }
+  ],
+  "text": "然后这时候脚一点墙，一甩。"
+ },
+ {
+  "id": 22,
+  "start": 62.86,
+  "end": 66.283,
+  "reason": "cut_punct",
+  "words": [
+   {
+    "gid": 162,
+    "text": "就是",
+    "punct_after": "",
+    "start": 62.86,
+    "end": 63.18
+   },
+   {
+    "gid": 163,
+    "text": "这",
+    "punct_after": "",
+    "start": 63.18,
+    "end": 63.28
+   },
+   {
+    "gid": 164,
+    "text": "是",
+    "punct_after": "",
+    "start": 63.28,
+    "end": 63.42
+   },
+   {
+    "gid": 165,
+    "text": "我",
+    "punct_after": "",
+    "start": 63.42,
+    "end": 63.581
+   },
+   {
+    "gid": 166,
+    "text": "说",
+    "punct_after": "",
+    "start": 63.581,
+    "end": 63.721
+   },
+   {
+    "gid": 167,
+    "text": "的",
+    "punct_after": "",
+    "start": 63.721,
+    "end": 64.741
+   },
+   {
+    "gid": 168,
+    "text": "感觉",
+    "punct_after": "，",
+    "start": 64.741,
+    "end": 65.082
+   },
+   {
+    "gid": 169,
+    "text": "力量",
+    "punct_after": "",
+    "start": 65.082,
+    "end": 65.462
+   },
+   {
+    "gid": 170,
+    "text": "有",
+    "punct_after": "",
+    "start": 65.462,
+    "end": 65.542
+   },
+   {
+    "gid": 171,
+    "text": "流动",
+    "punct_after": "",
+    "start": 65.542,
+    "end": 65.882
+   },
+   {
+    "gid": 172,
+    "text": "的",
+    "punct_after": "",
+    "start": 65.882,
+    "end": 65.962
+   },
+   {
+    "gid": 173,
+    "text": "感觉",
+    "punct_after": "。",
+    "start": 65.962,
+    "end": 66.283
+   }
+  ],
+  "text": "就是这是我说的感觉，力量有流动的感觉。"
+ },
+ {
+  "id": 23,
+  "start": 66.983,
+  "end": 68.544,
+  "reason": "cut_punct",
+  "words": [
+   {
+    "gid": 175,
+    "text": "再",
+    "punct_after": "",
+    "start": 66.983,
+    "end": 67.123
+   },
+   {
+    "gid": 176,
+    "text": "去",
+    "punct_after": "",
+    "start": 67.123,
+    "end": 67.303
+   },
+   {
+    "gid": 177,
+    "text": "甩",
+    "punct_after": "，",
+    "start": 67.303,
+    "end": 68.544
+   }
+  ],
+  "text": "再去甩，"
+ },
+ {
+  "id": 24,
+  "start": 68.544,
+  "end": 69.676,
+  "reason": "cut_punct",
+  "words": [
+   {
+    "gid": 178,
+    "text": "然后",
+    "punct_after": "",
+    "start": 68.544,
+    "end": 68.785
+   },
+   {
+    "gid": 179,
+    "text": "上",
+    "punct_after": "",
+    "start": 68.785,
+    "end": 69.065
+   },
+   {
+    "gid": 180,
+    "text": "左脚",
+    "punct_after": "。",
+    "start": 69.065,
+    "end": 69.676
+   }
+  ],
+  "text": "然后上左脚。"
+ },
+ {
+  "id": 25,
+  "start": 70.666,
+  "end": 71.146,
+  "reason": "cut_punct",
+  "words": [
+   {
+    "gid": 182,
+    "text": "往下沉",
+    "punct_after": "。",
+    "start": 70.666,
+    "end": 71.146
+   }
+  ],
+  "text": "往下沉。"
+ },
+ {
+  "id": 26,
+  "start": 72.067,
+  "end": 74.929,
+  "reason": "cut_punct",
+  "words": [
+   {
+    "gid": 183,
+    "text": "得站",
+    "punct_after": "",
+    "start": 72.067,
+    "end": 73.408
+   },
+   {
+    "gid": 184,
+    "text": "起来",
+    "punct_after": "。",
+    "start": 73.408,
+    "end": 74.929
+   }
+  ],
+  "text": "得站起来。"
+ },
+ {
+  "id": 27,
+  "start": 76.511,
+  "end": 77.398,
+  "reason": "cut_punct",
+  "words": [
+   {
+    "gid": 186,
+    "text": "就",
+    "punct_after": "",
+    "start": 76.511,
+    "end": 76.591
+   },
+   {
+    "gid": 187,
+    "text": "很",
+    "punct_after": "",
+    "start": 76.591,
+    "end": 76.791
+   },
+   {
+    "gid": 188,
+    "text": "舒服",
+    "punct_after": "，",
+    "start": 76.791,
+    "end": 77.091
+   },
+   {
+    "gid": 189,
+    "text": "再",
+    "punct_after": "",
+    "start": 77.091,
+    "end": 77.111
+   },
+   {
+    "gid": 190,
+    "text": "翘",
+    "punct_after": "",
+    "start": 77.111,
+    "end": 77.131
+   },
+   {
+    "gid": 191,
+    "text": "个",
+    "punct_after": "",
+    "start": 77.131,
+    "end": 77.151
+   },
+   {
+    "gid": 192,
+    "text": "脚",
+    "punct_after": "",
+    "start": 77.151,
+    "end": 77.291
+   },
+   {
+    "gid": 193,
+    "text": "就",
+    "punct_after": "",
+    "start": 77.291,
+    "end": 77.311
+   },
+   {
+    "gid": 194,
+    "text": "来",
+    "punct_after": "。",
+    "start": 77.311,
+    "end": 77.398
+   }
+  ],
+  "text": "就很舒服，再翘个脚就来。"
+ }
+]

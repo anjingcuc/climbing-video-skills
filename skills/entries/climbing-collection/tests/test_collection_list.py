@@ -1,0 +1,76 @@
+"""合集清单契约（contracts/collection_list.schema.json）：合规夹具通过，一处写坏的清单被拒。
+
+这是本入口自己的输入，没有别的技能消费，所以合规与反例夹具都放在本技能的 tests/fixtures/。
+"""
+import copy
+import json
+import unittest
+
+import jsonschema
+
+from support import CONTRACTS, FIXTURES, read_json
+
+SCHEMA = CONTRACTS / "collection_list.schema.json"
+
+
+def valid_list():
+    return read_json(FIXTURES / "collection_list.valid.json")
+
+
+def set_path(doc, path, value):
+    """按路径改一处：path[:-1] 是一路下来的键，末项是要改的键；value 为 DELETE 时删掉它。"""
+    parent = doc
+    for key in path[:-1]:
+        parent = parent[key]
+    if value is DELETE:
+        del parent[path[-1]]
+    else:
+        parent[path[-1]] = value
+
+
+DELETE = object()
+
+
+class CollectionListSchemaTests(unittest.TestCase):
+    def setUp(self):
+        self.schema = read_json(SCHEMA)
+        self.validator = jsonschema.Draft202012Validator(self.schema)
+
+    def errors_of(self, doc):
+        return [error.json_path for error in self.validator.iter_errors(doc)]
+
+    def test_valid_list_passes_own_schema(self):
+        self.assertEqual(self.errors_of(valid_list()), [])
+
+    def test_one_defect_is_rejected(self):
+        """每处写坏都是一条独立的反例：改掉合规夹具的一处，就必须被拒。"""
+        # 「出点必须大于入点」schema 表达不了，由 build_plan.py 查（见 test_build_plan.py）。
+        defects = {
+            "多出顶层键": (["notes"], {"x": 1}),
+            "契约名写错": (["schema"], "climbing_collection_v2"),
+            "cut 多出 speed 键": (["routes", 0, "cuts", 0, "speed"], 2),
+            "cut 缺 source": (["routes", 0, "cuts", 0, "source"], DELETE),
+            "线路缺 cuts": (["routes", 0, "cuts"], DELETE),
+            "颜色不是十六进制": (["routes", 0, "color"], "黑色"),
+            "线路没有 id": (["routes", 0, "id"], DELETE),
+            "钩子的出点为空": (["opening", "hooks", 0, "out"], None),
+            "标题卡缺主标题": (["opening", "title_card", "heading"], DELETE),
+            "源片缺字幕目录": (["sources", 0, "subs"], DELETE),
+            "一条线路都没有": (["routes"], []),
+            "保留区间为空": (["routes", 0, "cuts"], []),
+        }
+        for name, (path, value) in defects.items():
+            with self.subTest(defect=name):
+                doc = copy.deepcopy(valid_list())
+                set_path(doc, path, value)
+                self.assertTrue(self.errors_of(doc), "写坏之后仍被放行：%s" % name)
+
+    def test_list_without_opening_is_valid(self):
+        """开场（钩子与片头标题卡）是可选的：只有线路的清单也合规。"""
+        doc = valid_list()
+        del doc["opening"]
+        self.assertEqual(self.errors_of(doc), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
