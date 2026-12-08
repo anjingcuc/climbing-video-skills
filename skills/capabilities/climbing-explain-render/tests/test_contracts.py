@@ -63,6 +63,25 @@ class SegmentContractTests(unittest.TestCase):
                 validate_json(bad, SKILL / "contracts" / "segment.schema.json")
 
 
+class AnalysisContractTests(unittest.TestCase):
+    def test_analysis_beats_and_segment_fixtures_pass(self):
+        validate_json(load_json(FIXTURES / "beats.analysis.valid.json"),
+                      SKILL / "contracts" / "beats.schema.json")
+        validate_json(load_json(FIXTURES / "segment.analysis.valid.json"),
+                      SKILL / "contracts" / "segment.schema.json")
+
+    def test_analysis_beats_rejects_non_boolean_panel_config(self):
+        with self.assertRaises(jsonschema.ValidationError):
+            validate_json(load_json(FIXTURES / "beats.analysis.invalid.json"),
+                          SKILL / "contracts" / "beats.schema.json")
+
+    def test_real_branch_rejects_analysis_style(self):
+        segment = load_json(FIXTURES / "segment.valid.json")
+        segment["style"] = "analysis"
+        with self.assertRaises(jsonschema.ValidationError):
+            validate_json(segment, SKILL / "contracts" / "segment.schema.json")
+
+
 class UpstreamFixtureTests(unittest.TestCase):
     def test_pose_contract_fixtures(self):
         schema = CAPS / "climbing-pose-tracking" / "contracts" / "biomech.schema.json"

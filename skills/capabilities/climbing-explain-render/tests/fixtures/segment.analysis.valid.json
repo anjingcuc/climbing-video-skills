@@ -1,0 +1,24 @@
+{
+  "schema": "climbing_explain_segment_v1",
+  "crux_id": "smoke_analysis",
+  "branch": "analysis",
+  "style": "analysis",
+  "timing": "flow",
+  "video": {
+    "path": "final.mp4",
+    "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "duration": 3.0,
+    "width": 1080,
+    "height": 1920,
+    "fps": 30.0
+  },
+  "beats": "beats.json",
+  "tokens": {"schema": "climbing_design_tokens_v1", "tiles": "hidden"},
+  "hyperframes": {"version": "0.9.84"},
+  "source_time_monotonic": true,
+  "n_frames": 90,
+  "segments": [
+    {"beat": "step1", "mode": "play", "out_t0": 0.0, "out_t1": 3.0, "src_t0": 6.8, "src_t1": 7.4, "speed": 0.2}
+  ],
+  "citation": "《示例书》p.12"
+}

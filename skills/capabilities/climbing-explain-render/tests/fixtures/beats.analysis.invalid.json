@@ -1,0 +1,22 @@
+{
+  "schema": "climbing_explain_beats_v1",
+  "crux_id": "smoke_analysis",
+  "style": "analysis",
+  "timing": "flow",
+  "window": [6.8, 7.8],
+  "tiles": "hidden",
+  "beats": {"step1": {"moment": 7.2}},
+  "arrows": [],
+  "analysis": {
+    "panels": {
+      "contacts": "on",
+      "technique": true,
+      "events": true,
+      "com_trail": true,
+      "support_polygon": true,
+      "captions": true
+    },
+    "debounce": {"on_s": 0.2, "off_s": 0.3},
+    "arrow_track": []
+  }
+}
