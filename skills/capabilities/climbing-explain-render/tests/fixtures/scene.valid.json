@@ -1,0 +1,70 @@
+{
+  "schema_version": "climbing-scene-3d/v1",
+  "coordinate_system": {"world": "right-handed", "camera": "OpenCV", "pixels": "zero-based", "default_wall": "Z=0"},
+  "wall": {
+    "kind": "plane",
+    "plane": {"point": [0, 0, 0], "normal": [0, 0, 1]},
+    "tilt_deg": 0,
+    "front_surface": "Z=0",
+    "photo": null
+  },
+  "camera": {
+    "mode": "synthetic_2p5d",
+    "intrinsics": {"fx": 1080, "fy": 1080, "cx": 540, "cy": 960},
+    "R_world_to_camera": [[1, 0, 0], [0, -1, 0], [0, 0, -1]],
+    "camera_center_world": [0, 0, 5],
+    "image_size": [1080, 1920],
+    "match_evidence": [],
+    "depth_status": "declared_plane_intersection_not_measured_depth"
+  },
+  "routes": [{
+    "id": "route",
+    "holds": [{
+      "id": 7,
+      "source_pixel": [540, 960],
+      "world_position": [0, 0, 0],
+      "normal": [0, 0, 1],
+      "contact_point": [0, 0, 0],
+      "contact_point_source": "explicit_pixel",
+      "contact_point_reviewed": true,
+      "surface_contact_point": [0, 0, 0.1],
+      "surface_normal": [0, 0, 1],
+      "radius": 0.1,
+      "depth": 0.1,
+      "depth_ratio": 1.0,
+      "type": "handhold",
+      "type_source": "explicit",
+      "color_hex": "#123abc",
+      "source_radius_px": 20,
+      "limbs": ["lh"]
+    }]
+  }],
+  "crux": {"id": "drop_knee", "tech": "drop_knee", "t0": 1, "t1": 2},
+  "avatar": {
+    "height_cm": 165,
+    "arm_span_cm": 162,
+    "weight_kg": 60,
+    "model_file": "character.glb",
+    "model_source": "procedural",
+    "license_verified": false
+  },
+  "assets": {"wall_glb": null, "holds_glb": null, "character_glb": "character.glb"},
+  "delivery": {
+    "mode": "preview",
+    "procedural_character_allowed": true,
+    "requires_prebuilt_glb": false,
+    "requires_enriched_narration": false
+  },
+  "provenance": {
+    "generator": "climbing-explain-render/scripts/build_scene.py",
+    "route_geometry_source": "GRIP source pixels + declared camera",
+    "inputs": {
+      "route": {"path": "route.json", "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"},
+      "crux": {"path": "crux.json", "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"},
+      "camera": {"path": "camera.json", "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"},
+      "avatar": {"path": "avatar.json", "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}
+    },
+    "camera_match_evidence": []
+  },
+  "limitations": ["Declared geometry only; no measured single-image depth."]
+}
