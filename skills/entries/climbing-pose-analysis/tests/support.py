@@ -100,6 +100,7 @@ def make_project(root):
 def prepare_args(paths, window_end="2.0"):
     return [
         "prepare", "--project", str(paths["project"]),
+        "--contracts-root", str(CAP),
         "--identity", str(paths["identity"]),
         "--biomech", str(paths["biomech"]),
         "--techniques", str(paths["techniques"]),

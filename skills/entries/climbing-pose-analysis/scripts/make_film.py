@@ -13,22 +13,6 @@ from pathlib import Path
 import jsonschema
 
 SKILL = Path(__file__).resolve().parents[1]
-
-
-def _find_capabilities_root():
-    """Locate sibling capability skills in the source repo or installed copy."""
-    env = os.environ.get("CLIMBING_SKILLS_ROOT")
-    candidates = [Path(env)] if env else []
-    candidates.append(SKILL.parent)
-    candidates.extend(Path(__file__).resolve().parents)
-    for root in candidates:
-        for child in ("capabilities", "skills"):
-            candidate = root / child
-            if (candidate / "climbing-media-prep" / "contracts" / "identity.schema.json").is_file():
-                return candidate
-    raise FilmError("找不到能力技能契约目录；可设 CLIMBING_SKILLS_ROOT 为智能体技能目录")
-
-
 PANELS = ("contacts", "technique", "events", "com_trail", "support_polygon", "captions")
 
 
@@ -52,13 +36,6 @@ def dump(path, value):
 
 def schema(name):
     return load(SKILL / "contracts" / (name + ".schema.json"))
-
-
-def producer_schema(skill, name):
-    path = _find_capabilities_root() / skill / "contracts" / (name + ".schema.json")
-    if not path.is_file():
-        raise FilmError("缺少能力技能契约：%s / %s" % (skill, name))
-    return load(path)
 
 
 def validate(value, definition, label):
@@ -140,6 +117,8 @@ def role_for(index, count):
 
 
 def prepare(args):
+    from contract_catalog import ContractCatalog
+    catalog = ContractCatalog(args.contracts_root)
     project = Path(args.project).resolve()
     if not project.is_dir():
         raise FilmError("项目目录不存在：%s" % args.project)
@@ -147,7 +126,7 @@ def prepare(args):
     identities = load(identity_path)
     if not isinstance(identities, list):
         raise FilmError("identity.json 必须是身份记录数组")
-    identity_definition = producer_schema("climbing-media-prep", "identity")
+    identity_definition = catalog.schema("climbing-media-prep", "identity")
     for item in identities:
         validate(item, identity_definition, "身份记录")
 
@@ -169,13 +148,13 @@ def prepare(args):
     holds = load(resolved["holds"])
     cues = load(resolved["cues"])
     terms = load(resolved["terms"])
-    validate(biomech, producer_schema("climbing-pose-tracking", "biomech"), "biomech")
-    validate(techniques, producer_schema("climbing-pose-tracking", "techniques"), "techniques")
-    validate(holds, producer_schema("climbing-grip-contact", "holds"), "holds")
-    validate(cues, producer_schema("climbing-transcribe", "cues"), "cues")
-    validate(terms, producer_schema("climbing-transcribe", "terms"), "terms")
+    validate(biomech, catalog.schema("climbing-pose-tracking", "biomech"), "biomech")
+    validate(techniques, catalog.schema("climbing-pose-tracking", "techniques"), "techniques")
+    validate(holds, catalog.schema("climbing-grip-contact", "holds"), "holds")
+    validate(cues, catalog.schema("climbing-transcribe", "cues"), "cues")
+    validate(terms, catalog.schema("climbing-transcribe", "terms"), "terms")
     contacts = load_jsonl(resolved["contacts"], "contacts",
-                          producer_schema("climbing-grip-contact", "contacts"))
+                          catalog.schema("climbing-grip-contact", "contacts"))
     if not contacts or contacts[0].get("kind") != "meta":
         raise FilmError("contacts.jsonl 首行必须是 meta")
     if len(contacts) - 1 != biomech["n_frames"]:
@@ -263,7 +242,7 @@ def prepare(args):
             "com_trail_s": parameters["com_trail_s"], "arrow_track": arrow_track,
         },
     }
-    validate(beats, producer_schema("climbing-explain-render", "beats"), "beats")
+    validate(beats, catalog.schema("climbing-explain-render", "beats"), "beats")
     timed = {
         "schema": "climbing_narration_timed_v1", "kind": "review", "speed": 1.0,
         "total": window_end, "cues": timed_cues,
@@ -319,8 +298,10 @@ def check(args):
         raise VerificationError("段目录与成片规格 output 不一致")
     beats = load(segment / "beats.json")
     meta = load(segment / "meta.json")
-    validate(beats, producer_schema("climbing-explain-render", "beats"), "beats")
-    validate(meta, producer_schema("climbing-explain-render", "segment"), "segment")
+    if beats.get("schema") != "climbing_explain_beats_v1":
+        raise VerificationError("beats.json 不是渲染器已验证的 climbing_explain_beats_v1")
+    if meta.get("schema") != "climbing_explain_segment_v1":
+        raise VerificationError("meta.json 不是渲染器已验证的 climbing_explain_segment_v1")
     if beats["style"] != "analysis" or meta["style"] != "analysis":
         raise VerificationError("只接受 analysis 样式成片")
     final = segment / "final.mp4"
@@ -394,6 +375,10 @@ def parser():
     sub = result.add_subparsers(dest="command", required=True)
     prep = sub.add_parser("prepare", help="write film.json and analysis-render inputs")
     prep.add_argument("--project", required=True)
+    prep.add_argument(
+        "--contracts-root", default=os.environ.get("CLIMBING_SKILLS_ROOT"),
+        help="外部契约根，直接包含 <生产者>/contracts；缺省读 CLIMBING_SKILLS_ROOT，不扫描祖先",
+    )
     prep.add_argument("--identity", required=True)
     for name in ("biomech", "techniques", "holds", "contacts", "cues", "terms", "audio"):
         prep.add_argument("--" + name, required=True)

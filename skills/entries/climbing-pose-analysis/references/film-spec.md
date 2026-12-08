@@ -39,6 +39,7 @@
 | `event_min_s/max_s` | 0.8 / 3.0 s | 单张事件卡的可读时长；新事件到来时前卡让位 |
 | `caption_max_s` | 7.0 s | 末尾字幕延伸后的硬上限；超出就缩窗口，不拖长字幕 |
 | `window_end` | 最长攀爬段 +1.5 s | 可显式覆盖；同时受媒体时长、原声时长与末尾字幕上限约束 |
+| `contracts_root` | 无 | prepare 的外部只读契约根；由 `--contracts-root` 或 `CLIMBING_SKILLS_ROOT` 显式提供，不做祖先扫描；check 不使用 |
 
 `narration_timed.json` 是渲染器的现有输入形状，不代表调用了 climbing-narration。入口把教练原声字幕映射为占位角色，并附 `terms[{term,off}]` 供字幕高亮；所有 cue 的 `wav` 指向同一原声预览，实际音轨以同目录 `narration_preview.wav` 为准。它是渲染工作文件，不是书源口播时间轴产物。
 
@@ -46,7 +47,7 @@
 
 `make_film.py check` 全过才写 `verification.json`：
 
-- [ ] film、beats、segment 分别过自己的 schema；段目录就是 `segments/pose_analysis`。
+- [ ] film 过本入口 schema；beats/meta 分别是渲染器已验证的 `climbing_explain_beats_v1` / `climbing_explain_segment_v1`；段目录就是 `segments/pose_analysis`。check 不重新定位生产者契约。
 - [ ] final.mp4 的 sha256、时长与 meta 一致；时长等于窗口长度加片尾；1080×1920、30 fps。
 - [ ] 恰有一条视频流且有音轨；ffmpeg 从头到尾解码无错误。
 - [ ] data.js 帧数与 meta 一致，源时间单调；六面板全部开启，字幕非空，事件队列存在。

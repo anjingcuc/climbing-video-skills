@@ -1,5 +1,6 @@
 """The public prepare seam turns producer contracts into a real-time film spec."""
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -12,6 +13,21 @@ from support import CAP, SCRIPT, SKILL, make_project, prepare_args, read
 
 
 class PrepareFilmTest(unittest.TestCase):
+    def test_prepare_requires_an_explicit_external_contracts_root(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = make_project(tmp)
+            argv = prepare_args(paths)
+            index = argv.index("--contracts-root")
+            del argv[index:index + 2]
+            env = dict(os.environ)
+            env.pop("CLIMBING_SKILLS_ROOT", None)
+            result = subprocess.run(
+                [sys.executable, str(SCRIPT), *argv],
+                capture_output=True, text=True, encoding="utf-8", env=env,
+            )
+            self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+            self.assertIn("--contracts-root", result.stderr)
+
     def test_prepare_writes_real_time_analysis_render_inputs(self):
         with tempfile.TemporaryDirectory() as tmp:
             paths = make_project(tmp)

@@ -11,7 +11,7 @@ description: 固定机位攀岩视频的姿态与生物力学分析成片：骨�
 ## 前置
 
 - 固定机位单源视频；移动机位跟拍、3D 关节力矩或肌肉力科研分析不适用。
-- 项目目录与依赖位置由运行工作区给出。`make_film.py` 用 base Python + jsonschema；ffprobe / ffmpeg 可用 `--ffprobe` / `--ffmpeg` 指定。
+- 项目目录与依赖位置由运行工作区给出。`make_film.py` 用 base Python + jsonschema；ffprobe / ffmpeg 可用 `--ffprobe` / `--ffmpeg` 指定。`prepare` 用 `--contracts-root` 指定**外部契约根**（直接包含 `<生产者>/contracts`），缺省读 `CLIMBING_SKILLS_ROOT`；它只是只读契约目录，不是技能脚本目录，未设置时直接报错，绝不扫描祖先。`check` 不需要该参数。
 - 先读 [references/film-spec.md](references/film-spec.md)：写窗口、面板或消抖参数，以及验收成片时都必须读。
 
 ## 步骤
@@ -39,6 +39,7 @@ description: 固定机位攀岩视频的姿态与生物力学分析成片：骨�
 
 ```bash
 python scripts/make_film.py prepare --project <项目> \
+  --contracts-root <外部契约根> \
   --identity <项目>/assets/identity.json \
   --biomech <项目>/pose/biomech.json --techniques <项目>/pose/techniques.json \
   --holds <项目>/holds/holds.json --contacts <项目>/holds/contacts.jsonl \
@@ -52,10 +53,10 @@ python scripts/make_film.py prepare --project <项目> \
 
 ### S5 分析样式渲染
 
-调用 **climbing-explain-render** 的 `scripts/gen_overlay.py`，其余输入用 S2 的产物：
+按名调用 **climbing-explain-render** 的分析样式渲染，在该技能内运行 `scripts/gen_overlay.py`，其余输入用 S2 的产物：
 
 ```bash
-python <渲染技能>/scripts/gen_overlay.py --video <本地副本> \
+python scripts/gen_overlay.py --video <本地副本> \
   --biomech <项目>/pose/biomech.json --holds <项目>/holds/holds.json \
   --contacts <项目>/holds/contacts.jsonl --tech <项目>/pose/techniques.json \
   --cues <工作>/render/narration_timed.json --beats <工作>/render/beats.json \
@@ -67,7 +68,7 @@ python <渲染技能>/scripts/gen_overlay.py --video <本地副本> \
 ### S6 核验与交付
 
 1. `python scripts/make_film.py check --project <项目> --spec <工作>/film.json --segment <项目>/segments/pose_analysis`。
-2. 判据：退出码 0 并写 `verification.json`；契约、sha256、时长、1080×1920、30 fps、音轨、完整解码、六个面板与源时间单调全过。
+2. 判据：退出码 0 并写 `verification.json`；film 自契约、渲染器已验证的 beats/meta 身份、sha256、时长、1080×1920、30 fps、音轨、完整解码、六个面板与源时间单调全过。check 复用渲染段的验证结果，不再定位生产者 schema。
 3. 用渲染技能的 `hf.py snapshot` 或从 final.mp4 抽帧，目检骨架贴身、重心轨迹、接触三态、三点平衡状态、支撑三角、事件卡、技术面板与字幕确实出现。抽帧不能只查 data.js。
 4. 交付 `segments/pose_analysis/final.mp4`；按项目交付约定复制到 `dist/` 时保留同名 meta 与核验报告。
 

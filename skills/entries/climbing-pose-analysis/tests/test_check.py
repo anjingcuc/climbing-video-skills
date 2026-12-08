@@ -25,17 +25,28 @@ def ffprobe(path):
 
 
 class CheckFilmTest(unittest.TestCase):
-    def test_finds_producer_contracts_in_installed_layout(self):
-        """Installed skills are flat; the repo layout must not be assumed."""
-        original = dict(os.environ)
-        try:
-            os.environ.pop("CLIMBING_SKILLS_ROOT", None)
-            self.assertTrue(
-                make_film.producer_schema("climbing-media-prep", "identity")["title"]
+    def test_check_runs_without_any_sibling_skill_contracts(self):
+        """The public check CLI must not scan ancestors for producer skills."""
+        with tempfile.TemporaryDirectory() as tmp:
+            paths, segment, _ = self.make_segment(tmp)
+            isolated = Path(tmp) / "isolated" / "climbing-pose-analysis"
+            (isolated / "scripts").mkdir(parents=True)
+            (isolated / "contracts").mkdir()
+            shutil.copyfile(SCRIPT, isolated / "scripts" / "make_film.py")
+            shutil.copyfile(
+                SKILL / "contracts" / "film_spec.schema.json",
+                isolated / "contracts" / "film_spec.schema.json",
             )
-        finally:
-            os.environ.clear()
-            os.environ.update(original)
+            env = dict(os.environ)
+            env.pop("CLIMBING_SKILLS_ROOT", None)
+            result = subprocess.run(
+                [sys.executable, str(isolated / "scripts" / "make_film.py"),
+                 *self.check_args(paths)],
+                capture_output=True, text=True, encoding="utf-8", env=env,
+                cwd=isolated, check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(read(segment / "verification.json")["status"], "verified")
 
     def make_segment(self, root):
         paths = make_project(root)
