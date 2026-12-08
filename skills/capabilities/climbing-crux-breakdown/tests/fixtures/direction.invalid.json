@@ -1,0 +1,48 @@
+{
+  "schema": "climbing_crux_direction_v1",
+  "kind": "explainer",
+  "crux_id": "crux_drop_knee",
+  "segment_id": "crux_drop_knee",
+  "style": "explainer",
+  "manifest": "crux/manifest.json",
+  "narration": "narration/narration_timed.json",
+  "crux": "crux.json",
+  "beats": "beats.json",
+  "segment": "segments/crux_drop_knee",
+  "window": [1.0, 3.0],
+  "window_limits": [0.0, 4.5],
+  "speed": {"min": 0.25, "max": 1.0},
+  "tokens": {"schema": "climbing_design_tokens_v1", "tiles": "bottom-left"},
+  "citation": "《示例书》p.12",
+  "cues": [
+    {
+      "role": "hook",
+      "text": "为什么折膝能贴墙？",
+      "wav": "wav/cue_hook.wav",
+      "dur": 2.4,
+      "start": 0.3,
+      "end": 2.7,
+      "moment": 1.5,
+      "slow_motion": {"src": [1.0, 1.75], "min_speed": 0.25, "max_speed": 1.0},
+      "label": "drop_knee",
+      "evidence_refs": [
+        {"artifact": "biomech", "path": "pose/biomech.json", "pointer": "/frames/45"}
+      ]
+    },
+    {
+      "role": "principle",
+      "text": "折膝让髋转向岩壁。",
+      "wav": "wav/cue_principle.wav",
+      "dur": 4.2,
+      "start": 5.6,
+      "end": 9.8,
+      "moment": 2.5,
+      "slow_motion": {"src": [1.75, 3.0], "min_speed": 0.25, "max_speed": 1.0},
+      "label": "原理",
+      "source": "《示例书》p.12",
+      "evidence_refs": [
+        {"artifact": "narration", "path": "narration/narration_timed.json", "pointer": "/cues/1"}
+      ]
+    }
+  ]
+}

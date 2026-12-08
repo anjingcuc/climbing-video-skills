@@ -1,0 +1,45 @@
+{
+  "schema": "climbing_crux_manifest_v1",
+  "video": "assets/source.mp4",
+  "route_color": "black",
+  "route_file": "holds/reveal.json",
+  "candidates_file": "crux/reviewed.json",
+  "user_directed": [],
+  "selected": [
+    {
+      "id": "crux_drop_knee",
+      "origin": "candidate",
+      "tech": "drop_knee",
+      "t0": 1.0,
+      "t1": 3.0,
+      "t_peak": 2.0,
+      "refine": {
+        "status": "ready",
+        "pose_frames": 60,
+        "contact_frames": 60,
+        "unknown_frames": 1,
+        "both_feet_off_frames": 0,
+        "route_hold_ids": [96],
+        "invalid_hold_ids": []
+      },
+      "evidence": {
+        "kind": "candidate + pose + GRIP + visual",
+        "route_hold_ids": [96],
+        "vision_check": "峰值帧确认折膝。",
+        "pose_note": "姿态与接触连续。",
+        "refs": [
+          {"artifact": "biomech", "path": "pose/biomech.json", "pointer": "/frames/60"}
+        ]
+      }
+    }
+  ],
+  "superseded": [],
+  "confirmation": {
+    "status": "pending",
+    "selected_ids": ["crux_drop_knee"],
+    "authorized_by": "user",
+    "authorization": "尚未确认。",
+    "confirmed_at": "2026-12-08T13:00:00+08:00",
+    "note": "不得进入口播或渲染。"
+  }
+}
