@@ -1,0 +1,598 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <script src="gsap.min.js"></script>
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      @font-face { font-family: "Microsoft YaHei"; src: local("Microsoft YaHei"); }
+      @font-face { font-family: "PingFang SC"; src: local("PingFang SC"); }
+      @font-face { font-family: "Consolas"; src: local("Consolas"); }
+      html, body { margin: 0; width: 1080px; height: 1920px; overflow: hidden; background: #000; }
+      body { font-family: "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif; }
+      .num { font-family: "Consolas", "JetBrains Mono", monospace; font-variant-numeric: tabular-nums; }
+      /* HUD typography: exactly two levels (user 2026-11-23) */
+      :root { --fs-a: initial; --fs-b: initial; }
+
+      #stage { position: absolute; inset: 0; overflow: hidden; background: #000; }
+      /* camera space = source display pixels; the window is fixed per crux */
+      #cam { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+      #film { position: absolute; display: block; }
+      #ov { position: absolute; overflow: visible; }
+
+      .pill {
+        position: absolute; display: flex; align-items: center; gap: 12px;
+        padding: 12px 22px; border-radius: 999px;
+        background: rgba(8, 13, 20, 0.93); border: 1px solid rgba(255, 255, 255, 0.14);
+        backdrop-filter: blur(6px); white-space: nowrap; line-height: 1.2;
+      }
+      #pill-title { top: 28px; left: 24px; }
+      #pill-title .k { font-size: var(--fs-b); color: #7fd8ff; letter-spacing: 2px; font-weight: 600; }
+      #pill-title .t { font-size: var(--fs-a); color: #f2f7fb; font-weight: 800; letter-spacing: 1px; }
+      #pill-time { top: 28px; right: 24px; }
+      #tc { font-size: var(--fs-b); color: #cfe1ee; }
+      #tc-sub { font-size: var(--fs-b); color: #c3d3df; letter-spacing: 1px; }
+      #speed { font-size: var(--fs-b); font-weight: 700; color: #ffd35c; padding-left: 14px; border-left: 1px solid rgba(255,255,255,0.18); }
+
+      .step { position: absolute; top: 108px; left: 24px; }
+      .step-in {
+        display: flex; align-items: center; gap: 16px; padding: 12px 24px 12px 18px; border-radius: 18px;
+        background: rgba(8, 13, 20, 0.93); border: 1px solid rgba(255, 255, 255, 0.12);
+        backdrop-filter: blur(8px); line-height: 1.25;
+      }
+      .step-dot { width: 14px; height: 14px; border-radius: 50%; background: #5cff8a; box-shadow: 0 0 12px #5cff8a; flex: none; }
+      .step-dot.coach { background: #ffd35c; box-shadow: 0 0 12px #ffd35c; }
+      .step-dot.principle { background: #3ce0ff; box-shadow: 0 0 12px #3ce0ff; }
+      .step-dot.hook { background: #ff9a5c; box-shadow: 0 0 12px #ff9a5c; }
+      .step-k { font-size: var(--fs-b); color: #b4d6ea; letter-spacing: 2px; }
+      .step-t { font-size: var(--fs-a); font-weight: 800; color: #f4f8fb; letter-spacing: 1px; }
+
+      /* support tiles: left edge, mid height (climber is centred) */
+      #limbs { position: absolute; left: 24px; top: 1290px; display: flex; flex-direction: column; gap: 10px; }
+    /* 宽场景（难点横跨整面墙）时瓦片移到右上：只压岩壁，不挡画面左下方的动作 */
+    #limbs.right { left: auto; right: 24px; top: 108px; align-items: flex-end; }
+      .limb {
+        display: flex; align-items: center; justify-content: space-between; width: 240px;
+        padding: 12px 18px; border-radius: 14px;
+        background: rgba(8, 13, 20, 0.92); border: 1.5px solid rgba(255, 255, 255, 0.18);
+        backdrop-filter: blur(6px); line-height: 1.2;
+      }
+      .l-name { font-size: var(--fs-b); font-weight: 700; color: #c5d1dc; letter-spacing: 2px; }
+      .l-st { font-size: var(--fs-b); color: #c0ccd6; letter-spacing: 1px; }
+      .limb.on { background: linear-gradient(rgba(92,255,138,0.22), rgba(92,255,138,0.22)), rgba(8,13,20,0.92); border-color: rgba(92,255,138,0.95); }
+      .limb.on .l-name { color: #d9ffe6; }
+      .limb.on .l-st { color: #7dffa8; }
+      .limb.mv { border-style: dashed; border-color: rgba(255,211,92,0.85); background: linear-gradient(rgba(255,211,92,0.14), rgba(255,211,92,0.14)), rgba(8,13,20,0.92); }
+      .limb.mv .l-name { color: #f3ecd0; }
+      .limb.mv .l-st { color: #ffe08a; }
+      #limb-cap { font-size: var(--fs-b); color: #dbe6ee; letter-spacing: 2px; margin: 0 0 2px 4px; padding: 8px 16px; border-radius: 10px; background: rgba(8,13,20,0.92); align-self: flex-start; line-height: 1.2; }
+
+      #legend { position: absolute; right: 24px; bottom: 92px; display: flex; gap: 20px; align-items: center;
+        padding: 10px 18px; border-radius: 999px; background: rgba(8,13,20,0.92); border: 1px solid rgba(255,255,255,0.10); line-height: 1.2; }
+      .lg { display: flex; align-items: center; gap: 8px; font-size: var(--fs-b); color: #cfdeea; letter-spacing: 1px; }
+      .lg-sk { width: 24px; height: 3px; background: #3ce0ff; border-radius: 2px; }
+      .lg-ct { width: 14px; height: 14px; border-radius: 50%; border: 3px solid #5cff8a; }
+      .lg-hd { width: 18px; height: 13px; border: 2px solid #ff9a3c; border-radius: 3px; background: rgba(255,154,60,0.2); }
+
+      /* narration cue progress (bottom strip) */
+      #prog { position: absolute; left: 24px; right: 24px; bottom: 26px; height: 8px; display: flex; gap: 6px; }
+      .pseg { flex: 1; border-radius: 4px; background: rgba(255,255,255,0.12); overflow: hidden; position: relative; }
+      .pfill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: #5cff8a; border-radius: 4px; }
+      #kicker { position: absolute; left: 24px; bottom: 50px; font-size: var(--fs-b); color: #dbe6ee; letter-spacing: 2px; padding: 9px 16px; border-radius: 999px; background: rgba(8,13,20,0.92); border: 1px solid rgba(255,255,255,0.12); line-height: 1.2; }
+      #spotlight { position: absolute; inset: 0; opacity: 0; pointer-events: none; }
+      #magnifier { position: absolute; width: 300px; height: 300px; border-radius: 50%; overflow: hidden;
+        border: 5px solid #ffd35c; background: #0b121a; box-shadow: 0 10px 34px rgba(0,0,0,.45); opacity: 0; }
+      #mag-canvas { width: 300px; height: 300px; display: block; }
+      #mag-label { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); white-space: nowrap;
+        font-size: var(--fs-b); color: #ffe49a; background: rgba(8,13,20,.90); padding: 6px 12px; border-radius: 9px; }
+      #mag-link { position: absolute; inset: 0; width: 1080px; height: 1920px; overflow: visible; pointer-events: none; }
+        /* 原理来源条（口播 principle 起、片尾定格保留）：贴在 88% 字幕带之上的整幅横条，
+       高约 116px；难点横跨整面墙时画面右下/左下都会有动作，只有这一带始终空闲 */
+    #source-card { position: absolute; left: 24px; width: 1032px; top: 1522px; }
+    #source-card .inner { background: rgba(12,20,30,.92); border: 1px solid rgba(255,211,92,.34);
+      border-left: 6px solid #ffd35c; border-radius: 14px; padding: 14px 20px 12px; opacity: 0; }
+    #source-card .sc-k { display: inline-block; font: 700 24px/1.3 var(--font-b, "Noto Sans SC"); color: #ffd35c;
+      letter-spacing: .1em; margin-right: 14px; }
+    #source-card .sc-p { display: inline; font: 700 24px/1.3 var(--font-b, "Noto Sans SC"); color: #f2f6fa; }
+    #source-card .sc-c { font: 400 24px/1.3 var(--font-b, "Noto Sans SC"); color: #b9c6d2; margin-top: 4px; }
+    .step-dot.good { background: #5cff8a; box-shadow: 0 0 12px #5cff8a; }
+    .step-dot.fix { background: #ff9a5c; box-shadow: 0 0 12px #ff9a5c; }
+    .step-dot.info { background: #5ce4ff; box-shadow: 0 0 12px #5ce4ff; }
+    /* 教练点评清单：右上（时间药丸之下），当前一条点亮 */
+    #review-list { position: absolute; right: 24px; top: 108px; width: 436px; display: flex; flex-direction: column; gap: 10px; }
+    #review-list .rv-c { display: block; }
+    #review-list .rv { display: flex; gap: 12px; align-items: flex-start; background: rgba(12,20,30,.86);
+      border: 1px solid rgba(255,255,255,.10); border-radius: 12px; padding: 12px 16px;
+      font: 400 24px/1.35 var(--font-b, "Noto Sans SC"); color: #dbe6ee; opacity: .62; }
+    #review-list .rv.on { opacity: 1; border-color: rgba(255,211,92,.6); background: rgba(12,20,30,.95); }
+    #review-list .rv-i { font: 700 24px/1.35 var(--font-b, "Noto Sans SC"); flex: none; }
+    #review-list .rv.good .rv-i { color: #5cff8a; }
+    #review-list .rv.fix .rv-i { color: #ff9a5c; }
+    #review-list .rv.info .rv-i { color: #5ce4ff; }
+    /* 点评模式下步骤卡限宽：长标签在左侧折行，不压到右上的清单 */
+    #hud.review .step-in { max-width: 560px; }
+    #hud.review .step-t { white-space: normal; }
+    /* 「要改」的一条：现状 + 正确做法（绿色第二行） */
+    .step-c { font-size: var(--fs-b); font-weight: 700; color: #9fe8b4; }
+    #review-list .rv-c { color: #9fe8b4; margin-top: 4px; }
+</style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="main" data-start="0" data-duration="{{DUR}}" data-width="1080" data-height="1920" data-fps="30">
+      <div id="stage" data-layout-allow-overflow>
+        <div id="cam" data-layout-allow-overflow data-layout-allow-overlap style="width: {{FW}}px; height: {{FH}}px">
+          <video id="film" class="clip" src="retimed.mp4" muted playsinline data-start="0" data-duration="{{DUR}}" data-track-index="0"
+            style="left: {{CX}}px; top: {{CY}}px; width: {{CW}}px; height: {{CH}}px"></video>
+          <svg id="ov" class="clip" data-layout-allow-overflow data-layout-allow-overlap data-start="0" data-duration="{{DUR}}" data-track-index="2"
+            width="{{CW}}" height="{{CH}}" viewBox="{{CX}} {{CY}} {{CW}} {{CH}}" style="left: {{CX}}px; top: {{CY}}px; width: {{CW}}px; height: {{CH}}px">
+            <defs>
+              <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7.5" markerHeight="7.5" orient="auto-start-reverse">
+                <path d="M0,0 L10,5 L0,10 z" fill="#ffd35c"></path>
+              </marker>
+              <marker id="arrow-motion" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7.5" markerHeight="7.5" orient="auto-start-reverse">
+                <path d="M0,0 L10,5 L0,10 z" fill="#5ce4ff"></path>
+              </marker>
+              <marker id="arrow-torque" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7.5" markerHeight="7.5" orient="auto-start-reverse">
+                <path d="M0,0 L10,5 L0,10 z" fill="#ff7b6b"></path>
+              </marker>
+            </defs>
+            <g id="g-holds"></g>
+            <g id="g-anchors"></g>
+            <g id="g-skel"></g>
+            <g id="g-com"></g>
+            <g id="g-contacts"></g>
+            <g id="g-arrows"></g>
+          </svg>
+        </div>
+      </div>
+      <audio id="narration" src="narration_track.wav" data-start="0" data-duration="{{ADUR}}" data-track-index="1"></audio>
+
+      <div id="hud" class="clip" data-start="0" data-duration="{{DUR}}" data-track-index="3" style="pointer-events: none">
+        <div id="spotlight"></div>
+        <svg id="mag-link"><line id="mag-line" stroke="#ffd35c" stroke-width="3" stroke-dasharray="9 7" opacity="0"></line></svg>
+        <div id="magnifier"><canvas id="mag-canvas" width="300" height="300"></canvas><div id="mag-label"></div></div>
+        <div id="pill-title" class="pill"><span class="k">{{SERIES}}</span><span class="t">{{LABEL}}</span></div>
+        <div id="pill-time" class="pill"><span id="tc-sub">原片</span><span id="tc" class="num">--:--.-</span><span id="speed">1.0×</span></div>
+        {{STEP_CLIPS}}
+        <div id="review-list" data-layout-allow-overflow></div>
+        <div id="limbs">
+          <div id="limb-cap">支撑点 SUPPORT</div>
+          <div class="limb" id="limb-lh"><span class="l-name">左手</span><span class="l-st">—</span></div>
+          <div class="limb" id="limb-rh"><span class="l-name">右手</span><span class="l-st">—</span></div>
+          <div class="limb" id="limb-lf"><span class="l-name">左脚</span><span class="l-st">—</span></div>
+          <div class="limb" id="limb-rf"><span class="l-name">右脚</span><span class="l-st">—</span></div>
+        </div>
+        <div id="source-card" data-layout-allow-overflow>
+          <div class="inner"><div class="sc-k">原 理 · 来 源</div><div class="sc-p" id="sc-p"></div><div class="sc-c" id="sc-c"></div></div>
+        </div>
+        <div id="legend">
+          <div class="lg"><span class="lg-sk"></span>骨架</div>
+          <div class="lg"><span class="lg-ct"></span>接触点</div>
+          <div class="lg"><span class="lg-hd"></span>岩点轮廓</div>
+          <div class="lg"><span style="width:18px;height:13px;border:2px solid #3ce0ff;background:rgba(60,224,255,.10)"></span>支撑区</div>
+          <div class="lg"><span style="width:14px;height:14px;border-radius:50%;background:#5cff8a"></span>重心</div>
+        </div>
+        <div id="kicker">真实攀爬 · 慢动作 · 姿态叠加</div>
+        <div id="prog">{{PROG}}</div>
+      </div>
+    </div>
+
+    <script src="data.js"></script>
+    <script>
+      window.__timelines = window.__timelines || {};
+      const D = window.__EXPL;
+      const T = D.tokens;
+      const tokenStyle = document.documentElement.style;
+      tokenStyle.setProperty("--fs-a", T.typography.primary + "px");
+      tokenStyle.setProperty("--fs-b", T.typography.secondary + "px");
+      const FPS = D.fps, N = D.n, DUR = D.dur;
+      const CW = D.canvas[0], CH = D.canvas[1], AX = CW * (D.anchor_x || 0.55), AY = CH * D.anchor_y;
+      const SVGNS = "http://www.w3.org/2000/svg";
+      const cam = document.getElementById("cam");
+      const $ = (id) => document.getElementById(id);
+      const g = (id) => $(id);
+      const BONES = [[5,6],[5,7],[7,9],[6,8],[8,10],[5,11],[6,12],[11,12],[11,13],[13,15],[12,14],[14,16]];
+      const LIMBS = [["lh",9,"左手"],["rh",10,"右手"],["lf",15,"左脚"],["rf",16,"右脚"]];
+      const KP = { lh: [9], rh: [10], lf: [15], rf: [16], hips: [11,12], shoulders: [5,6] };
+      const STEP_K = { hook: "提问", step1: "步骤 1", step2: "步骤 2", zoom: "口令", step3: "步骤 3", principle: "原理" };
+
+      function el(tag, attrs, parent) {
+        const e = document.createElementNS(SVGNS, tag);
+        for (const k in attrs) e.setAttribute(k, attrs[k]);
+        (parent || g("g-skel")).appendChild(e);
+        return e;
+      }
+      // static hold outlines (GRIP contours) + id tags
+      const holdEls = {};
+      for (const h of D.holds) {
+        const grp = el("g", { opacity: 0 }, g("g-holds"));
+        if (h.contour && h.contour.length >= 3) {
+          el("polygon", { points: h.contour.map(p => p[0] + "," + p[1]).join(" "), fill: "rgba(255,154,60,0.14)",
+            stroke: "#ff9a3c", "stroke-width": 3, "stroke-linejoin": "round" }, grp);
+        } else {
+          const b = h.bbox;
+          el("rect", { x: b[0], y: b[1], width: b[2]-b[0], height: b[3]-b[1], rx: 10, fill: "rgba(255,154,60,0.10)",
+            stroke: "#ff9a3c", "stroke-width": 3, "stroke-dasharray": "12 8" }, grp);
+        }
+        const b = h.bbox;
+        const tx = el("text", { x: b[0], y: b[1] - 10, fill: h.route ? "#ffd35c" : "#e8eef4", "font-size": 30,
+          "font-weight": 700, "font-family": "Consolas, monospace", stroke: "rgba(0,0,0,0.6)", "stroke-width": 6,
+          "paint-order": "stroke" }, grp);
+        tx.textContent = h.route ? String(h.id) : (String(h.id) + "·非橙");
+        holdEls[h.id] = grp;
+      }
+      const anchorEls = {};
+      for (const z of D.anchors) {
+        const c = el("circle", { cx: z.x, cy: z.y, r: z.r, fill: "none", stroke: "#ff6b6b", "stroke-width": 3,
+          "stroke-dasharray": "10 8", opacity: 0 }, g("g-anchors"));
+        anchorEls[z.id] = c;
+      }
+      // skeleton, contacts, CoM (sizes in SOURCE px, rescaled every draw)
+      const bones = BONES.map(() => el("line", { stroke: "#5ce4ff", "stroke-linecap": "round", opacity: 0.55 }));
+      const joints = Array.from({ length: 17 }, () => el("circle", { r: 4, fill: "#fff", opacity: 0.65, stroke: "#0891b2", "stroke-width": 1.2 }));
+      const rings = LIMBS.map(() => el("circle", { r: 14, fill: "none", stroke: "#5cff8a", "stroke-width": 4, opacity: 0 }, g("g-contacts")));
+      const comHalo = el("circle", { r: 30, fill: "#5cff8a", opacity: 0.10 }, g("g-com"));
+      const comDot = el("circle", { r: 12, fill: "#5cff8a", stroke: "#fff", "stroke-width": 2.5, opacity: 0.9 }, g("g-com"));
+      const comTrail = el("polyline", { fill: "none", stroke: "rgba(92,255,138,0.5)", "stroke-width": 3, "stroke-linecap": "round", opacity: 0.8 }, g("g-com"));
+      const supportFill = el("polygon", { fill: "rgba(60,224,255,0.10)", stroke: "none", opacity: 0 }, g("g-com"));
+      const supportEdge = el("polyline", { fill: "none", stroke: "#3ce0ff", "stroke-width": 5, "stroke-linejoin": "round", opacity: 0 }, g("g-com"));
+      const plumb = el("line", { stroke: "#e8f0f5", "stroke-width": 2.5, "stroke-dasharray": "12 10", opacity: 0 }, g("g-com"));
+      const momentArm = el("path", { fill: "none", stroke: "#ff9a5c", "stroke-width": 4, opacity: 0 }, g("g-com"));
+      const anchorLines = LIMBS.map(() => el("line", { stroke: "#d9f7ff", "stroke-width": 2, "stroke-dasharray": "5 5", opacity: 0 }, g("g-contacts")));
+      const anchorDots = LIMBS.map(() => el("circle", { r: 8, fill: "rgba(92,255,138,.16)", stroke: "#d9ffe6", "stroke-width": 3, opacity: 0 }, g("g-contacts")));
+      const holdById = Object.fromEntries(D.holds.map(h => [String(h.id), h]));
+      /* 发力/运动箭头：深色描边打底 + 更粗的线 + 更大的箭头 + 30px 标签，宽画幅也一眼看见（用户 2026-11-26） */
+      const AS = Math.max(1, Math.min(2.2, Number(D.arrow_scale) || 1));
+      const arrowEls = D.arrows.map(() => {
+        const grp = el("g", { opacity: 0 }, g("g-arrows"));
+        const halo = el("path", { fill: "none", stroke: "rgba(4,8,14,0.62)", "stroke-width": 24, "stroke-linecap": "round" }, grp);
+        const ln = el("path", { fill: "none", stroke: "#ffd35c", "stroke-width": 10, "stroke-linecap": "round", "marker-end": "url(#arrow)" }, grp);
+        const bg = el("rect", { rx: 10, fill: "rgba(8,13,20,0.94)", stroke: "rgba(255,211,92,0.85)", "stroke-width": 2.5 }, grp);
+        const tx = el("text", { fill: "#ffe49a", "font-size": 30, "font-weight": 700, "text-anchor": "middle", "dominant-baseline": "middle" }, grp);
+        return { grp, halo, ln, bg, tx };
+      });
+
+      // HUD refs + static progress segments
+      const tcEl = $("tc"), spdEl = $("speed");
+      const limbTiles = {};
+      for (const [nm, , ] of LIMBS) {
+        const e = $("limb-" + nm);
+        limbTiles[nm] = { el: e, st: e.querySelector(".l-st") };
+      }
+      const prog = $("prog");
+      const pfills = D.cues.map(() => {
+        const s = document.createElement("div"); s.className = "pseg";
+        const f = document.createElement("div"); f.className = "pfill"; s.appendChild(f); prog.appendChild(s); return f;
+      });
+      const shownLimbs = { lh: null, rh: null, lf: null, rf: null };
+      // canvas-space rectangles reserved for HUD text (hold id labels avoid them)
+      // all | narration (default: only ids the active cue text mentions) | none
+      const HOLD_LABELS = D.hold_labels || "narration";
+      const HUD_RECTS = [[16, 20, 1064, 100], [16, 104, 620, 220], [16, 1280, 280, 1620], [16, 1750, 1064, 1900]];
+
+      function kpt(K, j) { return (K && K[j]) ? [K[j][0], K[j][1]] : null; }
+      function kptMid(K, name) {
+        const js = KP[name] || [name];
+        const pts = js.map(j => kpt(K, j)).filter(Boolean);
+        if (!pts.length) return null;
+        return [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((s, p) => s + p[1], 0) / pts.length];
+      }
+      function fmt(t) {
+        const m = Math.floor(t / 60), s = t - m * 60;
+        return String(m).padStart(2, "0") + ":" + s.toFixed(1).padStart(4, "0");
+      }
+      function beatOf(t) {
+        for (const s of D.seg) if (t >= s.t0 && t < s.t1) return s;
+        return D.seg[D.seg.length - 1];
+      }
+      function cueOf(t) {
+        for (let i = 0; i < D.cues.length; i++) if (t >= D.cues[i].start && t < D.cues[i].end) return i;
+        return -1;
+      }
+      function holdAnchor(h) {
+        if (!h) return null;
+        if (h.contact && h.contact.length === 2) return h.contact;
+        if (Number.isFinite(h.x) && Number.isFinite(h.y)) return [h.x, h.y];
+        return [(h.bbox[0] + h.bbox[2]) / 2, (h.bbox[1] + h.bbox[3]) / 2];
+      }
+      function focusPoint(cue, K) {
+        if (!cue || !K) return null;
+        const pts = (cue.focus || ["body"]).map(name => kptMid(K, name)).filter(Boolean);
+        if (!pts.length) return null;
+        return [pts.reduce((s, p) => s + p[0], 0) / pts.length,
+          pts.reduce((s, p) => s + p[1], 0) / pts.length];
+      }
+      function convexHull(points) {
+        const pts = points.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+        if (pts.length <= 2) return pts;
+        const cross = (o, a, b) => (a[0]-o[0])*(b[1]-o[1]) - (a[1]-o[1])*(b[0]-o[0]);
+        const lower = [], upper = [];
+        for (const p of pts) { while (lower.length >= 2 && cross(lower[lower.length-2], lower[lower.length-1], p) <= 0) lower.pop(); lower.push(p); }
+        for (let i = pts.length - 1; i >= 0; i--) { const p = pts[i];
+          while (upper.length >= 2 && cross(upper[upper.length-2], upper[upper.length-1], p) <= 0) upper.pop(); upper.push(p); }
+        lower.pop(); upper.pop(); return lower.concat(upper);
+      }
+      const film = $("film"), spotlight = $("spotlight"), magnifier = $("magnifier");
+      const magCanvas = $("mag-canvas"), magCtx = magCanvas.getContext("2d");
+      const magLabel = $("mag-label"), magLine = $("mag-line");
+
+      function draw() {
+        const t = Math.max(0, Math.min(DUR - 1e-3, proxy.t));
+        const fi = Math.min(N - 1, Math.round(t * FPS));
+        // hyperframes renders at exact 1/FPS timestamps: frame n <-> t = n/FPS
+        const F = D.frames[fi];
+        const K = F.k;
+        const C0 = F.cam;
+        const cx = C0[0], cy = C0[1], wh = C0[2];
+        const k = CH / wh;                         // canvas px per source px
+        cam.style.transform = "translate(" + (AX - cx * k).toFixed(2) + "px," + (AY - cy * k).toFixed(2) + "px) scale(" + k.toFixed(5) + ")";
+        const W = (px) => px / k;                   // canvas px -> source px
+        const S = Math.max(0.6, Math.min(1.6, 900 / wh)); // text scale with zoom
+
+        // skeleton
+        BONES.forEach(([a, b], i) => {
+          const pa = kpt(K, a), pb = kpt(K, b);
+          if (pa && pb) {
+            bones[i].setAttribute("x1", pa[0]); bones[i].setAttribute("y1", pa[1]);
+            bones[i].setAttribute("x2", pb[0]); bones[i].setAttribute("y2", pb[1]);
+            bones[i].setAttribute("stroke-width", W(3.2)); bones[i].setAttribute("opacity", 0.55);
+          } else bones[i].setAttribute("opacity", 0);
+        });
+        joints.forEach((j, i) => {
+          const p = kpt(K, i);
+          if (p) { j.setAttribute("cx", p[0]); j.setAttribute("cy", p[1]); j.setAttribute("r", W(4)); j.setAttribute("opacity", 0.65); }
+          else { j.setAttribute("cx", -99); j.setAttribute("cy", -99); j.setAttribute("opacity", 0); }
+        });
+        // holds: outline widths; active holds (under a contact) glow
+        const active = {};
+        const supportContacts = [];
+        LIMBS.forEach(([nm, j], index) => {
+          const p = kpt(K, j), state = F.c[nm].s, hid = F.c[nm].h;
+          const h = typeof hid === "number" ? holdById[String(hid)] : null;
+          const anchor = holdAnchor(h) || p;
+          if (state === "on" && p && anchor) supportContacts.push({limb: nm, joint: p, anchor, hold: h});
+          if (state === "on" && typeof hid === "number") active[hid] = (active[hid] || 0) + 1;
+          const line = anchorLines[index], dot = anchorDots[index];
+          if (state === "on" && p && h && anchor) {
+            line.setAttribute("x1", p[0]); line.setAttribute("y1", p[1]);
+            line.setAttribute("x2", anchor[0]); line.setAttribute("y2", anchor[1]);
+            line.setAttribute("stroke-width", W(1.6)); line.setAttribute("opacity", .42);
+            dot.setAttribute("cx", anchor[0]); dot.setAttribute("cy", anchor[1]);
+            dot.setAttribute("r", W(8)); dot.setAttribute("stroke-width", W(3)); dot.setAttribute("opacity", .9);
+          } else { line.setAttribute("opacity", 0); dot.setAttribute("opacity", 0); }
+        });
+        for (const h of D.holds) {
+          const grp = holdEls[h.id];
+          grp.setAttribute("opacity", h.route ? 0.95 : 0.45);
+          const first = grp.firstChild;
+          first.setAttribute("stroke-width", active[h.id] ? W(6) : W(2.6));
+          first.setAttribute("stroke", active[h.id] ? "#ffd35c" : "#ff9a3c");
+          const tx = grp.lastChild;
+          const fs = W(24);
+          tx.setAttribute("font-size", fs);
+          // label anchor: top-left by default; hop to another bbox corner when
+          // it would land under a HUD panel (tiles / step card / pills / footer)
+          const toCanvas = (x, y) => [AX + (x - cx) * k, AY + (y - cy) * k];
+          const inHud = (px, py) => HUD_RECTS.some(r => px >= r[0] - 20 && px <= r[2] + 20 && py >= r[1] - 14 && py <= r[3] + 14);
+          const b = h.bbox, gap = W(10), lw = String(h.id).length * fs * 0.62;
+          const cands = [[b[0], b[1] - gap, "start"], [b[2], b[1] - gap, "end"], [b[0], b[3] + fs + gap, "start"], [b[2], b[3] + fs + gap, "end"]];
+          let pick = cands[0];
+          for (const cd of cands) {
+            const [px, py] = toCanvas(cd[0], cd[1]);
+            const x0 = cd[2] === "start" ? px : px - lw;
+            if (!inHud(x0, py) && !inHud(x0 + lw, py)) { pick = cd; break; }
+          }
+          tx.setAttribute("x", pick[0]); tx.setAttribute("y", pick[1]); tx.setAttribute("text-anchor", pick[2]);
+          // hold ids are internal GRIP ids: shown only when the narration names them
+          const cueNow = D.cues[cueOf(t)];
+          const named = HOLD_LABELS === "all" || (HOLD_LABELS !== "none" && !!cueNow &&
+            cueNow.text.indexOf(String(h.id)) >= 0);
+          tx.setAttribute("opacity", named ? 1 : 0);
+        }
+        for (const z of D.anchors) {
+          const c = anchorEls[z.id];
+          const on = F.t >= z.t0 - 0.05 && F.t <= z.t1 + 0.05;
+          c.setAttribute("opacity", on ? 0.9 : 0);
+          c.setAttribute("stroke-width", W(3));
+        }
+        // contacts
+        LIMBS.forEach(([nm, j], i) => {
+          const p = kpt(K, j), st = F.c[nm].s, inferred = typeof F.c[nm].h === "string" && st === "on";
+          const r = rings[i];
+          if (!p || st === "unknown") { r.setAttribute("opacity", 0); return; }
+          r.setAttribute("cx", p[0]); r.setAttribute("cy", p[1]);
+          const beat = beatOf(t);
+          const focus = (D.arrows.find(a => a.beat === beat.beat && a.focus) || {}).focus || [];
+          const pulse = 1 + 0.12 * Math.sin(t * 2 * Math.PI * 0.9);
+          const big = focus.includes(nm) ? 1.7 : 1;
+          r.setAttribute("r", W(14 * big * (st === "on" ? pulse : 1)));
+          r.setAttribute("stroke-width", W(st === "on" ? 4.5 : 2.5));
+          r.setAttribute("stroke", st === "on" ? (inferred ? "#9adfff" : "#5cff8a") : "rgba(255,92,92,0.85)");
+          if (st === "on" && inferred) r.setAttribute("stroke-dasharray", W(9) + " " + W(7)); else r.removeAttribute("stroke-dasharray");
+          r.setAttribute("opacity", st === "on" ? 0.95 : 0.75);
+        });
+        // 支撑多边形、重心铅垂线与水平力臂：只使用明确 on 的真实接触锚点
+        const uniqueSupport = [];
+        for (const c of supportContacts) if (!uniqueSupport.some(p => Math.hypot(p[0]-c.anchor[0], p[1]-c.anchor[1]) < W(8))) uniqueSupport.push(c.anchor);
+        const hull = convexHull(uniqueSupport);
+        supportFill.setAttribute("opacity", hull.length >= 3 ? .65 : 0);
+        supportEdge.setAttribute("opacity", hull.length >= 2 ? .32 : 0);
+        supportFill.setAttribute("stroke-width", W(3.2));
+        supportEdge.setAttribute("stroke-width", W(3.2));
+        if (hull.length >= 2) {
+          const closed = hull.length >= 3 ? hull.concat([hull[0]]) : hull;
+          supportEdge.setAttribute("points", closed.map(p => p[0]+","+p[1]).join(" "));
+        }
+        if (hull.length >= 3) supportFill.setAttribute("points", hull.map(p => p[0]+","+p[1]).join(" "));
+        if (F.com && hull.length >= 2) {
+          const hx = hull.reduce((s, p) => s + p[0], 0) / hull.length;
+          const hy = hull.reduce((s, p) => s + p[1], 0) / hull.length;
+          plumb.setAttribute("x1", F.com[0]); plumb.setAttribute("y1", F.com[1]);
+          plumb.setAttribute("x2", F.com[0]); plumb.setAttribute("y2", cy + wh / 2);
+          plumb.setAttribute("stroke-width", W(2.5)); plumb.setAttribute("opacity", .48);
+          const ay = Math.max(F.com[1], hy) + W(36);
+          momentArm.setAttribute("d", `M ${F.com[0]} ${F.com[1]} L ${F.com[0]} ${ay} L ${hx} ${ay} M ${F.com[0]} ${ay-W(9)} L ${F.com[0]} ${ay+W(9)} M ${hx} ${ay-W(9)} L ${hx} ${ay+W(9)}`);
+          momentArm.setAttribute("stroke-width", W(4)); momentArm.setAttribute("opacity", .88);
+        } else { plumb.setAttribute("opacity", 0); momentArm.setAttribute("opacity", 0); }
+
+        // CoM + trail (last 2.5 s of output time)
+        if (F.com) {
+          const [x, y] = F.com;
+          comHalo.setAttribute("cx", x); comHalo.setAttribute("cy", y); comHalo.setAttribute("r", W(30)); comHalo.setAttribute("opacity", 0.10);
+          comDot.setAttribute("cx", x); comDot.setAttribute("cy", y); comDot.setAttribute("r", W(12)); comDot.setAttribute("stroke-width", W(2.5));
+          let pts = "";
+          for (let i = Math.max(0, fi - Math.round(2.5 * FPS)); i <= fi; i += 3) {
+            const c = D.frames[i].com; if (c) pts += (pts ? " " : "") + c[0].toFixed(1) + "," + c[1].toFixed(1);
+          }
+          comTrail.setAttribute("points", pts); comTrail.setAttribute("stroke-width", W(3)); comTrail.setAttribute("opacity", 0.8);
+        } else { comHalo.setAttribute("opacity", 0); comDot.setAttribute("opacity", 0); comTrail.setAttribute("points", ""); }
+
+        // technique arrows per beat (fade in 0.4 s after the cue starts, out before it ends)
+        const beat = beatOf(t);
+        const ci = cueOf(t);
+        const cue = ci >= 0 ? D.cues[ci] : null;
+        D.arrows.forEach((a, i) => {
+          const A = arrowEls[i];
+          if (!cue || a.beat !== cue.role || !K) { A.grp.setAttribute("opacity", 0); return; }
+          let p0 = null, p1 = null;
+          if (a.motion) {
+            const f0 = D.frames[Math.round(cue.start * FPS)];
+            p0 = kptMid(f0.k, a.motion); p1 = kptMid(K, a.motion);
+            if (p0 && p1 && Math.hypot(p1[0]-p0[0], p1[1]-p0[1]) < W(26)) p1 = null;
+          } else {
+            p0 = kptMid(K, a.from); p1 = kptMid(K, a.to);
+          }
+          if (!p0 || !p1) { A.grp.setAttribute("opacity", 0); return; }
+          const fade = Math.max(0, Math.min(1, (t - cue.start) / 0.4)) * Math.max(0, Math.min(1, (cue.end - t) / 0.3));
+          A.grp.setAttribute("opacity", fade);
+          const kind = a.kind || (a.motion ? "motion" : "force");
+          let path = `M ${p0[0]} ${p0[1]} L ${p1[0]} ${p1[1]}`;
+          if (kind === "torque") {
+            const mx0 = (p0[0] + p1[0]) / 2, my0 = (p0[1] + p1[1]) / 2;
+            const dx = p1[0] - p0[0], dy = p1[1] - p0[1];
+            path = `M ${p0[0]} ${p0[1]} Q ${mx0 - dy * .55} ${my0 + dx * .55} ${p1[0]} ${p1[1]}`;
+          }
+          A.ln.setAttribute("d", path);
+          A.halo.setAttribute("d", path);
+          A.ln.setAttribute("stroke", kind === "motion" ? "#5ce4ff" : kind === "torque" ? "#ff7b6b" : "#ffd35c");
+          A.ln.setAttribute("marker-end", kind === "motion" ? "url(#arrow-motion)" : kind === "torque" ? "url(#arrow-torque)" : "url(#arrow)");
+          if (kind === "motion") A.ln.setAttribute("stroke-dasharray", W(12) + " " + W(8)); else A.ln.removeAttribute("stroke-dasharray");
+          A.ln.setAttribute("stroke-width", W(T.typography.arrow_line * AS));
+          A.halo.setAttribute("stroke-width", W(10 * AS + 12));
+          const mx = (p0[0] + p1[0]) / 2, my = (p0[1] + p1[1]) / 2;
+          const fs = W(T.typography.primary * Math.min(AS, 1.25));
+          A.tx.setAttribute("font-size", fs); A.tx.setAttribute("x", mx); A.tx.setAttribute("y", my - W(26 * S));
+          A.tx.textContent = a.label || "";
+          const tw = (a.label || "").length * fs * 1.05 + W(24), th = fs * 1.6;
+          A.bg.setAttribute("x", mx - tw / 2); A.bg.setAttribute("y", my - W(26 * S) - th / 2);
+          A.bg.setAttribute("width", tw); A.bg.setAttribute("height", th); A.bg.setAttribute("rx", W(10));
+        });
+
+        // 定格聚光与可选放大镜；主 locked-off 相机不变
+        const fp = focusPoint(cue, K);
+        const useSpotlight = D.spotlight !== false && beat.mode === "hold" && fp &&
+          cue && !(cue.focus || []).includes("body");
+        if (useSpotlight) {
+          const fx = AX + (fp[0] - cx) * k, fy = AY + (fp[1] - cy) * k;
+          spotlight.style.background = `radial-gradient(circle at ${fx}px ${fy}px, rgba(3,8,13,0) 0, rgba(3,8,13,0) 150px, rgba(3,8,13,.42) 310px)`;
+          spotlight.style.opacity = 1;
+        } else spotlight.style.opacity = 0;
+        const mag = cue ? (D.magnify || []).find(item => item.beat === cue.role) : null;
+        const magActive = mag && fp && (mag.always || beat.mode === "hold") && film.readyState >= 2;
+        if (magActive) {
+          const mp = mag.focus ? kptMid(K, mag.focus) : fp;
+          const fx = AX + (mp[0] - cx) * k, fy = AY + (mp[1] - cy) * k;
+          const mx = fx < CW / 2 ? CW - 340 : 40, my = 560;
+          magnifier.style.left = mx + "px"; magnifier.style.top = my + "px";
+          magnifier.style.opacity = 1; magLabel.textContent = mag.label || "接触细节";
+          const magnification = Math.max(1.2, Math.min(3.5, Number(mag.scale) || 2.2));
+          // the footage may be rendered at canvas resolution: convert source px -> film px
+          const rs = (film.videoWidth || (D.crop[2] - D.crop[0])) / (D.crop[2] - D.crop[0]);
+          const sw = 300 / (magnification * k) * rs, sh = sw;
+          let sx = (mp[0] - D.crop[0]) * rs - sw / 2, sy = (mp[1] - D.crop[1]) * rs - sh / 2;
+          sx = Math.max(0, Math.min(film.videoWidth - sw, sx));
+          sy = Math.max(0, Math.min(film.videoHeight - sh, sy));
+          magCtx.clearRect(0, 0, 300, 300);
+          magCtx.drawImage(film, sx, sy, sw, sh, 0, 0, 300, 300);
+          magLine.setAttribute("x1", fx); magLine.setAttribute("y1", fy);
+          magLine.setAttribute("x2", mx + 150); magLine.setAttribute("y2", my + 150);
+          magLine.setAttribute("opacity", .72);
+        } else { magnifier.style.opacity = 0; magLine.setAttribute("opacity", 0); }
+
+        // HUD: timecode + speed, limb tiles, progress
+        updateReview(cue);
+        tcEl.textContent = fmt(F.t);
+        spdEl.textContent = beat.mode === "play"
+                            ? (beat.speed >= 0.995 ? "原速"
+                               : (Math.round(beat.speed * 100) / 100).toFixed(2).replace(/0$/, "") + "× 慢放")
+                            : (beat.beat === "tail" ? "结束定格" : "定格");
+        spdEl.style.color = beat.mode === "play" ? "#ffd35c" : "#7fd8ff";
+        for (const [nm] of LIMBS) {
+          const st = F.c[nm].s;
+          if (shownLimbs[nm] === st) continue;
+          shownLimbs[nm] = st;
+          const tile = limbTiles[nm];
+          tile.el.className = "limb" + (st === "on" ? " on" : st === "off" ? " mv" : "");
+          tile.st.textContent = st === "on" ? (typeof F.c[nm].h === "string" && F.c[nm].h !== "ground" ? "推断" : "支撑")
+                               : st === "off" ? "移动" : "未知";
+        }
+        for (let i = 0; i < D.cues.length; i++) {
+          const c = D.cues[i];
+          const f = Math.max(0, Math.min(1, (t - c.start) / Math.max(0.01, c.end - c.start)));
+          pfills[i].style.width = (f * 100).toFixed(1) + "%";
+        }
+      }
+
+      const tl = gsap.timeline({ paused: true });
+      const proxy = { t: 0 };
+      tl.to(proxy, { t: DUR, duration: DUR, ease: "none", onUpdate: draw }, 0);
+      /* 原理来源：随 principle 句淡入，留到片尾；没有来源数据时整块不出现 */
+      if (D.tiles === "top-right") document.getElementById("limbs").classList.add("right");
+      if (D.tiles === "hidden") document.getElementById("limbs").style.display = "none";
+      if (D.kind === "review") document.getElementById("hud").classList.add("review");
+      /* 教练点评模式（beats.kind = review）：右侧清单逐条点亮，底部原理参考跟着当前这一条走 */
+      const REVIEW = D.kind === "review";
+      const reviewItems = (REVIEW ? D.cues.filter(c => c.tone) : []).map(c => {
+        const row = document.createElement("div");
+        row.className = "rv " + c.tone;
+        row.innerHTML = '<span class="rv-i">' + (c.tone === "good" ? "✓" : c.tone === "fix" ? "△" : "·") + '</span><span>' +
+          (c.label || c.text) + (c.correct ? '<span class="rv-c">正确做法：' + c.correct + '</span>' : '') + '</span>';
+        document.getElementById("review-list").appendChild(row);
+        return {row, role: c.role};
+      });
+      let stripCueRole = null;
+      function updateReview(cue) {
+        if (!REVIEW) return;
+        for (const item of reviewItems) item.row.classList.toggle("on", !!cue && item.role === cue.role);
+        if (!cue || !cue.source || stripCueRole === cue.role) return;
+        stripCueRole = cue.role;
+        document.querySelector("#source-card .sc-k").textContent = "原理参考";
+        document.getElementById("sc-p").textContent = cue.label || "";
+        document.getElementById("sc-c").textContent = cue.source;
+      }
+      const principleCard = document.getElementById("source-card");
+      const pCue = D.cues.find(c => c.role === "principle");
+      const firstSourced = REVIEW ? D.cues.find(c => c.source) : null;
+      if (firstSourced) {
+        updateReview(firstSourced);                      // pre-fill with the first point's reference
+        tl.fromTo("#source-card .inner", {opacity: 0, y: 16}, {opacity: 1, y: 0, duration: 0.5}, firstSourced.start + 0.05);
+      } else if (D.principle && D.principle.citation && pCue) {
+        document.getElementById("sc-p").textContent = D.principle.short || "";
+        document.getElementById("sc-c").textContent = D.principle.citation;
+        tl.fromTo("#source-card .inner", {opacity: 0, y: 16}, {opacity: 1, y: 0, duration: 0.5}, pCue.start + 0.05);
+      } else {
+        principleCard.style.display = "none";
+      }
+      /* HUD entrance (inner elements only; .clip wrappers stay untouched) */
+      tl.from("#pill-title", { opacity: 0, y: -14, duration: 0.5, ease: "power3.out" }, 0.05);
+      tl.from("#pill-time", { opacity: 0, y: -14, duration: 0.5, ease: "power3.out" }, 0.15);
+      tl.from("#limbs", { opacity: 0, x: -18, duration: 0.5, ease: "power3.out" }, 0.3);
+      tl.from("#legend", { opacity: 0, duration: 0.5 }, 0.4);
+      tl.from("#prog", { opacity: 0, duration: 0.5 }, 0.4);
+      {{STEP_TWEENS}}
+      draw();
+      window.__timelines["main"] = tl;
+    </script>
+  </body>
+</html>

@@ -1,0 +1,57 @@
+---
+name: climbing-explain-render
+description: 为已确认难点渲染讲解段：默认真实影像连续分段慢放，叠加骨架/接触圈/岩点轮廓/发力与运动箭头、步骤 HUD 与原理来源条，支持 explainer/boulder。触发：慢动作讲解、真实攀爬加骨架叠加、讲解段渲染。三维、换机位与分析样式是后续分支，本技能当前不做。
+---
+
+# 讲解段渲染 · 基座与真实叠加
+
+真实本地副本 + 姿态/接触/口播契约 → `segments/<crux_id>/{final.mp4,meta.json,beats.json}`。
+
+## 前置
+
+- `climbing-pose-tracking` 的 `biomech.json`、`climbing-grip-contact` 的 `holds.json` 与 `contacts.jsonl`、`climbing-narration` 的 `narration_timed.json`；上游各自 `check` 已通过。
+- 已确认 crux 原始对象（含 `id/tech/t0/t1/evidence.route_hold_ids`）；源片是项目内本地副本。
+- 口播同目录有 `narration_preview.wav`；`--principle` 可覆盖短句，默认引用取 narration_timed 的 citation。
+- base Python 有 numpy/jsonschema；ffmpeg、ffprobe、node 在 PATH。HyperFrames 版本用 `--version` 或 `HF_VERSION`，浏览器/二进制用 `HYPERFRAMES_BROWSER_PATH` / `HYPERFRAMES_BIN`。
+- boulder 文字测量字体用 `--font`，缺省回退 `CLIMBING_BOLD_FONT`；没有字体时用确定性的字宽估算。
+
+## 步骤
+
+1. 写 beats。需要字段与门禁时读 [references/contract.md](references/contract.md)；改颜色、字号、瓦片或原理条位置时读 [references/design-tokens.md](references/design-tokens.md)。
+   `moment` 随 cue 递增；默认 `timing=flow`、`tiles=top-right`。每个动作步骤至少一条有证据的 force/motion 箭头。
+2. 生成并渲染（默认 explainer；boulder 把两个 style 值都换成 boulder）：
+
+   ```bash
+   python scripts/gen_explainer.py --video <本地副本> --biomech <biomech.json> \
+     --holds <holds.json> --contacts <contacts.jsonl> --cues <narration_timed.json> \
+     --beats <beats.json> --crux <crux.json> --out-dir <项目>/segments/<crux_id> \
+     --style explainer --render
+   ```
+
+   真实叠加算法、两种样式与抽帧清单读 [references/real.md](references/real.md)。只排计划用 `--skip-ffmpeg`（只出 `meta.draft.json`，不是交付契约）。
+3. 启动器与版本坑读 [references/hyperframes.md](references/hyperframes.md)。同一版本先 check 后 render；`--render` 已按此顺序执行并校验最终契约。
+4. 抽帧：`python scripts/hf.py --cwd <项目>/segments/<crux_id> -- snapshot --at 0.5,1.5,2.5 -o <项目>/segments/<crux_id>/snapshots`。
+   看骨架/触点/轮廓/箭头/HUD/原理条确实出现，人物与相关岩点完整，瓦片不压来源条。
+5. 交接：只把 ready 的 `segments/<crux_id>/` 交给章节计划；`retimed.mp4`、data.js、index.html 等是可复现的合成工作文件，不单独当讲解段。
+
+## 契约
+
+- 输入只读上述三个能力的契约，不 import 它们的脚本，不调用真实生产者做消费方测试。
+- `contracts/beats.schema.json`：分镜与真实叠加输入；生成后规范化写回 `beats.json`。
+- `contracts/segment.schema.json`：ready 的 `meta.json`；`video` 是 final.mp4 的六字段媒体描述，且源时间单调承诺为 true。
+- 契约字段、文件布局与例外见 [references/contract.md](references/contract.md)。
+
+## 分支
+
+- 默认真实叠加：本文件与 `references/real.md`。
+- 后续票指针位：分析样式（票 11）、Three.js 三维（票 12）、MAGI-2 换机位（票 13）；本票不创建空实现或空 reference。
+
+## 核对
+
+- tests 全过；`check_skills.py` 过；安装 `--check` 零漂移；打包成功。
+- check/render 同版本；final.mp4 可播放、1080×1920、30 fps，时长与 meta 一致，sha256 可复核。
+- 源时间只进不退；非片尾定格只落在该句 moment；无跨技能脚本/资产硬引用。
+
+## 排错
+
+- flow、取景、箭头证据与音频问题查 `references/real.md`；浏览器启动、版本与合成检查问题查 `references/hyperframes.md`。

@@ -1,0 +1,13 @@
+{
+  "schema": "climbing_explain_beats_v1",
+  "crux_id": "drop_knee",
+  "style": "analysis",
+  "timing": "window",
+  "window": [11.0, 10.0],
+  "beats": {
+    "hook": {"moment": 10.4, "label": ""},
+    "step1": {"moment": 10.1, "at": 1.6}
+  },
+  "tiles": "bottom-left",
+  "unexpected": true
+}

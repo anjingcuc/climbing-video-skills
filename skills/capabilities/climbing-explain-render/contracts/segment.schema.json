@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:climbing-explain-render:segment",
+  "title": "climbing_explain_segment_v1",
+  "description": "A ready real-footage explanation segment at segments/<crux_id>/: final.mp4 + meta.json + beats.json.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "crux_id", "branch", "style", "timing", "video", "beats", "tokens", "hyperframes", "source_time_monotonic", "n_frames", "segments", "citation"],
+  "properties": {
+    "schema": {"const": "climbing_explain_segment_v1"},
+    "crux_id": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$"},
+    "branch": {"const": "real"},
+    "style": {"enum": ["explainer", "boulder"]},
+    "timing": {"const": "flow"},
+    "video": {
+      "type": "object", "additionalProperties": false,
+      "required": ["path", "sha256", "duration", "width", "height", "fps"],
+      "properties": {
+        "path": {"const": "final.mp4"},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "duration": {"type": "number", "exclusiveMinimum": 0},
+        "width": {"const": 1080}, "height": {"const": 1920},
+        "fps": {"type": "number", "exclusiveMinimum": 0}
+      }
+    },
+    "beats": {"const": "beats.json"},
+    "tokens": {
+      "type": "object", "additionalProperties": false, "required": ["schema", "tiles"],
+      "properties": {"schema": {"const": "climbing_design_tokens_v1"}, "tiles": {"enum": ["top-right", "hidden"]}}
+    },
+    "hyperframes": {
+      "type": "object", "additionalProperties": false, "required": ["version"],
+      "properties": {"version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"}}
+    },
+    "source_time_monotonic": {"const": true},
+    "n_frames": {"type": "integer", "minimum": 1},
+    "segments": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/segment"}},
+    "citation": {"type": "string", "minLength": 1, "maxLength": 240}
+  },
+  "$defs": {
+    "segment": {
+      "type": "object", "additionalProperties": false,
+      "required": ["beat", "mode", "out_t0", "out_t1", "src_t0", "src_t1", "speed"],
+      "properties": {
+        "beat": {"type": "string", "minLength": 1},
+        "mode": {"enum": ["play", "hold"]},
+        "out_t0": {"type": "number", "minimum": 0}, "out_t1": {"type": "number", "exclusiveMinimum": 0},
+        "src_t0": {"type": "number", "minimum": 0}, "src_t1": {"type": "number", "minimum": 0},
+        "speed": {"type": "number", "minimum": 0}
+      }
+    }
+  }
+}
