@@ -1,0 +1,39 @@
+{
+  "schema": "climbing_gen_angle_shots_v1",
+  "crux_id": "drop_knee",
+  "tech": "drop_knee",
+  "window": [10.0, 16.0],
+  "t_peak": 14.0,
+  "appearance": "浅色上衣、深色长裤、攀岩鞋",
+  "series": "攀岩讲解",
+  "label": "难点 · 折膝",
+  "dry_run": true,
+  "model": {"model": "MAGI-2", "modeType": "mixed2video", "ratio": "9:16", "resolution": "1080p"},
+  "person_centre": [0.5, 0.5],
+  "shots": [
+    {
+      "role": "hook", "index": 0, "text": "这一下为什么要折膝？",
+      "start": 0.3, "end": 3.3, "cue_dur": 3.0, "moment": null,
+      "angle": "side_45", "angle_name": "斜侧 45°", "ref": [9.5, 16.5], "gen_dur": 4,
+      "prompt": "参考视频中的同一位攀爬者与同一面岩壁；斜侧机位；不出现任何文字。",
+      "hud": {"callouts": [], "arrows": []}
+    },
+    {
+      "role": "step1", "index": 1, "text": "右脚踩高，折膝送髋。",
+      "start": 3.75, "end": 6.75, "cue_dur": 3.0, "moment": 10.4,
+      "angle": "low", "angle_name": "低角仰拍", "ref": [9.5, 12.9], "gen_dur": 4,
+      "prompt": "参考视频中的同一动作；低角仰拍；竖屏 9:16；不出现任何文字。",
+      "hud": {
+        "callouts": [{"text": "折膝送髋", "at": [0.6, 0.4]}],
+        "arrows": [{"kind": "motion", "label": "重心上行", "from": [0.5, 0.5], "to": [0.5, 0.38]}]
+      }
+    },
+    {
+      "role": "principle", "index": 2, "text": "膝盖转向能帮助髋部贴墙。",
+      "start": 7.2, "end": 10.2, "cue_dur": 3.0, "moment": null,
+      "angle": "wide", "angle_name": "全景", "ref": [9.5, 16.5], "gen_dur": 4,
+      "prompt": "参考视频中的完整动作；全景；不出现任何文字。",
+      "hud": {"callouts": [], "arrows": []}
+    }
+  ]
+}

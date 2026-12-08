@@ -1,0 +1,14 @@
+{
+  "schema": "climbing_gen_angle_shots_v1",
+  "crux_id": "drop_knee",
+  "tech": "drop_knee",
+  "window": [10.0, 16.0],
+  "t_peak": 14.0,
+  "appearance": "浅色上衣",
+  "series": "攀岩讲解",
+  "label": "难点 · 折膝",
+  "dry_run": true,
+  "model": {"model": "MAGI-2", "modeType": "mixed2video", "ratio": "16:9", "resolution": "1080p"},
+  "person_centre": [0.5, 0.5],
+  "shots": []
+}

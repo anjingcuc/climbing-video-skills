@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:climbing-explain-render:gen-angle-refs",
+  "title": "climbing_gen_angle_refs_v1",
+  "description": "Planned or rendered MAGI-2 reference clips and shared appearance keyframes; dry-run contains plans only and no media claims.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "crux_id", "mode", "source", "shots_sha256", "keys", "clips"],
+  "properties": {
+    "schema": {"const": "climbing_gen_angle_refs_v1"},
+    "crux_id": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$"},
+    "mode": {"enum": ["dry-run", "rendered"]},
+    "source": {"type": "string", "minLength": 1},
+    "shots_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "keys": {"type": "array", "minItems": 1, "maxItems": 2, "items": {"$ref": "#/$defs/key"}},
+    "clips": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/clip"}}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"mode": {"const": "dry-run"}}, "required": ["mode"]},
+      "then": {"properties": {
+        "keys": {"items": {"properties": {"status": {"const": "planned"}}}},
+        "clips": {"items": {"properties": {"status": {"const": "planned"}}}}
+      }},
+      "else": {"properties": {
+        "keys": {"items": {"properties": {"status": {"const": "ready"}}}},
+        "clips": {"items": {"properties": {"status": {"const": "ready"}}}}
+      }}
+    }
+  ],
+  "$defs": {
+    "window": {
+      "type": "array", "minItems": 2, "maxItems": 2,
+      "prefixItems": [{"type": "number", "minimum": 0}, {"type": "number", "minimum": 0}],
+      "items": false
+    },
+    "key": {
+      "type": "object", "additionalProperties": false,
+      "required": ["file", "at", "status"],
+      "properties": {
+        "file": {"type": "string", "pattern": "^key_(?:start|peak)\\.jpg$"},
+        "at": {"type": "number", "minimum": 0},
+        "status": {"enum": ["planned", "ready"]},
+        "bytes": {"type": "integer", "minimum": 1},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      },
+      "allOf": [
+        {"if": {"properties": {"status": {"const": "ready"}}, "required": ["status"]},
+         "then": {"required": ["bytes", "sha256"]},
+         "else": {"not": {"anyOf": [{"required": ["bytes"]}, {"required": ["sha256"]}]}}}
+      ]
+    },
+    "clip": {
+      "type": "object", "additionalProperties": false,
+      "required": ["role", "file", "src", "duration_s", "status"],
+      "properties": {
+        "role": {"type": "string", "pattern": "^(?:hook|step1|step2|zoom|step3|principle)$"},
+        "file": {"type": "string", "pattern": "^(?:hook|step1|step2|zoom|step3|principle)\\.mp4$"},
+        "src": {"$ref": "#/$defs/window"},
+        "duration_s": {"type": "number", "minimum": 2, "maximum": 30},
+        "status": {"enum": ["planned", "ready"]},
+        "bytes": {"type": "integer", "minimum": 1, "maximum": 200000000},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      },
+      "allOf": [
+        {"if": {"properties": {"status": {"const": "ready"}}, "required": ["status"]},
+         "then": {"required": ["bytes", "sha256"]},
+         "else": {"not": {"anyOf": [{"required": ["bytes"]}, {"required": ["sha256"]}]}}}
+      ]
+    }
+  }
+}
