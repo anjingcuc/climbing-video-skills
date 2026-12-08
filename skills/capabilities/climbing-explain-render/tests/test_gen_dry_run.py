@@ -25,6 +25,15 @@ def validate(value, schema_name):
 
 
 class GeneratedAngleDryRunTests(unittest.TestCase):
+    def test_gen_is_dispatched_by_run_without_a_forwarding_module(self):
+        self.assertFalse((SKILL / "scripts" / "gen_run.py").exists())
+        result = subprocess.run(
+            [sys.executable, str(RUN), "gen", "--help"],
+            capture_output=True, text=True, encoding="utf-8", check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("plan|refs|generate|composite", result.stdout)
+
     def test_plan_and_refs_dry_run_write_only_schema_valid_plans(self):
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)

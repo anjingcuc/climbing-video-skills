@@ -24,6 +24,8 @@ from build_scene import validate_final_scene
 
 SKILL_ROOT = Path(__file__).resolve().parent.parent
 DELIVERY_FILE = "animation_delivery.json"
+GEN_STEPS = {"plan": "plan_shots.py", "refs": "make_refs.py", "generate": "libtv_gen.py",
+             "composite": "gen_composite.py"}
 
 
 class AdapterError(RuntimeError):
@@ -443,10 +445,21 @@ def make_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def gen_main(argv: list[str]) -> int:
+    if not argv or argv[0] in ("-h", "--help"):
+        print("usage: run.py gen <%s> ..." % "|".join(GEN_STEPS))
+        return 0
+    step, rest = argv[0], argv[1:]
+    if step not in GEN_STEPS:
+        print("unknown gen step %r; expected %s" % (step, ", ".join(GEN_STEPS)), file=sys.stderr)
+        return 2
+    script = SKILL_ROOT / "scripts" / GEN_STEPS[step]
+    return subprocess.call([sys.executable, str(script), *rest])
+
+
 def main(argv: list[str] | None = None) -> int:
     raw = list(sys.argv[1:] if argv is None else argv)
     if raw[:1] == ["gen"]:
-        from gen_run import main as gen_main
         return gen_main(raw[1:])
     if raw[:1] == ["scene"]:
         return scene_main(raw[1:])

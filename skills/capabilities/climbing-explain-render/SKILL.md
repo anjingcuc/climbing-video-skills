@@ -51,7 +51,7 @@ description: 为已确认难点渲染讲解段：默认真实影像慢放叠加�
 - 默认真实叠加：本文件与 `references/real.md`。
 - 分析样式（票 11）：读 `references/analysis.md`；入口 `scripts/gen_overlay.py`，模板 `assets/overlay_template.html`，字幕 helper `scripts/gen_tutorial.py`。
 - Three.js 三维（票 12）：只在用户明确要求时走；场景、分资产 GLB、相机匹配、口播门禁与四条命令读 [references/3d.md](references/3d.md)，入口 `scripts/run.py`。
-- 换机位分支（票 13）：只在用户明确要求时走；四步为 `python scripts/run.py gen plan|refs|generate|composite …`，步骤与参数读 [references/gen.md](references/gen.md)；`scripts/gen_run.py` 只负责转发。
+- 换机位分支（票 13）：只在用户明确要求时走；四步为 `python scripts/run.py gen plan|refs|generate|composite …`，步骤与参数读 [references/gen.md](references/gen.md)；分派由 `scripts/run.py` 直接完成。
 
 ## 核对
 

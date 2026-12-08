@@ -6,7 +6,7 @@
 
 ## 四步
 
-所有命令经 `scripts/run.py gen <step> …`（`gen_run.py` 转发）。产物在 `segments/<crux_id>/`。
+所有命令经 `scripts/run.py gen <step> …`，由 `run.py` 直接分派到本技能内对应步骤。产物在 `segments/<crux_id>/`。
 
 1. `plan`：crux、biomech、contacts、narration_timed、principle → `shots.json`；`--dry-run` 只写计划，不调任何外部工具。
 2. `refs`：源片 + shots → `<段目录>/refs.json`（文件在段目录根）；`--dry-run` 只写计划，不调 ffmpeg、不写媒体。
