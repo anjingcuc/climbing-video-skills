@@ -44,5 +44,14 @@ class ThreeSegmentContractTests(unittest.TestCase):
                 validate(value, "segment.schema.json")
 
 
+class ThreeAssetContractTests(unittest.TestCase):
+    def test_scene_and_glb_manifest_fixtures(self):
+        for name in ("scene", "glb_manifest"):
+            with self.subTest(contract=name, valid=True):
+                validate(load(FIXTURES / f"{name}.valid.json"), f"{name}.schema.json")
+            with self.subTest(contract=name, valid=False), self.assertRaises(jsonschema.ValidationError):
+                validate(load(FIXTURES / f"{name}.invalid.json"), f"{name}.schema.json")
+
+
 if __name__ == "__main__":
     unittest.main()
