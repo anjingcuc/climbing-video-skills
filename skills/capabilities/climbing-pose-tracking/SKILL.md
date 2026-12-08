@@ -24,7 +24,7 @@ description: 固定机位攀岩视频的 YOLO 姿态追踪（唯一主跟踪）�
    完成判据：`main_track_id` 那一轨 `kpt_conf` 高、帧数远多于其余，`coverage` 合理；打印了 WARNING 或攀岩者不是它，加 `--track-id N` 重跑。
 3. **算生物力学**：`python scripts/run.py biomech <项目>/pose/pose.jsonl <项目>/pose/subject.json -o <项目>/pose/biomech.json`。
    完成判据：`state_s` 里 `idle` 对得上「在垫上讲」的时间，`pose_rate` 接近主跟踪的覆盖率，四点与三点占攀爬时间的大头。
-4. **过门禁**：`python scripts/run.py check ledger <账本>`、`check subject <主跟踪记录>`、`check biomech <摘要>`，三个都打印 OK。
+4. **过门禁**：`python scripts/run.py check ledger <账本>`、`check subject <主跟踪记录>`、`check biomech <摘要>`，三个都打印 OK。完成判据：三项检查均退出 0，techniques 与 biomech 使用同一主跟踪和阈值记录。
    `check biomech` 顺带打印各肢体的速度与支撑率；有肢体明明在点上却长期算移动时，按 [references/thresholds.md](references/thresholds.md) 调 `--on-speed` 重跑第 3 步。
 
 ## 契约

@@ -18,11 +18,11 @@ description: 把一批线路讲解视频剪成竖屏合集的零转码剪映草�
 脚本在本技能的 `scripts/`：`build_plan.py`（合集清单 → 章节计划，加 `--cards` 时一并出章节卡）；章节卡的出图在 `gen_cards.py`，只重出图时也可以单独运行它。退出码：0 完成；1 清单不合规或与计划对不上（逐条列出，什么都不写）；2 输入读不了（清单、上游产物、字体）。
 
 1. **备料**，每条线路各做一遍：先调 climbing-media-prep 把源片 `copy` 进 `assets/`（已有本地副本的用 `probe` 复核），再调 climbing-transcribe 把本地副本转写进 `subs/<源片id>/`。判据：`assets/identity.json` 里每份副本各有一条身份记录；每个字幕目录里有 `cues.json` 与 `transcript.json`。
-2. **定剪**：读每条线路的字幕条与词级账本，定保留区间、线路颜色与顺序。剪什么、留什么、切点与颜色怎么定，读 references/collection-notes.md 的「定剪」。
-3. **写清单**：按 `contracts/collection_list.schema.json` 写 `draft/collection.json`——有序的线路（标题、短标、颜色、保留区间），用到的源片副本与字幕目录，可选的钩子与片头标题卡。各字段进 plan 的哪里，读 references/collection-notes.md 的「合集清单」。
+2. **定剪**：读每条线路的字幕条与词级账本，定保留区间、线路颜色与顺序。剪什么、留什么、切点与颜色怎么定，读 references/collection-notes.md 的「定剪」。判据：每条线路都有顺序、颜色与不超过源片时长范围的保留区间。
+3. **写清单**：按 `contracts/collection_list.schema.json` 写 `draft/collection.json`——有序的线路（标题、短标、颜色、保留区间），用到的源片副本与字幕目录，可选的钩子与片头标题卡。各字段进 plan 的哪里，读 references/collection-notes.md 的「合集清单」。判据：清单通过自身 schema，引用的副本与字幕目录均已存在。
 4. **出计划与章节卡**：`python scripts/build_plan.py <项目>/draft/collection.json --project <项目> --cards`。判据：退出码 0；`draft/plan.json` 里每个源内嵌的是身份记录里那条媒体描述，`overlays` 有 `bar-base`、`bar-cum`、`bar-fill`、`bar-chip` 四层；`draft/assets/` 里的章节卡都是 1080×1920。
 5. **建、审、装**：把 `draft/plan.json` 交给 climbing-jianying-draft——先 `audit_draft.py --plan`，再 `build_draft.py`，再 `audit_draft.py <staging> --plan`，最后 `install_draft.py`。判据：三处审计退出码 0；审计摘要里 `KFTypeScaleX` 与 `KFTypePositionX` 的组数都等于线路条数。
-6. **交给人**：请用户在剪映里拖查切点、字幕与进度条。封面与发布文案不在本入口，另走 climbing-cover。
+6. **交给人**：请用户在剪映里拖查切点、字幕与进度条。封面与发布文案不在本入口，另走 climbing-cover。判据：用户已确认草稿可编辑且切点、字幕、进度条位置正确；GUI 人工打开与全量重算不属于自动机检通过项。
 
 ## 契约
 

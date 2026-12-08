@@ -27,38 +27,52 @@ description: 为固定机位运动教学视频生成设计系统驱动的字幕�
 
 ### S0 Intake · 前置与解析
 
+完成判据：三类输入经 prepare 解析且字幕计数一致。
+
 1. `python scripts/run.py prepare --project <项目> --video <本地副本> --subtitles <字幕> --design <设计方案>`。
 2. 完成判据：生成 `<工作>/captions.json` 与 `manifest.json`，stdout 清单的 `caption_count` 与字幕一致。
 
 ### S1 Probe · 中间片与取帧
 
-1. 4K 源先缩到设计基准：`ffmpeg -y -i <本地副本> -vf scale=1080:1920 -c:v libx264 -crf 18 -g <fps> -keyint_min <fps> -pix_fmt yuv420p -movflags +faststart -c:a aac <工作>/public/input-video.mp4`；GOP 参数不可省。
-2. 调用 `climbing-media-prep` 的 `frames`，按字幕关键时刻取约 25–30 帧到 `<工作>/frames/`。
+完成判据：设计基准中间片与关键时刻帧集都已落盘。
+
+1. 4K 源先缩到设计基准：`ffmpeg -y -i <本地副本> -vf scale=1080:1920 -c:v libx264 -crf 18 -g <fps> -keyint_min <fps> -pix_fmt yuv420p -movflags +faststart -c:a aac <工作>/public/input-video.mp4`；GOP 参数不可省。判据：中间片为 1080×1920，GOP 与源 fps 一致。
+2. 调用 `climbing-media-prep` 的 `frames`，按字幕关键时刻取约 25–30 帧到 `<工作>/frames/`。判据：每个计划分析的关键时刻都有对应帧且可打开。
 
 ### S2 Analyze · 帧分析
 
-1. 分批并行读帧，记录人物 bbox、四肢与目标点、空白区；先自校 2–3 帧，岩点跨帧不重合就停线。
-2. 把岩点/目标图集与人物 bbox 时间线回填 PLAN；关键圈注目标必须目视复核。
+完成判据：人物、目标与空白区坐标经目视复核并回填 PLAN。
+
+1. 分批并行读帧，记录人物 bbox、四肢与目标点、空白区；先自校 2–3 帧，岩点跨帧不重合就停线。判据：自校帧的坐标重合，跨帧矛盾已停线处理。
+2. 把岩点/目标图集与人物 bbox 时间线回填 PLAN；关键圈注目标必须目视复核。判据：PLAN 的坐标时间线完整，关键目标有目视结论。
 
 ### S3 Plan · 方案落盘门禁
 
-1. 复制 `assets/PLAN-template.md` 为 `<工作>/PLAN.md`，补齐结构图、预算台账、逐句决策表、元素落位表。
-2. `python scripts/run.py check --project <项目> --stage plan` 通过才构建；红词全片 ≤6、同屏红 ≤2、一圈一目标、M5 ≤2。
+完成判据：PLAN 四表齐全且 plan 阶段门禁退出 0。
+
+1. 复制 `assets/PLAN-template.md` 为 `<工作>/PLAN.md`，补齐结构图、预算台账、逐句决策表、元素落位表。判据：四表无空项，逐句都有字幕级别与动效决策。
+2. `python scripts/run.py check --project <项目> --stage plan` 通过才构建；红词全片 ≤6、同屏红 ≤2、一圈一目标、M5 ≤2。判据：plan 检查退出 0，所有预算均有台账。
 
 ### S4 Build · 生成器构建
 
-1. 复制 `assets/build-template.mjs` 为 `<工作>/build.mjs`，只改数据表，不写一次性 HTML；全部几何以 1080×1920 书写并乘 K。
-2. `node build.mjs` 生成 `public/index.html`；用 `hf.py --cwd <工作> -- check public` 做到 0 error。clip 显隐归框架，GSAP 不碰 visibility，不挂 audio。
+完成判据：生成器产出 public/index.html 且 HyperFrames check 为 0 error。
+
+1. 复制 `assets/build-template.mjs` 为 `<工作>/build.mjs`，只改数据表，不写一次性 HTML；全部几何以 1080×1920 书写并乘 K。判据：生成器只含可复用模板与数据表，几何均走 K 映射。
+2. `node build.mjs` 生成 `public/index.html`；用 `hf.py --cwd <工作> -- check public` 做到 0 error。clip 显隐归框架，GSAP 不碰 visibility，不挂 audio。判据：index.html 已生成且 check 为 0 error。
 
 ### S5 Verify · 预览与成片抽帧
 
-1. `python scripts/run.py render --hf <hf.py> --cwd <工作> --composition public --output <项目>/dist/preview-1080.mp4 --fps 30`。
-2. 从预览 MP4 抽关键时刻到 `<工作>/verify/`，按 `references/verification.md` 逐项核对；快照不是验收真值，修数据表后重渲重抽。
+完成判据：预览成片已按关键时刻抽帧并逐项核对。
+
+1. `python scripts/run.py render --hf <hf.py> --cwd <工作> --composition public --output <项目>/dist/preview-1080.mp4 --fps 30`。判据：预览 MP4 完整写出且时长覆盖全部字幕。
+2. 从预览 MP4 抽关键时刻到 `<工作>/verify/`，按 `references/verification.md` 逐项核对；快照不是验收真值，修数据表后重渲重抽。判据：抽帧清单逐项有结论，修订后已重渲重抽。
 
 ### S6 Render · 审核与 4K
 
-1. 1080p 审核通过并固化用户调整后才进 4K；原片重编码为 2160×3840，`node build.mjs --k=2` 单源重建。
-2. 再经同一 `render` 接口输出 `dist/final-4k.mp4`，按 `references/pitfalls.md` 回挂音轨并抽帧复核 ×2 位置与矢量清晰度。
+完成判据：1080p 审核通过后重建 4K，最终成片与音轨复核通过。
+
+1. 1080p 审核通过并固化用户调整后才进 4K；原片重编码为 2160×3840，`node build.mjs --k=2` 单源重建。判据：用户调整已固化，4K 中间片与单源 index.html 重建完成。
+2. 再经同一 `render` 接口输出 `dist/final-4k.mp4`，按 `references/pitfalls.md` 回挂音轨并抽帧复核 ×2 位置与矢量清晰度。判据：final-4k 可完整解码，音轨在位，抽帧确认 ×2 落位与清晰度。
 
 ## 契约
 

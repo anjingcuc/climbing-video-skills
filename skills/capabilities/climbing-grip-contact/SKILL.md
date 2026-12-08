@@ -28,7 +28,7 @@ description: GRIP 引擎识别全线岩点与颜色候选，结合姿态输出�
    `python scripts/run.py reveal <项目>/holds/holds.json <项目>/holds/contacts.jsonl -o <项目>/holds/reveal.json --color <线路颜色>`。
    完成判据：退出码 0；reveal 数是这条线实际用到的点数（几到十几个），没有 `no hold of the line was touched` 警告。
    颜色中文或英文都行；多色点、胶带分线的 spray wall 用 `--color all`，线路全凭接触确认。
-4. **过门禁**：`python scripts/run.py check holds <项目>/holds/holds.json`、`check contacts <项目>/holds/contacts.jsonl --holds <项目>/holds/holds.json`、`check reveal <项目>/holds/reveal.json --holds … --contacts …`，各打印 OK。
+4. **过门禁**：`python scripts/run.py check holds <项目>/holds/holds.json`、`check contacts <项目>/holds/contacts.jsonl --holds <项目>/holds/holds.json`、`check reveal <项目>/holds/reveal.json --holds … --contacts …`，各打印 OK。完成判据：三项检查均退出 0，且 contacts/reveal 引用的是同一批 holds。
 
 ## 契约
 

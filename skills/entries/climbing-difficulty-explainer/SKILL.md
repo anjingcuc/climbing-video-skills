@@ -22,8 +22,8 @@ description: 难度/顶绳线路的零转码剪映草稿：默认从激光读线
 3. **读线段**：按名调用 climbing-explain-render 的读线段渲染，传入 holds、reveal、源片媒体描述与入出点；命令、规则与输出字段见该技能的 references/readline.md，本入口的 references/readline.md 只说明交接。随后用 climbing-media-prep 的 `probe` 探测读线 MP4，把输出保存为 `work/readline.media.json`。判据：meta/audit 已写出且 `passed=true`，实际编码帧数与 fps 已复核，旁线没有显色。
 4. **边爬边讲**：以原片的 main 段承接读线，教练原声字幕来自本片 `cues.json`，切点气口来自本片 `transcript.json`。判据：主跟踪、字幕与动作属于同一攀岩者、同一线路，不用别线文案。
 5. **可选难点精讲段**：调 climbing-crux-breakdown 完成候选、复核与**用户确认**；确认后调 climbing-narration 出书源原理、口播与实测时间轴，再调 climbing-explain-render 出 ready 段。只消费 `segments/<crux_id>/final.mp4` 及自带字幕，用 climbing-media-prep `probe` 出它的媒体描述 JSON。判据：manifest 已确认，段目录 ready；未确认不得渲染或插入。
-6. **计划与草稿装配**：按 `contracts/difficulty_direction.schema.json` 写 `draft/difficulty.json`，运行 `python scripts/build_plan.py <项目>/draft/difficulty.json --project <项目>`，得到 `draft/plan.json` 与蓝图 HUD PNG。再交 climbing-jianying-draft 依次 audit plan → build → audit staging → install，新草稿名不得复用。判据：读线章在开头，章节按序全覆盖，四次审计通过，原生字幕与关键帧可在剪映里编辑。
-7. **交给人**：请用户在剪映里拖查读线顺序、切点、字幕、难点位置与章节进度条，确认后由用户导出；本入口不渲染整部成片。
+6. **计划与草稿装配**：按 `contracts/difficulty_direction.schema.json` 写 `draft/difficulty.json`，运行 `python scripts/build_plan.py <项目>/draft/difficulty.json --project <项目>`，得到 `draft/plan.json` 与蓝图 HUD PNG；入口内部的 `contract_utils.py` 统一负责 schema 定位与跨文件校验。再交 climbing-jianying-draft 依次 audit plan → build → audit staging → install，新草稿名不得复用。判据：读线章在开头，章节按序全覆盖，四次审计通过，原生字幕与关键帧可在剪映里编辑。
+7. **交给人**：请用户在剪映里拖查读线顺序、切点、字幕、难点位置与章节进度条，确认后由用户导出；本入口不渲染整部成片。判据：用户已在 GUI 确认草稿内容与可编辑性；人工打开与全量重算待后续，自动审计通过不等于完成这项人工验收。
 
 ## 契约
 

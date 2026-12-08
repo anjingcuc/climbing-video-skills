@@ -16,6 +16,8 @@ Stdlib only. 每条违规输出一行 `技能: 文件: 规则: 说明`，有违�
   R7  无 __pycache__、.pytest_cache、*.pyc（tests/ 下的缓存不报：安装与打包都排除 tests/）
   R8  SKILL.md / references / scripts 文本里无个人机器绝对路径
   R9  frontmatter 只有 name、description 两个键
+  R10 SKILL.md 至少含前置、步骤、契约、分支、核对、排错核心节（允许相近标题）
+  R11 步骤节里的数字步骤与 S1/S2 节必须有判据 / 完成判据 / 完成标准行
 """
 from __future__ import annotations
 
@@ -46,6 +48,18 @@ PERSONAL_PATHS = (
 )
 FRONTMATTER = re.compile(r"\A---[ \t]*\n(.*?)\n---[ \t]*(?:\n|\Z)", re.S)
 KEY_LINE = re.compile(r"^([A-Za-z_][\w.-]*)[ \t]*:(?:[ \t]*(.*))?$")
+CORE_SECTIONS = {
+    "前置": ("前置", "准备"),
+    "步骤": ("步骤", "流程", "工作流"),
+    "契约": ("契约", "产物", "输入输出"),
+    "分支": ("分支", "可选", "模式"),
+    "核对": ("核对", "验收", "检查"),
+    "排错": ("排错", "故障", "调试"),
+}
+CRITERION = re.compile(r"(?:判据|完成判据|完成标准)\s*[:：]")
+NUMBERED_STEP = re.compile(
+    r"^\s*(\d+)[.)]\s+(?!(?:\*\*)?(?:判据|完成判据|完成标准)\s*[:：])")
+S_STEP = re.compile(r"^#{3,6}\s+(S\d+)\b")
 
 
 @dataclass(frozen=True)
@@ -99,6 +113,45 @@ def discover(root: Path) -> list[Path]:
     return skills
 
 
+def missing_core_sections(body: str) -> list[str]:
+    titles = [match.group(1) for line in body.splitlines()
+              if (match := re.match(r"^##\s+(.*\S)\s*$", line))]
+    missing = []
+    for canonical, aliases in CORE_SECTIONS.items():
+        if not any(any(alias in title for alias in aliases) for title in titles):
+            missing.append(canonical)
+    return missing
+
+
+def steps_without_criteria(body: str) -> list[str]:
+    """Return structural step labels whose block has no criterion line."""
+    lines = body.splitlines()
+    section = None
+    for index, line in enumerate(lines):
+        match = re.match(r"^##\s+(.*\S)\s*$", line)
+        if match and any(alias in match.group(1) for alias in CORE_SECTIONS["步骤"]):
+            section = index + 1
+            break
+    if section is None:
+        return []
+    end = next((index for index in range(section, len(lines))
+                if re.match(r"^##\s+", lines[index])), len(lines))
+    starts = []
+    for index in range(section, end):
+        numbered = NUMBERED_STEP.match(lines[index])
+        s_step = S_STEP.match(lines[index])
+        if numbered:
+            starts.append((index, "步骤 " + numbered.group(1)))
+        elif s_step:
+            starts.append((index, s_step.group(1)))
+    missing = []
+    for position, (start, label) in enumerate(starts):
+        block_end = starts[position + 1][0] if position + 1 < len(starts) else end
+        if not any(CRITERION.search(line) for line in lines[start:block_end]):
+            missing.append(label)
+    return missing
+
+
 def check_skill(skill: Path) -> list[Violation]:
     name = skill.name
     found: list[Violation] = []
@@ -141,6 +194,13 @@ def check_skill(skill: Path) -> list[Violation]:
     extra = sorted(set(fields) - ALLOWED_KEYS)
     if extra:
         add("SKILL.md", "R9", f"frontmatter 只允许 name、description 两个键，多出：{', '.join(extra)}")
+
+    # R10 / R11：渐进披露只查轻量结构，不判断判据的语义质量。
+    missing_sections = missing_core_sections(body)
+    if missing_sections:
+        add("SKILL.md", "R10", "缺少核心节：" + "、".join(missing_sections))
+    for label in steps_without_criteria(body):
+        add("SKILL.md", "R11", f"{label} 缺少「判据 / 完成判据 / 完成标准」行")
 
     # R4 / R5
     refs = skill / "references"

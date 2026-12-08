@@ -23,7 +23,7 @@ description: 从书源缓存检索 The Climbing Bible 原理，分层撰写口�
 4. 读命中段，挑出要引用的页。要看图（图解动作、版面上的箭头）时按需出页图：`python scripts/book_pages.py render --book <书 id> --pages <页码> --out <项目>/knowledge/pages`；核对某一页的原文用 `python scripts/book_pages.py page --book <书 id> --pages <页码>`。完成判据：只出了真正要看的那几页。
 5. 写原理草稿（一个 JSON 对象，放在项目的 `work/`）：书源层、教练层、兜底分开写，规则见下面的「写作纪律」。完成判据：每条引用的书 id 与页码取自命中段，引文逐字照录。
 6. 校验并落盘：`python scripts/write_principle.py <草稿.json> --out-dir <项目>/narration`。完成判据：退出码 0，`principle.json` 与 `script.json` 都已写出，cue 顺序是 hook → step1 → step2 → zoom → step3 → principle。
-7. 被拒绝就按报错改草稿再跑第 6 步。引文找不到时用 `page` 翻到那一页核对：改引文去迁就原文，不改页码去迁就引文。
+7. 被拒绝就按报错改草稿再跑第 6 步。引文找不到时用 `page` 翻到那一页核对：改引文去迁就原文，不改页码去迁就引文。完成判据：第 6 步重跑退出 0，引用与原文页码逐项一致。
 8. 合成：`python scripts/tts.py <项目>/narration/script.json --out-dir <项目>/narration`。完成判据：退出码 0，`wav/` 下每句都有 `cue_<role>.wav` 与实测时长；文案没改的句子重跑只复用，不碰引擎。
 9. 排时间轴：`python scripts/timeline.py <项目>/narration/script.json --out-dir <项目>/narration`。完成判据：`narration_timed.json` 过契约，每句 `dur` 等于 WAV 实测，预览总长等于最后一句的 `end`。
 10. 要教练点评口播时：写点评草稿（做得好的、可改进的现状与正确做法、练习），`python scripts/review_lines.py <草稿.json> --out-dir <项目>/narration/review_<crux_id>`。完成判据：`review.json`、逐句 WAV 与 kind 为 review 的 `narration_timed.json` 都已写出。

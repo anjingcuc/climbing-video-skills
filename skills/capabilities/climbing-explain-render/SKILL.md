@@ -20,7 +20,7 @@ description: 为已确认难点或难度读线渲染讲解段：真实影像慢�
 ## 步骤
 
 1. 写 beats。需要字段与门禁时读 [references/contract.md](references/contract.md)；改颜色、字号、瓦片或原理条位置时读 [references/design-tokens.md](references/design-tokens.md)。
-   `moment` 随 cue 递增；默认 `timing=flow`、`tiles=top-right`。每个动作步骤至少一条有证据的 force/motion 箭头。
+   `moment` 随 cue 递增；默认 `timing=flow`、`tiles=top-right`。每个动作步骤至少一条有证据的 force/motion 箭头。判据：beats 过本技能契约，窗口、样式、口播锚点与箭头证据齐全。
 2. 生成并渲染（默认 explainer；boulder 把两个 style 值都换成 boulder）：
 
    ```bash
@@ -31,11 +31,11 @@ description: 为已确认难点或难度读线渲染讲解段：真实影像慢�
    ```
 
    真实叠加算法、两种样式与抽帧清单读 [references/real.md](references/real.md)。只排计划用 `--skip-ffmpeg`（只出 `meta.draft.json`，不是交付契约）。
-   分析样式改用 `scripts/gen_overlay.py`，其余参数相同并加 `--tech <techniques.json>`；它自动选择 analysis，不需要 `--style`。面板配置、箭头轨与事件消抖读 [references/analysis.md](references/analysis.md)。
-3. 启动器与版本坑读 [references/hyperframes.md](references/hyperframes.md)。同一版本先 check 后 render；`--render` 已按此顺序执行并校验最终契约。
+   分析样式改用 `scripts/gen_overlay.py`，其余参数相同并加 `--tech <techniques.json>`；它自动选择 analysis，不需要 `--style`。面板配置、箭头轨与事件消抖读 [references/analysis.md](references/analysis.md)。判据：check 与 render 同版本退出 0，`final.mp4/meta.json/beats.json` 写出且 meta 过 segment 契约。
+3. 启动器与版本坑读 [references/hyperframes.md](references/hyperframes.md)。同一版本先 check 后 render；`--render` 已按此顺序执行并校验最终契约。判据：HyperFrames check 为 0 error，渲染日志没有页面异常。
 4. 抽帧：`python scripts/hf.py --cwd <项目>/segments/<crux_id> -- snapshot --at 0.5,1.5,2.5 -o <项目>/segments/<crux_id>/snapshots`。
-   看骨架/触点/轮廓/箭头/HUD/原理条确实出现，人物与相关岩点完整，瓦片不压来源条。
-5. 交接：只把 ready 的 `segments/<crux_id>/` 交给章节计划；`retimed.mp4`、data.js、index.html 等是可复现的合成工作文件，不单独当讲解段。
+   看骨架/触点/轮廓/箭头/HUD/原理条确实出现，人物与相关岩点完整，瓦片不压来源条。判据：关键时刻快照逐项目检通过，不能用 check 代替看图。
+5. 交接：只把 ready 的 `segments/<crux_id>/` 交给章节计划；`retimed.mp4`、data.js、index.html 等是可复现的合成工作文件，不单独当讲解段。判据：交接目录含 final、meta、beats，媒体 sha256 与实测时长一致。
 
 ## 契约
 

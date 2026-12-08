@@ -23,7 +23,7 @@ description: 攀岩口播词级转写：把攀岩词典 DICT.md 与项目 fixes.
 3. **验收账本**：读 `subs/terms.json` 与 `subtitles.srt` 抽查。判据：每个词的 start 不早于上一个词的 end；口播覆盖整段，首尾没有大段空白；说到的术语是词典里的写法。terms.json 由 run.py 在引擎成功后自动求出（脚本是 `scripts/highlight.py`）；改了 glossary 可单独重跑它。
 4. **要标点与逐词校对时**：第 2 步的命令加 `--llm auto --config <llm.json>` 重跑。判据：退出码 0；账本词带上 `punct_after`，字幕条按标点断句。转写结果有缓存（asr_raw.json），这一步不重新转写。
 5. **沉淀纠错**：发现新的错听，通用的写进 DICT.md 的 `## 纠错映射`，本视频专属的写进 `subs/fixes.json`，再从第 1 步重跑。判据：这个词在 transcript.json 里已是规范写法，`text_audit.json` 的 fixes 里有这一条。改的是热词（不是纠错）时先删 `subs/asr_raw.json`：转写缓存不认提示词的变化。
-6. **交给下游**：下游技能按「技能名 + 契约名」读 transcript、cues、terms（见下一节），不读引擎的其它文件。
+6. **交给下游**：下游技能按「技能名 + 契约名」读 transcript、cues、terms（见下一节），不读引擎的其它文件。判据：三份产物均通过各自契约，路径与媒体身份属于本次项目。
 
 ## 契约
 

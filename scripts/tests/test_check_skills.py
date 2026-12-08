@@ -217,6 +217,22 @@ class RuleR8Test(CheckSkillsCase):
         )
 
 
+class ProgressiveDisclosureStructureTest(CheckSkillsCase):
+    def test_core_sections_are_required(self) -> None:
+        self.suite("r10-missing-core-sections")
+        code, out, _ = self.check()
+        self.assertEqual(code, 1, out)
+        self.assertIn("SKILL.md: R10: 缺少核心节：前置、契约、分支、排错", out)
+
+    def test_numbered_and_s_steps_need_criterion_lines(self) -> None:
+        self.suite("r11-step-without-criterion")
+        code, out, _ = self.check()
+        self.assertEqual(code, 1, out)
+        violations = [line for line in self.violation_lines(out) if ": R11:" in line]
+        self.assertTrue(any("步骤 1" in line for line in violations), violations)
+        self.assertTrue(any("S1" in line for line in violations), violations)
+
+
 class StructureAndCliTest(CheckSkillsCase):
     def test_zero_skills_passes(self) -> None:
         code, out, err = self.check()

@@ -32,7 +32,7 @@ description: 攀岩视频进入任何管线前的准备：ffprobe 探测、网�
    `python scripts/run.py frames <视频> --at <秒> [<秒>…] --out-dir <目录> [--prefix <前缀>] [--max-side <像素>]`
    - 完成判据：退出码 0；每个时间点一张 PNG（显示方向），文件名 `<前缀>_<序号>_<时间>s.png`，stdout 列出每张的 `t`、`path`、`width`、`height`。
    - 时间点越界退出码 2；4K 竖屏一帧 PNG 有十几 MB，只做预览时用 `--max-side` 缩长边。
-4. **交接**：下游一律引用 `identity.json` 里的 `local_copy`（即其 `media.path`）；草稿 plan 按源片直接内嵌那条 `media`。不要重新探测，不要引用源片路径。
+4. **交接**：下游一律引用 `identity.json` 里的 `local_copy`（即其 `media.path`）；草稿 plan 按源片直接内嵌那条 `media`。不要重新探测，不要引用源片路径。完成判据：下游输入中的媒体路径与 sha256 均来自身份记录，且没有回指原始源片。
 
 ## 契约
 
