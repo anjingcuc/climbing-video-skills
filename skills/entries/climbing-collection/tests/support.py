@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 
 import jsonschema
+from referencing import Registry, Resource
 
 sys.dont_write_bytecode = True
 
@@ -39,7 +40,9 @@ def schema(skill: str, name: str):
 
 def validate(instance, schema_doc):
     """合规就静默返回，不合规抛 jsonschema.ValidationError。"""
-    jsonschema.Draft202012Validator(schema_doc).validate(instance)
+    media = schema("climbing-media-prep", "media_description.schema.json")
+    registry = Registry().with_resource(media["$id"], Resource.from_contents(media))
+    jsonschema.Draft202012Validator(schema_doc, registry=registry).validate(instance)
 
 
 def load_script(name: str):

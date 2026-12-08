@@ -11,6 +11,7 @@ import unittest
 
 import jsonschema
 from PIL import Image
+from referencing import Registry, Resource
 
 
 SKILL = Path(__file__).resolve().parents[1]
@@ -126,7 +127,12 @@ class BuildPlanCliTests(unittest.TestCase):
         plan_schema = json.loads((repo / "skills" / "capabilities" /
             "climbing-jianying-draft" / "contracts" / "chapter_plan_v1.schema.json")
             .read_text(encoding="utf-8"))
-        jsonschema.Draft202012Validator(plan_schema).validate(plan)
+        media_schema = json.loads((repo / "skills" / "capabilities" /
+            "climbing-media-prep" / "contracts" / "media_description.schema.json")
+            .read_text(encoding="utf-8"))
+        registry = Registry().with_resource(
+            media_schema["$id"], Resource.from_contents(media_schema))
+        jsonschema.Draft202012Validator(plan_schema, registry=registry).validate(plan)
         self.assertEqual(plan["schema"], "climbing_chapter_plan_v1")
         self.assertEqual([segment["id"] for segment in plan["segments"]], [
             "readline", "main_pre", "crux_explain", "crux_replay"])

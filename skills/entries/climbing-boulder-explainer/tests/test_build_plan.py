@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 
 import jsonschema
+from referencing import Registry, Resource
 from PIL import Image
 
 SKILL = Path(__file__).resolve().parents[1]
@@ -93,7 +94,11 @@ class BuildPlanCliTest(unittest.TestCase):
         plan = json.loads(self.output.read_text(encoding="utf-8"))
         schema = json.loads((REPO / "skills" / "capabilities" / "climbing-jianying-draft" /
                              "contracts" / "chapter_plan_v1.schema.json").read_text(encoding="utf-8"))
-        jsonschema.Draft202012Validator(schema).validate(plan)
+        media_schema = json.loads((REPO / "skills" / "capabilities" / "climbing-media-prep" /
+            "contracts" / "media_description.schema.json").read_text(encoding="utf-8"))
+        registry = Registry().with_resource(
+            media_schema["$id"], Resource.from_contents(media_schema))
+        jsonschema.Draft202012Validator(schema, registry=registry).validate(plan)
         self.assertEqual([s["id"] for s in plan["sources"]], ["v01", "crux_raise"])
         self.assertEqual(plan["sources"][0]["media"], self.media_description)
         overlay_segments = [s for s in plan["segments"] if s["src"] == "v01" and s["in"] < 12]

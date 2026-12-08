@@ -79,38 +79,18 @@
       "description": "文件内容的 sha256，64 位小写十六进制。"
     },
     "media": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "媒体描述：climbing-media-prep 的产物，原样内嵌，须符合它的 contracts/media_description.schema.json。装配只信这六个字段，不自己 ffprobe。",
-      "required": ["path", "sha256", "duration", "width", "height", "fps"],
-      "properties": {
-        "path": {
-          "type": "string",
-          "pattern": "^([A-Za-z]:[/\\\\]|\\\\\\\\|/)",
-          "description": "文件的绝对路径（源片准备产出的就是绝对路径）：盘符、UNC 或以 / 开头。"
-        },
-        "sha256": {"$ref": "#/$defs/sha256"},
-        "duration": {
-          "type": "number",
-          "exclusiveMinimum": 0,
-          "description": "媒体时长，秒。"
-        },
-        "width": {
-          "type": "integer",
-          "minimum": 1,
-          "description": "显示宽度（像素），已应用旋转。"
-        },
-        "height": {
-          "type": "integer",
-          "minimum": 1,
-          "description": "显示高度（像素），已应用旋转。"
-        },
-        "fps": {
-          "type": "number",
-          "exclusiveMinimum": 0,
-          "description": "媒体帧率。"
+      "$ref": "../../climbing-media-prep/contracts/media_description.schema.json",
+      "description": "媒体描述由 climbing-media-prep 的 media_description 唯一定义；这里只追加草稿装配要求的绝对路径约束。",
+      "allOf": [
+        {
+          "properties": {
+            "path": {
+              "pattern": "^([A-Za-z]:[/\\\\]|\\\\\\\\|/)",
+              "description": "草稿装配只接受盘符、UNC 或以 / 开头的绝对路径。"
+            }
+          }
         }
-      }
+      ]
     },
     "image": {
       "type": "object",

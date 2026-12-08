@@ -33,6 +33,8 @@ MIN_SEGMENT_SECONDS = 0.4
 
 SCHEMA_PATH = (Path(__file__).resolve().parents[1] / "contracts"
                / "chapter_plan_v1.schema.json")
+MEDIA_SCHEMA_PATH = (SCHEMA_PATH.parents[2] / "climbing-media-prep" / "contracts"
+                     / "media_description.schema.json")
 # 保留角色：这些时间线段只能引用源片原片（hook 与 replay 的窗口在气口吸附时只向外扩）。
 ROLES_ON_SOURCE = ("hook", "main", "replay")
 # 这些保留角色只能引用讲解段：review 是教练点评段。
@@ -88,11 +90,15 @@ def schema_errors(plan, limit=20):
     """按契约 schema 查形状；错误带 JSON 路径，最多列 limit 条。"""
     try:
         import jsonschema
+        from referencing import Registry, Resource
     except ImportError:
         raise SystemExit(
             "plan 校验需要 jsonschema：请用带 jsonschema 的 Python 运行"
             "（base Python 3.13 自带），或先 pip install jsonschema")
-    validator = jsonschema.Draft202012Validator(load_schema())
+    media_schema = json.loads(MEDIA_SCHEMA_PATH.read_text(encoding="utf-8"))
+    registry = Registry().with_resource(
+        media_schema["$id"], Resource.from_contents(media_schema))
+    validator = jsonschema.Draft202012Validator(load_schema(), registry=registry)
     errors = ["schema: %s：%s" % (error.json_path, error.message)
               for error in validator.iter_errors(plan)]
     if len(errors) > limit:

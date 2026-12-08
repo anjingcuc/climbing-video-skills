@@ -8,8 +8,8 @@
   "required": ["schema", "source", "media", "start", "end", "frames", "fps", "duration_s", "size", "reveal_hold_ids", "baseline_hold_ids", "events", "baseline_policy"],
   "properties": {
     "schema": {"const": "climbing_readline_meta_v1"},
-    "source": {"$ref": "#/$defs/media"},
-    "media": {"$ref": "#/$defs/media"},
+    "source": {"$ref": "../../climbing-media-prep/contracts/media_description.schema.json"},
+    "media": {"$ref": "../../climbing-media-prep/contracts/media_description.schema.json"},
     "start": {"type": "number", "minimum": 0},
     "end": {"type": "number", "exclusiveMinimum": 0},
     "frames": {"type": "integer", "minimum": 1},
@@ -26,19 +26,6 @@
     "baseline_policy": {"type": "string", "minLength": 1}
   },
   "$defs": {
-    "media": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["path", "sha256", "duration", "width", "height", "fps"],
-      "properties": {
-        "path": {"type": "string", "minLength": 1},
-        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
-        "duration": {"type": "number", "exclusiveMinimum": 0},
-        "width": {"type": "integer", "minimum": 1},
-        "height": {"type": "integer", "minimum": 1},
-        "fps": {"type": "number", "exclusiveMinimum": 0}
-      }
-    },
     "size": {
       "type": "array",
       "prefixItems": [{"type": "integer", "minimum": 1}, {"type": "integer", "minimum": 1}],

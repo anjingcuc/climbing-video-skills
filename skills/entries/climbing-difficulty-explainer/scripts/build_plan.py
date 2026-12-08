@@ -17,9 +17,8 @@ import os
 from pathlib import Path
 import sys
 
-import jsonschema
-
 import blueprint_hud as hud
+import contract_utils as contracts
 
 
 SKILL_ROOT = Path(__file__).resolve().parents[1]
@@ -38,32 +37,17 @@ class DirectionError(ValueError):
     """The direction is well-shaped but cannot become a valid chapter plan."""
 
 
-class UpstreamError(RuntimeError):
-    """An upstream contract artifact or font cannot be read."""
-
-
-def load_json(path):
-    try:
-        return json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        raise UpstreamError("JSON 读不了 %s：%s" % (path, exc))
+UpstreamError = contracts.ContractError
+load_json = contracts.load_json
 
 
 def producer_schema(producer, schema_name):
-    script = Path(__file__).resolve()
-    candidates = [
-        script.parents[3] / "capabilities" / producer / "contracts" / schema_name,
-        script.parents[2] / producer / "contracts" / schema_name,
-    ]
-    path = next((candidate for candidate in candidates if candidate.is_file()), None)
-    if path is None:
-        raise UpstreamError("找不到 %s 的契约 schema %s" % (producer, schema_name))
-    return load_json(path)
+    return contracts.producer_schema(Path(__file__), producer, schema_name)
 
 
 def schema_errors(document, schema):
-    return ["schema: %s：%s" % (error.json_path, error.message)
-            for error in jsonschema.Draft202012Validator(schema).iter_errors(document)]
+    media_schema = producer_schema("climbing-media-prep", "media_description.schema.json")
+    return contracts.schema_errors(document, schema, media_schema)
 
 
 def validate_contract(document, producer, schema_name, label):

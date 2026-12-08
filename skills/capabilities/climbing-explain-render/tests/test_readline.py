@@ -11,6 +11,7 @@ import unittest
 import cv2
 import jsonschema
 import numpy as np
+from referencing import Registry, Resource
 
 
 SKILL = Path(__file__).resolve().parents[1]
@@ -183,6 +184,13 @@ class ReadlineCliTests(unittest.TestCase):
         self.assertGreater(int(first[70, 40].min()), 180)
         self.assertLess(int(first[160, 110].max()) - int(first[160, 110].min()), 12)
 
+    def test_meta_reuses_the_producer_media_description(self):
+        schema = json.loads((SKILL / "contracts" / "readline_meta.schema.json").read_text(encoding="utf-8"))
+        expected = "../../climbing-media-prep/contracts/media_description.schema.json"
+        self.assertEqual(schema["properties"]["source"], {"$ref": expected})
+        self.assertEqual(schema["properties"]["media"], {"$ref": expected})
+        self.assertNotIn("media", schema["$defs"])
+
     def test_inputs_and_render_outputs_validate_against_their_contracts(self):
         result = self.run_cli("--width", "160")
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -191,7 +199,12 @@ class ReadlineCliTests(unittest.TestCase):
         def validate(document_path, schema_path):
             document = json.loads(document_path.read_text(encoding="utf-8"))
             schema = json.loads(schema_path.read_text(encoding="utf-8"))
-            jsonschema.Draft202012Validator(schema).validate(document)
+            media_schema = json.loads((repo / "skills" / "capabilities" /
+                "climbing-media-prep" / "contracts" / "media_description.schema.json")
+                .read_text(encoding="utf-8"))
+            registry = Registry().with_resource(
+                media_schema["$id"], Resource.from_contents(media_schema))
+            jsonschema.Draft202012Validator(schema, registry=registry).validate(document)
 
         validate(self.media_path, repo / "skills" / "capabilities" /
                  "climbing-media-prep" / "contracts" / "media_description.schema.json")

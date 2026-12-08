@@ -13,6 +13,7 @@ import unittest
 from pathlib import Path
 
 import jsonschema
+from referencing import Registry, Resource
 
 import _support
 
@@ -61,7 +62,11 @@ class PlanSchemaTest(unittest.TestCase):
     def setUpClass(cls):
         cls.schema = json.loads(_support.SCHEMA.read_text(encoding="utf-8"))
         jsonschema.Draft202012Validator.check_schema(cls.schema)
-        cls.validator = jsonschema.Draft202012Validator(cls.schema)
+        media_path = (_support.SKILL.parent / "climbing-media-prep" / "contracts"
+                      / "media_description.schema.json")
+        media = json.loads(media_path.read_text(encoding="utf-8"))
+        registry = Registry().with_resource(media["$id"], Resource.from_contents(media))
+        cls.validator = jsonschema.Draft202012Validator(cls.schema, registry=registry)
 
     def errors(self, document):
         return [(error.json_path, error.message)
@@ -73,6 +78,17 @@ class PlanSchemaTest(unittest.TestCase):
         self.assertTrue(any(needle in path or needle in message
                             for path, message in errors),
                         "没有一条错误提到 %r：%s" % (needle, errors))
+
+    def test_media_description_is_reused_from_its_producer(self):
+        media = self.schema["$defs"]["media"]
+        self.assertEqual(
+            media.get("$ref"),
+            "../../climbing-media-prep/contracts/media_description.schema.json",
+        )
+        self.assertNotIn("required", media)
+        document = load(VALID)
+        document["sources"][0]["media"]["seven_field"] = True
+        self.assert_rejected(document, "seven_field")
 
     def test_valid_sample_passes(self):
         self.assertEqual(self.errors(load(VALID)), [])
