@@ -48,6 +48,10 @@ _Avoid_: director plan、剪辑计划、草稿 plan、beats（仅指渲染输入
 源片里教练现场讲解的原声，直接作口播轨。
 _Avoid_: 原声、现场音
 
+**教练原声适配**:
+姿态分析成片把转写字幕与实际使用的原声 WAV 映射成渲染器所需时间轴的工作步骤；角色只是占位，不生成 TTS、不写书源出处，也不把工作时间轴回写为书源口播产物。
+_Avoid_: 原声 TTS、伪口播时间轴、书源口播
+
 **书源口播**:
 由书源原理撰写、再合成语音的口播。
 _Avoid_: TTS 旁白、合成口播
@@ -134,6 +138,14 @@ _Avoid_: 换点、transfer、重心事件
 **支撑判定**:
 肢体末端静止即算在承重的运动学代理，是三点平衡状态机的输入；不是逐肢的接触三态。
 _Avoid_: 接触检测、接触状态（指真实接触时）
+
+**支撑代理**:
+姿态与生物力学为接触判定提供的锁定末端标志：腕或踝经静止阈值与滞回被视作支撑；岩点与接触能力会据此放宽挂点接触半径，但它本身不等于真实接触。
+_Avoid_: 接触结论、on 状态、姿态接触
+
+**推断脚点**:
+脚稳定停在所有已识别岩点之外时，接触三态以 `dwell` 推出的一个接触锚点；它解释为何判为接触，不伪装成 GRIP 已识别岩点。
+_Avoid_: 虚拟岩点、幽灵点、未知接触
 
 **身位**:
 躯干长（两肩中点到两髋中点），姿态与生物力学里速度、位移、力臂的单位；说「身位」不说像素。
@@ -340,3 +352,22 @@ _Avoid_: 预告片、开场镜头、cold open
 **章节卡**:
 合集里铺在画面上的全画布图片：进度条底图、已播层、填充条与章节牌（作叠加图层），以及片头标题卡（作静帧）；由合集入口按清单生成。
 _Avoid_: 素材全家桶、draft_assets、贴图
+
+## 新旧技能名映射（退役记录）
+
+本表只用于阅读旧票、旧项目与历史报告。右列才是现行技能名；旧名不是别名，不用于触发、链接、环境变量或新文档。一个旧技能可能拆到多个现行技能，按所需交付物或能力选择，不按路径转发。
+
+| 旧技能名 | 现行技能与去向 |
+|---|---|
+| `climb-caption-motion` | `climbing-caption-motion` |
+| `climbing-boulder-narration-draft` | 抱石讲解归 `climbing-boulder-explainer`；封面与三平台文案归 `climbing-cover` |
+| `climbing-collection-jianying` | `climbing-collection` |
+| `climbing-cover-xhs` | `climbing-cover` |
+| `climbing-crux-explainer-jianying` | 入口拼装归 `climbing-boulder-explainer` / `climbing-difficulty-explainer`；难点确认归 `climbing-crux-breakdown`；书源口播归 `climbing-narration`；讲解段归 `climbing-explain-render`；草稿装配归 `climbing-jianying-draft` |
+| `climbing-difficulty-route-explainer` | `climbing-difficulty-explainer` |
+| `climbing-gen-angle-explainer` | `climbing-explain-render` 的可选换机位分支 |
+| `climbing-pose-analysis`（旧版） | 同名 `climbing-pose-analysis` 只保留成片入口；姿态归 `climbing-pose-tracking`，转写归 `climbing-transcribe`，叠加渲染归 `climbing-explain-render` |
+| `climbing-pose-overlay-explainer` | 真实叠加、分析样式与教练点评段渲染归 `climbing-explain-render`；难点和点评段计划归 `climbing-crux-breakdown` |
+| `climbing-scene-3d-animation` | `climbing-explain-render` 的可选三维分支 |
+| `climbing-technique-narration` | `climbing-narration` |
+| `climbing-video-analysis-director` | `climbing-crux-breakdown` |
