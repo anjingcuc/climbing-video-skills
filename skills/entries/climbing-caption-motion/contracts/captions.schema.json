@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://climbing-video-skills.local/contracts/captions.schema.json",
+  "title": "字幕动效时间码字幕条",
+  "type": "array",
+  "minItems": 1,
+  "items": {
+    "type": "object",
+    "required": ["idx", "start", "end", "text"],
+    "additionalProperties": false,
+    "properties": {
+      "idx": {"type": "integer", "minimum": 1},
+      "start": {"type": "number", "minimum": 0},
+      "end": {"type": "number", "exclusiveMinimum": 0},
+      "text": {"type": "string", "minLength": 1}
+    }
+  }
+}

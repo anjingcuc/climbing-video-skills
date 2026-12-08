@@ -1,0 +1,12 @@
+{
+  "schema": "climbing_caption_motion_manifest_v1",
+  "video": "../outside.mp4",
+  "subtitles": "subs/subtitles.srt",
+  "captions": "work/caption-motion/captions.json",
+  "plan": "work/caption-motion/PLAN.md",
+  "generator": "work/caption-motion/build.mjs",
+  "composition": "work/caption-motion/public/index.html",
+  "duration": 3.0,
+  "fps": 30.0,
+  "caption_count": 2
+}
