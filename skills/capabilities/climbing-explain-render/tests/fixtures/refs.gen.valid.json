@@ -1,0 +1,16 @@
+{
+  "schema": "climbing_gen_angle_refs_v1",
+  "crux_id": "drop_knee",
+  "mode": "dry-run",
+  "source": "assets/local-copy.mp4",
+  "shots_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "keys": [
+    {"file": "key_start.jpg", "at": 10.3, "status": "planned"},
+    {"file": "key_peak.jpg", "at": 14.0, "status": "planned"}
+  ],
+  "clips": [
+    {"role": "hook", "file": "hook.mp4", "src": [9.5, 16.5], "duration_s": 7.0, "status": "planned"},
+    {"role": "step1", "file": "step1.mp4", "src": [9.5, 12.9], "duration_s": 3.4, "status": "planned"},
+    {"role": "principle", "file": "principle.mp4", "src": [9.5, 16.5], "duration_s": 7.0, "status": "planned"}
+  ]
+}

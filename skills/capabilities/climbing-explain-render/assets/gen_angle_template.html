@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <script src="gsap.min.js"></script>
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      /* OS-bundled fonts: the local() declaration satisfies the renderer's font check */
+      @font-face { font-family: "Microsoft YaHei"; src: local("Microsoft YaHei"); }
+      @font-face { font-family: "PingFang SC"; src: local("PingFang SC"); }
+      @font-face { font-family: "Consolas"; src: local("Consolas"); }
+      html, body { margin: 0; width: 1080px; height: 1920px; overflow: hidden; background: #000; }
+      body { font-family: "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif; }
+      .num { font-family: "Consolas", "JetBrains Mono", monospace; font-variant-numeric: tabular-nums; }
+      /* HUD typography: exactly two levels, same as the real-footage explainer */
+      :root { --fs-a: 30px; --fs-b: 24px; }
+      #stage { position: absolute; inset: 0; overflow: hidden; background: #000; }
+      .shot { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; object-fit: cover; }
+      /* picture-in-picture: the real locked-off footage, same framing as the 2D explainer */
+      #pip { position: absolute; right: 24px; top: 108px; }
+      #pip-viewport { position: relative; width: {{PIP_W}}px; height: {{PIP_H}}px; overflow: hidden; border-radius: 16px;
+        border: 3px solid rgba(92,228,255,0.85); background: #0b121a; box-shadow: 0 10px 34px rgba(0,0,0,.5); }
+      #pip-cam { position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: visible; }
+      #pip-film { position: absolute; display: block; }
+      #pip-ov { position: absolute; left: 0; top: 0; pointer-events: none; }
+      #pip-cap { position: absolute; left: 0; bottom: -44px; padding: 7px 14px; border-radius: 999px; font-size: var(--fs-b);
+        color: #d9f7ff; letter-spacing: 1px; background: rgba(8,13,20,0.93); border: 1px solid rgba(92,228,255,0.55); white-space: nowrap; line-height: 1.2; }
+      .pill { position: absolute; display: flex; align-items: center; gap: 12px; padding: 12px 22px; border-radius: 999px;
+        background: rgba(8, 13, 20, 0.93); border: 1px solid rgba(255, 255, 255, 0.14); backdrop-filter: blur(6px);
+        white-space: nowrap; line-height: 1.2; }
+      #pill-title { top: 28px; left: 24px; }
+      #pill-title .k { font-size: var(--fs-b); color: #7fd8ff; letter-spacing: 2px; font-weight: 600; }
+      #pill-title .t { font-size: var(--fs-a); color: #f2f7fb; font-weight: 800; letter-spacing: 1px; }
+      #pill-time { top: 28px; right: 24px; }
+      #tc { font-size: var(--fs-b); color: #cfe1ee; }
+      #tc-sub { font-size: var(--fs-b); color: #c3d3df; letter-spacing: 1px; }
+      #speed { font-size: var(--fs-b); font-weight: 700; color: #ffd35c; padding-left: 14px; border-left: 1px solid rgba(255,255,255,0.18); }
+      /* which generated angle is on screen — and that it is a reconstruction, not a capture */
+      #pill-angle { left: 24px; bottom: 92px; }
+      #pill-angle .a { font-size: var(--fs-a); font-weight: 800; color: #ffe49a; letter-spacing: 1px; }
+      #pill-angle .d { font-size: var(--fs-b); color: #b4d6ea; letter-spacing: 1px; padding-left: 14px; border-left: 1px solid rgba(255,255,255,0.18); }
+      .step { position: absolute; top: 108px; left: 24px; }
+      .step-in { display: flex; align-items: center; gap: 16px; padding: 12px 24px 12px 18px; border-radius: 18px; max-width: 700px;
+        background: rgba(8, 13, 20, 0.93); border: 1px solid rgba(255, 255, 255, 0.12); backdrop-filter: blur(8px); line-height: 1.25; }
+      .step-dot { width: 14px; height: 14px; border-radius: 50%; background: #5cff8a; box-shadow: 0 0 12px #5cff8a; flex: none; }
+      .step-dot.coach { background: #ffd35c; box-shadow: 0 0 12px #ffd35c; }
+      .step-dot.principle { background: #3ce0ff; box-shadow: 0 0 12px #3ce0ff; }
+      .step-dot.hook { background: #ff9a5c; box-shadow: 0 0 12px #ff9a5c; }
+      .step-k { font-size: var(--fs-b); color: #b4d6ea; letter-spacing: 2px; }
+      .step-t { font-size: var(--fs-a); font-weight: 800; color: #f4f8fb; letter-spacing: 1px; white-space: normal; }
+      /* support tiles: compact, under the PiP (real contact states from the source footage) */
+      #tiles { position: absolute; right: 24px; top: {{TILES_TOP}}px; display: flex; gap: 8px; }
+      .tile { width: 66px; padding: 8px 0 7px; border-radius: 12px; text-align: center; line-height: 1.15;
+        background: rgba(8,13,20,0.92); border: 1.5px solid rgba(255,255,255,0.18); }
+      .tile .n { font-size: var(--fs-b); font-weight: 700; color: #c5d1dc; letter-spacing: 1px; }
+      .tile .s { font-size: var(--fs-b); color: #8a97a3; }
+      .tile.on { border-color: rgba(92,255,138,0.95); background: linear-gradient(rgba(92,255,138,0.22), rgba(92,255,138,0.22)), rgba(8,13,20,0.92); }
+      .tile.on .s { color: #7dffa8; }
+      .tile.off .s { color: #ff8c8c; }
+      #source-card { position: absolute; left: 24px; width: 1032px; top: 1522px; }
+      #source-card .inner { background: rgba(12,20,30,.92); border: 1px solid rgba(255,211,92,.34); border-left: 6px solid #ffd35c;
+        border-radius: 14px; padding: 14px 20px 12px; opacity: 0; }
+      #source-card .sc-k { display: inline-block; font: 700 24px/1.3 "Segoe UI","Microsoft YaHei","PingFang SC",sans-serif; color: #ffd35c; letter-spacing: .1em; margin-right: 14px; }
+      #source-card .sc-p { display: inline; font: 700 24px/1.3 "Segoe UI","Microsoft YaHei","PingFang SC",sans-serif; color: #f2f6fa; }
+      #source-card .sc-c { font: 400 24px/1.3 "Segoe UI","Microsoft YaHei","PingFang SC",sans-serif; color: #b9c6d2; margin-top: 4px; }
+      #legend { position: absolute; right: 24px; bottom: 92px; display: flex; gap: 18px; align-items: center; padding: 10px 18px; border-radius: 999px;
+        background: rgba(8,13,20,0.92); border: 1px solid rgba(255,255,255,0.10); line-height: 1.2; }
+      .lg { display: flex; align-items: center; gap: 8px; font-size: var(--fs-b); color: #cfdeea; letter-spacing: 1px; }
+      .lg-sk { width: 24px; height: 3px; background: #5ce4ff; border-radius: 2px; }
+      .lg-ct { width: 14px; height: 14px; border-radius: 50%; border: 3px solid #5cff8a; }
+      .lg-hd { width: 18px; height: 13px; border: 2px solid #ff9a3c; border-radius: 3px; background: rgba(255,154,60,0.2); }
+      .lg-fr { width: 24px; height: 6px; background: #ffd35c; border-radius: 3px; }
+      .lg-mo { width: 24px; height: 0; border-top: 4px dashed #5ce4ff; }
+      #prog { position: absolute; left: 24px; right: 24px; bottom: 26px; height: 8px; display: flex; gap: 6px; }
+      .pseg { flex: 1; border-radius: 4px; background: rgba(255,255,255,0.12); overflow: hidden; position: relative; }
+      .pfill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: #5cff8a; border-radius: 4px; }
+      #kicker { position: absolute; left: 24px; bottom: 50px; font-size: var(--fs-b); color: #dbe6ee; letter-spacing: 2px; padding: 9px 16px;
+        border-radius: 999px; background: rgba(8,13,20,0.92); border: 1px solid rgba(255,255,255,0.12); line-height: 1.2; }
+      #hud-svg { position: absolute; left: 0; top: 0; overflow: visible; }
+      .co-line { stroke: #ffe49a; stroke-width: 3; stroke-dasharray: 9 7; }
+      .co-dot { fill: #ffe49a; }
+      .co-box { fill: rgba(8,13,20,0.94); stroke: rgba(255,228,154,0.85); stroke-width: 2.5; }
+      .co-tx { fill: #ffe49a; font-size: 30px; font-weight: 700; font-family: "Segoe UI","Microsoft YaHei","PingFang SC",sans-serif; paint-order: stroke; stroke: rgba(8,13,20,0.9); stroke-width: 4px; }
+      .ar-halo { fill: none; stroke: rgba(4,8,14,0.62); stroke-width: 24; stroke-linecap: round; }
+      .ar-force { stroke: #ffd35c; }
+      .ar-motion { stroke: #5ce4ff; stroke-dasharray: 22 14; }
+      .ar-line { fill: none; stroke-width: 10; stroke-linecap: round; }
+      .ar-bg { fill: rgba(8,13,20,0.94); stroke: rgba(255,211,92,0.85); stroke-width: 2.5; }
+      .ar-tx { fill: #ffe49a; font-size: 30px; font-weight: 700; text-anchor: middle; dominant-baseline: middle;
+        font-family: "Segoe UI","Microsoft YaHei","PingFang SC",sans-serif; }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="main" data-start="0" data-duration="{{DUR}}" data-width="1080" data-height="1920" data-fps="30">
+      <div id="stage" data-layout-allow-overflow>
+        {{SHOT_CLIPS}}
+      </div>
+      <audio id="narration" src="narration_track.wav" data-start="0" data-duration="{{ADUR}}" data-track-index="1"></audio>
+
+      <div id="pip" data-layout-allow-overflow>
+        <div id="pip-viewport">
+          <div id="pip-cam">
+            <video id="pip-film" class="clip" src="real/retimed.mp4" muted playsinline data-start="0" data-duration="{{DUR}}" data-track-index="2"
+              style="left: {{CX}}px; top: {{CY}}px; width: {{CW}}px; height: {{CH}}px"></video>
+          </div>
+          <canvas id="pip-ov" width="{{PIP_W}}" height="{{PIP_H}}"></canvas>
+        </div>
+        <div id="pip-cap">真实机位 · 原片同步</div>
+      </div>
+
+      <div id="hud" class="clip" data-start="0" data-duration="{{DUR}}" data-track-index="3" style="pointer-events: none">
+        <svg id="hud-svg" width="1080" height="1920" viewBox="0 0 1080 1920">
+          <defs>
+            <marker id="m-force" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7.5" markerHeight="7.5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ffd35c"></path></marker>
+            <marker id="m-motion" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7.5" markerHeight="7.5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#5ce4ff"></path></marker>
+          </defs>
+          <g id="g-arrows"></g>
+          <g id="g-callouts"></g>
+        </svg>
+        <div id="pill-title" class="pill"><span class="k">{{SERIES}}</span><span class="t">{{LABEL}}</span></div>
+        <div id="pill-time" class="pill"><span id="tc-sub">原片</span><span id="tc" class="num">--:--.-</span><span id="speed">1.0×</span></div>
+        <div id="pill-angle" class="pill"><span class="a" id="angle-name">机位</span><span class="d">AI 生成机位 · 示意</span></div>
+        <div id="stepcards"></div>
+        <div id="tiles">
+          <div class="tile" id="tile-lh"><div class="n">左手</div><div class="s">—</div></div>
+          <div class="tile" id="tile-rh"><div class="n">右手</div><div class="s">—</div></div>
+          <div class="tile" id="tile-lf"><div class="n">左脚</div><div class="s">—</div></div>
+          <div class="tile" id="tile-rf"><div class="n">右脚</div><div class="s">—</div></div>
+        </div>
+        <div id="source-card" data-layout-allow-overflow>
+          <div class="inner"><div class="sc-k">原 理 · 来 源</div><div class="sc-p" id="sc-p"></div><div class="sc-c" id="sc-c"></div></div>
+        </div>
+        <div id="legend">
+          <div class="lg"><span class="lg-fr"></span>发力</div>
+          <div class="lg"><span class="lg-mo"></span>重心</div>
+          <div class="lg"><span class="lg-sk"></span>骨架</div>
+          <div class="lg"><span class="lg-ct"></span>接触</div>
+          <div class="lg"><span class="lg-hd"></span>岩点</div>
+        </div>
+        <div id="kicker">AI 换机位讲解 · 右上小窗为真实机位</div>
+        <div id="prog"></div>
+      </div>
+    </div>
+
+    <script src="data.js"></script>
+    <script>
+      window.__timelines = window.__timelines || {};
+      const G = window.__GEN, R = G.real;
+      const TOK = G.tokens, PAL = TOK.palette;
+      const rootStyle = document.documentElement.style;
+      rootStyle.setProperty("--fs-a", TOK.typography.primary + "px");
+      rootStyle.setProperty("--fs-b", TOK.typography.secondary + "px");
+      for (const [name, value] of Object.entries(PAL)) rootStyle.setProperty("--token-" + name.replaceAll("_", "-"), value);
+      const tokenCss = document.createElement("style");
+      tokenCss.textContent = `
+        #pill-title .t, .step-t, .co-tx { color: var(--token-text); }
+        #source-card .sc-p { color: var(--token-text); }
+        #source-card .sc-c, .step-k, #tc, #tc-sub { color: var(--token-muted); }
+        #pill-angle .a, #source-card .sc-k, #speed { color: var(--token-force); }
+        .tile.on .s { color: var(--token-contact-on); }
+        .tile.off .s { color: var(--token-contact-off); }
+        .ar-force, .co-line { stroke: var(--token-force); }
+        .ar-motion { stroke: var(--token-motion); }
+        .co-dot { fill: var(--token-force); }
+      `;
+      document.head.appendChild(tokenCss);
+      const FPS = R.fps, N = R.n, DUR = G.dur;
+      const PW = {{PIP_W}}, PH = {{PIP_H}}, PAX = PW * (R.anchor_x || 0.54), PAY = PH * (R.anchor_y || 0.47);
+      const SVGNS = "http://www.w3.org/2000/svg";
+      const $ = (id) => document.getElementById(id);
+      const BONES = [[5,6],[5,7],[7,9],[6,8],[8,10],[5,11],[6,12],[11,12],[11,13],[13,15],[12,14],[14,16]];
+      const LIMBS = [["lh",9,"左手"],["rh",10,"右手"],["lf",15,"左脚"],["rf",16,"右脚"]];
+      const STEP_K = { hook: "提问", step1: "步骤 1", step2: "步骤 2", zoom: "口令", step3: "步骤 3", principle: "原理" };
+      const pipCam = $("pip-cam"), ctx = $("pip-ov").getContext("2d");
+      const tcEl = $("tc"), spdEl = $("speed"), angleEl = $("angle-name");
+      const tiles = {}; for (const [nm] of LIMBS) tiles[nm] = $("tile-" + nm);
+
+      function svg(tag, attrs, parent) {
+        const e = document.createElementNS(SVGNS, tag);
+        for (const k in attrs) e.setAttribute(k, attrs[k]);
+        (parent || $("g-arrows")).appendChild(e);
+        return e;
+      }
+      function kpt(K, j) { return (K && K[j]) ? [K[j][0], K[j][1]] : null; }
+
+      // ---- step cards (one per cue) ------------------------------------------------------
+      const shots = G.shots;
+      const prog = $("prog");
+      const pfills = shots.map(() => {
+        const s = document.createElement("div"); s.className = "pseg";
+        const f = document.createElement("div"); f.className = "pfill"; s.appendChild(f); prog.appendChild(f); return f;
+      });
+      const cards = shots.map((s, i) => {
+        const wrap = document.createElement("div"); wrap.className = "step"; wrap.id = "step" + i;
+        const inn = document.createElement("div"); inn.className = "step-in"; inn.id = "stepin" + i; inn.style.opacity = 0;
+        inn.innerHTML = '<span class="step-dot ' + ({ hook: "hook", zoom: "coach", principle: "principle" }[s.role] || "") + '"></span>' +
+          '<span><span class="step-k">' + (s.kicker || STEP_K[s.role] || s.role) + '</span><br><span class="step-t">' + (s.label || s.text) + '</span></span>';
+        wrap.appendChild(inn); $("stepcards").appendChild(wrap); return inn;
+      });
+
+      // ---- compositional arrows + callouts (canvas fractions from shots.json) ---------------
+      const arrowEls = [], calloutEls = [];
+      shots.forEach((s, i) => {
+        (s.hud.arrows || []).forEach(a => {
+          const grp = svg("g", { opacity: 0 });
+          const x0 = a.from[0] * 1080, y0 = a.from[1] * 1920, x1 = a.to[0] * 1080, y1 = a.to[1] * 1920;
+          const len = Math.hypot(x1 - x0, y1 - y0);
+          const path = "M" + x0 + "," + y0 + " L" + x1 + "," + y1;
+          svg("path", { d: path, class: "ar-halo" }, grp);
+          const ln = svg("path", { d: path, class: "ar-line " + (a.kind === "force" ? "ar-force" : "ar-motion"),
+            "marker-end": "url(#" + (a.kind === "force" ? "m-force" : "m-motion") + ")", "stroke-dasharray": a.kind === "force" ? len + " " + len : "22 14" }, grp);
+          ln.style.strokeDashoffset = 0;
+          if (a.label) {
+            const mx = (x0 + x1) / 2, my = (y0 + y1) / 2, fs = 30, tw = a.label.length * fs * 1.05 + 24, th = fs * 1.6;
+            const bx = mx - tw / 2 + 36, by = my - th / 2;
+            svg("rect", { x: bx, y: by, width: tw, height: th, rx: 10, class: "ar-bg" }, grp);
+            const tx = svg("text", { x: bx + tw / 2, y: by + th / 2, class: "ar-tx" }, grp); tx.textContent = a.label;
+          }
+          arrowEls.push({ grp, i, ln });
+        });
+        (s.hud.callouts || []).forEach(c => {
+          const grp = svg("g", { opacity: 0 }, $("g-callouts"));
+          const x = c.at[0] * 1080, y = c.at[1] * 1920;
+          // label sits up-left of the point, clear of the PiP (top-right) and the step card (top-left)
+          const side = x > 540 ? -1 : 1;
+          const lx = x + side * 150, ly = y - 110;
+          svg("line", { x1: x, y1: y, x2: lx, y2: ly + 22, class: "co-line" }, grp);
+          svg("circle", { cx: x, cy: y, r: 14, class: "co-dot" }, grp);
+          const tw = (c.text || "").length * 30 * 1.05 + 28, th = 54;
+          const bx = side < 0 ? lx - tw : lx;
+          svg("rect", { x: bx, y: ly - th / 2, width: tw, height: th, rx: 12, class: "co-box" }, grp);
+          // styling as attributes too: the renderer must not depend on a class name matching
+          const tx = svg("text", { x: bx + tw / 2, y: ly + 2, class: "co-tx", fill: "#ffe49a", "font-size": 30, "font-weight": 700,
+            "font-family": "Segoe UI,Microsoft YaHei,PingFang SC,sans-serif", "text-anchor": "middle", "dominant-baseline": "middle",
+            stroke: "rgba(8,13,20,0.9)", "stroke-width": 4, "paint-order": "stroke" }, grp);
+          tx.textContent = c.text || "";
+          calloutEls.push({ grp, i });
+        });
+      });
+
+      // ---- timeline ------------------------------------------------------------------------
+      const tl = gsap.timeline({ paused: true });
+      const proxy = { t: 0 };
+      tl.to(proxy, { t: DUR, duration: DUR, ease: "none", onUpdate: draw }, 0);
+      tl.from("#pill-title", { opacity: 0, y: -14, duration: 0.5, ease: "power3.out" }, 0.05);
+      tl.from("#pill-time", { opacity: 0, y: -14, duration: 0.5, ease: "power3.out" }, 0.15);
+      tl.from("#pip", { opacity: 0, x: 24, duration: 0.5, ease: "power3.out" }, 0.25);
+      tl.from("#pill-angle", { opacity: 0, y: 14, duration: 0.5, ease: "power3.out" }, 0.35);
+      tl.from("#legend", { opacity: 0, duration: 0.5 }, 0.4);
+      tl.from("#prog", { opacity: 0, duration: 0.5 }, 0.4);
+      shots.forEach((s, i) => {
+        const cs = s.start, ce = s.end;
+        tl.to("#stepin" + i, { opacity: 1, y: 0, duration: 0.35, ease: "power3.out" }, cs - 0.1);
+        tl.to("#stepin" + i, { opacity: 0, y: -8, duration: 0.3, ease: "power2.in" }, ce + 0.1);
+        tl.set("#stepin" + i, { opacity: 0 }, ce + 0.42);
+        arrowEls.filter(e => e.i === i).forEach(e => {
+          const len = e.ln.getTotalLength ? e.ln.getTotalLength() : 400;
+          if (e.ln.getAttribute("class").indexOf("ar-force") >= 0) e.ln.setAttribute("stroke-dasharray", len + " " + len);
+          tl.fromTo(e.grp, { opacity: 0 }, { opacity: 1, duration: 0.3 }, cs + 0.15);
+          tl.to(e.grp, { opacity: 0, duration: 0.3 }, Math.max(cs + 0.4, ce - 0.1));
+        });
+        calloutEls.filter(e => e.i === i).forEach(e => {
+          tl.fromTo(e.grp, { opacity: 0 }, { opacity: 1, duration: 0.3, ease: "power2.out" }, cs + 0.2);
+          tl.to(e.grp, { opacity: 0, duration: 0.3 }, Math.max(cs + 0.5, ce - 0.1));
+        });
+      });
+      const pCue = shots.find(s => s.role === "principle");
+      if (R.principle && R.principle.citation && pCue) {
+        $("sc-p").textContent = R.principle.short || "";
+        $("sc-c").textContent = R.principle.citation;
+        tl.fromTo("#source-card .inner", { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.5 }, pCue.start + 0.05);
+      } else {
+        $("source-card").style.display = "none";
+      }
+
+      // ---- per-frame: PiP camera + skeleton/contacts/holds, pills, tiles -----------------------
+      function cueAt(t) { let k = 0; shots.forEach((s, i) => { if (t >= s.start) k = i; }); return k; }
+      function speedAt(t) {
+        for (const p of (R.pieces || [])) if (p.t0 <= t && t < p.t1) return p.speed;
+        for (const s of (R.seg || [])) if (s.t0 <= t && t < s.t1 && s.mode === "play") return s.speed;
+        return null;
+      }
+      function draw() {
+        const t = Math.max(0, Math.min(DUR - 1e-3, proxy.t));
+        const fi = Math.min(N - 1, Math.round(t * FPS));
+        const F = R.frames[fi], K = F.k, C0 = F.cam, cx = C0[0], cy = C0[1], wh = C0[2];
+        const k = PH / wh, tx = PAX - cx * k, ty = PAY - cy * k;
+        pipCam.style.transform = "translate(" + tx.toFixed(2) + "px," + ty.toFixed(2) + "px) scale(" + k.toFixed(5) + ")";
+        const P = (x, y) => [tx + x * k, ty + y * k];
+        ctx.clearRect(0, 0, PW, PH);
+        // holds (GRIP outlines; route holds bright)
+        for (const h of R.holds) {
+          ctx.lineWidth = h.route ? 2.5 : 1.5; ctx.strokeStyle = h.route ? "#ff9a3c" : "rgba(255,154,60,0.45)";
+          ctx.fillStyle = h.route ? "rgba(255,154,60,0.14)" : "rgba(255,154,60,0.06)";
+          if (h.contour && h.contour.length >= 3) {
+            ctx.beginPath(); h.contour.forEach((p, i) => { const q = P(p[0], p[1]); i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); });
+            ctx.closePath(); ctx.fill(); ctx.stroke();
+          } else {
+            const a = P(h.bbox[0], h.bbox[1]), b = P(h.bbox[2], h.bbox[3]);
+            ctx.fillRect(a[0], a[1], b[0] - a[0], b[1] - a[1]); ctx.strokeRect(a[0], a[1], b[0] - a[0], b[1] - a[1]);
+          }
+        }
+        // skeleton
+        ctx.lineWidth = 3; ctx.strokeStyle = PAL.skeleton; ctx.lineCap = "round";
+        for (const [a, b] of BONES) { const pa = kpt(K, a), pb = kpt(K, b); if (!pa || !pb) continue;
+          const qa = P(pa[0], pa[1]), qb = P(pb[0], pb[1]); ctx.beginPath(); ctx.moveTo(qa[0], qa[1]); ctx.lineTo(qb[0], qb[1]); ctx.stroke(); }
+        ctx.fillStyle = "#ffffff";
+        for (let j = 5; j < 17; j++) { const p = kpt(K, j); if (!p) continue; const q = P(p[0], p[1]); ctx.beginPath(); ctx.arc(q[0], q[1], 3, 0, 6.283); ctx.fill(); }
+        // contacts
+        for (const [nm, j] of LIMBS) {
+          const p = kpt(K, j), st = F.c[nm].s; if (!p) continue;
+          const q = P(p[0], p[1]);
+          if (st === "unknown") { ctx.beginPath(); ctx.arc(q[0], q[1], 6, 0, 6.283); ctx.strokeStyle = "rgba(200,200,200,0.6)"; ctx.lineWidth = 2; ctx.stroke(); }
+          else { ctx.beginPath(); ctx.arc(q[0], q[1], st === "on" ? 10 : 8, 0, 6.283); ctx.lineWidth = st === "on" ? 4 : 2.5;
+            ctx.strokeStyle = st === "on" ? PAL.contact_on : PAL.contact_off; ctx.stroke(); }
+          const tile = tiles[nm]; tile.className = "tile " + (st === "on" ? "on" : st === "off" ? "off" : "");
+          tile.querySelector(".s").textContent = st === "on" ? "接触" : st === "off" ? "离点" : "未知";
+        }
+        // centre of mass + short trail
+        if (F.com) {
+          ctx.beginPath(); ctx.strokeStyle = "rgba(92,255,138,0.55)"; ctx.lineWidth = 3;
+          for (let j = Math.max(0, fi - FPS); j <= fi; j++) { const c = R.frames[j].com; if (!c) continue; const q = P(c[0], c[1]); j === Math.max(0, fi - FPS) ? ctx.moveTo(q[0], q[1]) : ctx.lineTo(q[0], q[1]); }
+          ctx.stroke();
+          const q = P(F.com[0], F.com[1]); ctx.beginPath(); ctx.fillStyle = "#5cff8a"; ctx.arc(q[0], q[1], 7, 0, 6.283); ctx.fill();
+          ctx.beginPath(); ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.stroke();
+        }
+        // pills
+        const m = Math.floor(F.t / 60), s = F.t - m * 60;
+        tcEl.textContent = String(m).padStart(2, "0") + ":" + s.toFixed(1).padStart(4, "0");
+        const sp = speedAt(t); spdEl.textContent = sp ? sp.toFixed(1) + "×" : "—";
+        angleEl.textContent = "机位 " + shots[cueAt(t)].angle_name;
+        shots.forEach((sh, i) => { const u = Math.max(0, Math.min(1, (t - sh.start) / Math.max(0.01, sh.end - sh.start))); pfills[i].style.width = (u * 100).toFixed(1) + "%"; });
+      }
+      draw();
+      window.__timelines["main"] = tl;
+    </script>
+  </body>
+</html>

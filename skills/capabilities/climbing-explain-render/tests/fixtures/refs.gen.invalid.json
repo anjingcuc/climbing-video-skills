@@ -1,0 +1,9 @@
+{
+  "schema": "climbing_gen_angle_refs_v1",
+  "crux_id": "drop_knee",
+  "mode": "dry-run",
+  "source": "assets/local-copy.mp4",
+  "shots_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "keys": [{"file": "key_start.jpg", "at": 10.3, "status": "planned"}],
+  "clips": [{"role": "step1", "file": "step1.mp4", "src": [10.0, 11.0], "duration_s": 1.0, "status": "planned"}]
+}
