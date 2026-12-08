@@ -9,6 +9,8 @@ from pathlib import Path
 import re
 import sys
 
+from jsonschema import Draft202012Validator
+
 
 EXIT_MISSING = 2
 EXIT_INVALID = 3
@@ -111,6 +113,50 @@ def cmd_prepare(args: argparse.Namespace) -> int:
     return 0
 
 
+def read_json(path: Path, label: str) -> object:
+    if not path.is_file():
+        raise CaptionMotionError(EXIT_MISSING, f"缺少{label}：{path}")
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except ValueError as error:
+        raise CaptionMotionError(EXIT_INVALID, f"{label}不是合法 JSON：{error}") from error
+
+
+def validate_contract(name: str, document: object) -> None:
+    schema_path = Path(__file__).resolve().parents[1] / "contracts" / f"{name}.schema.json"
+    schema = json.loads(schema_path.read_text(encoding="utf-8"))
+    errors = sorted(Draft202012Validator(schema).iter_errors(document), key=lambda error: list(error.path))
+    if errors:
+        detail = "; ".join(error.message for error in errors[:3])
+        raise CaptionMotionError(EXIT_INVALID, f"{name} 契约不合规：{detail}")
+
+
+def cmd_check(args: argparse.Namespace) -> int:
+    project = Path(args.project)
+    work = project / "work" / "caption-motion"
+    manifest = read_json(work / "manifest.json", "字幕动效清单")
+    validate_contract("caption_motion", manifest)
+    assert isinstance(manifest, dict)
+    for key, label in (("video", "视频"), ("subtitles", "带时间码字幕"), ("design", "设计方案")):
+        if not (project / manifest[key]).is_file():
+            raise CaptionMotionError(EXIT_MISSING, f"缺少{label}：{manifest[key]}")
+    captions_path = project / manifest["captions"]
+    captions = read_json(captions_path, "字幕条账本")
+    validate_contract("captions", captions)
+    if len(captions) != manifest["caption_count"]:
+        raise CaptionMotionError(EXIT_INVALID, "清单 caption_count 与字幕条账本不一致")
+    plan_path = project / manifest["plan"]
+    if not plan_path.is_file():
+        raise CaptionMotionError(EXIT_MISSING, f"方案未落盘，不构建：{plan_path.name}")
+    plan = plan_path.read_text(encoding="utf-8")
+    required = ("全片结构图", "预算台账", "逐句字幕决策表", "元素落位总表")
+    absent = [heading for heading in required if heading not in plan]
+    if absent:
+        raise CaptionMotionError(EXIT_INVALID, "方案缺表：" + "、".join(absent))
+    print(json.dumps({"ok": True, "stage": "plan", "captions": len(captions)}, ensure_ascii=False, indent=2))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -120,6 +166,10 @@ def build_parser() -> argparse.ArgumentParser:
     prepare.add_argument("--subtitles", required=True)
     prepare.add_argument("--design", required=True)
     prepare.set_defaults(handler=cmd_prepare)
+    check = commands.add_parser("check", help="校验清单、字幕条与方案落盘门禁")
+    check.add_argument("--project", required=True)
+    check.add_argument("--stage", choices=("plan",), required=True)
+    check.set_defaults(handler=cmd_check)
     return parser
 
 

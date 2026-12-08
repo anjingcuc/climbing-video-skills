@@ -93,6 +93,38 @@ class CaptionMotionCliTest(unittest.TestCase):
                 "fps": 30.0,
                 "caption_count": 2,
             })
+    def test_check_enforces_plan_gate(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary) / "caption-smoke-1208"
+            work = project / "work" / "caption-motion"
+            for relative in (
+                "assets/source.mp4", "subs/subtitles.srt",
+                "work/caption-motion/design.md", "work/caption-motion/captions.json",
+            ):
+                path = project / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("fixture", encoding="utf-8")
+            fixtures = Path(__file__).resolve().parent / "fixtures"
+            (work / "manifest.json").write_text(
+                (fixtures / "caption_motion.valid.json").read_text(encoding="utf-8"), encoding="utf-8")
+            (work / "captions.json").write_text(
+                (fixtures / "captions.valid.json").read_text(encoding="utf-8"), encoding="utf-8")
+
+            missing = self.run_cli("check", "--project", project, "--stage", "plan")
+            self.assertEqual(missing.returncode, 2, missing.stderr)
+            self.assertIn("PLAN.md", missing.stderr)
+
+            (work / "PLAN.md").write_text(
+                "## 全片结构图\n## 预算台账\n## 逐句字幕决策表\n", encoding="utf-8")
+            invalid = self.run_cli("check", "--project", project, "--stage", "plan")
+            self.assertEqual(invalid.returncode, 3, invalid.stderr)
+            self.assertIn("元素落位总表", invalid.stderr)
+
+            (work / "PLAN.md").write_text(
+                "## 全片结构图\n## 预算台账\n## 逐句字幕决策表\n## 元素落位总表\n", encoding="utf-8")
+            valid = self.run_cli("check", "--project", project, "--stage", "plan")
+            self.assertEqual(valid.returncode, 0, valid.stderr)
+            self.assertIn('"stage": "plan"', valid.stdout)
 
 
 if __name__ == "__main__":
