@@ -2,99 +2,107 @@
 
 # Climbing Video Skills · 攀岩视频技能
 
-[![skills](https://img.shields.io/badge/skills-10-blue?style=flat-square)](skills)
-[![推理](https://img.shields.io/badge/推理-全本地GPU-green?style=flat-square)](#环境要求)
+[![skills](https://img.shields.io/badge/skills-14-blue?style=flat-square)](#技能清单)
+[![推理](https://img.shields.io/badge/本地推理-姿态%20%2B%20转写%20%2B%20TTS-green?style=flat-square)](#环境要求)
 ![platform](https://img.shields.io/badge/platform-Windows%20%2B%20GPU-0078D4?style=flat-square)
 [![License](https://img.shields.io/badge/License-MIT-yellow?style=flat-square)](LICENSE)
 
-把一段固定机位的攀爬视频，变成一支**有书源依据、克隆音色口播、姿态/3D/换机位可视化**的竖屏讲解视频。
+把固定机位攀爬素材变成**可继续修订的剪映草稿、证据叠加成片与封面图**。
 
-10 个可组合的 Agent 技能，覆盖从素材到发布的整条生产线。
+6 个入口技能 × 8 个能力技能，以契约衔接，不靠跨技能脚本目录拼装。
 
-[技能清单](#技能清单) · [生产线总览](#生产线总览) · [环境要求](#环境要求) · [安装](#安装) · [典型用法](#典型用法) · [仓库结构](#仓库结构)
+[生产线总览](#生产线总览) · [技能清单](#技能清单) · [环境要求](#环境要求) · [安装](#安装) · [典型用法](#典型用法) · [仓库结构](#仓库结构)
 
 </div>
 
 > [!NOTE]
-> 每个「技能」是一个目录（`SKILL.md` + 配套脚本），供 Claude Code、Codex、DSH 等编码智能体按需加载。
-> 你用自然语言描述任务，智能体加载对应技能并执行其中的脚本与流程约定。
+> 每个技能是一个自包含目录（`SKILL.md`、references、scripts 与按需 contracts），供 DSH、Claude Code、Codex 等智能体按 description 加载。`tests/` 只留在仓库，不进安装副本或 `.skill` 包。
 
 ## 生产线总览
 
 ```mermaid
 flowchart LR
-    video([固定机位攀爬视频])
-    video --> director["climbing-video-analysis-director<br/>GRIP 岩点 + 接触 + 难点确认"]
-    director --> narration["climbing-technique-narration<br/>书源原理 + 克隆音色口播"]
-    narration --> anim3d["climbing-scene-3d-animation<br/>Three.js 难点动画（三选一）"]
-    narration --> overlay["climbing-pose-overlay-explainer<br/>真实影像慢放叠加（三选一）"]
-    narration --> genangle["climbing-gen-angle-explainer<br/>MAGI-2 换机位重拍 + PiP 真实机位（三选一）"]
-    anim3d & overlay & genangle --> assembler["climbing-crux-explainer-jianying<br/>剪映草稿组装"]
-    assembler --> draft([零转码剪映草稿 / 讲解成片])
-    video --> pose["climbing-pose-analysis<br/>姿态分析标注成片"]
-    video --> caption["climb-caption-motion<br/>字幕动效成片"]
-    video --> collection["climbing-collection-jianying<br/>线路合集草稿"]
-    director -. 取帧 .-> cover["climbing-cover-xhs<br/>小红书封面"]
+    source([固定机位源片]) --> prep[climbing-media-prep<br/>本地副本 · 媒体描述 · 取帧]
+    photo([照片]) --> cover[climbing-cover]
+
+    prep --> boulder[climbing-boulder-explainer]
+    prep --> difficulty[climbing-difficulty-explainer]
+    prep --> collection[climbing-collection]
+    prep --> posefilm[climbing-pose-analysis]
+    prep --> caption[climbing-caption-motion]
+    prep -. 取帧 .-> cover
+
+    boulder & difficulty & collection & posefilm --> transcribe[climbing-transcribe<br/>词级账本 · 字幕条]
+    boulder & difficulty & posefilm --> tracking[climbing-pose-tracking<br/>主跟踪 · 生物力学]
+    tracking --> grip[climbing-grip-contact<br/>岩点 · 接触三态 · reveal]
+
+    grip --> crux[climbing-crux-breakdown<br/>复核 · 用户确认 · 段计划]
+    boulder & difficulty -. 可选精讲 .-> crux
+    crux --> narration[climbing-narration<br/>书源原理 · 口播时间轴]
+    narration --> render[climbing-explain-render<br/>真实叠加 / 三维 / 换机位]
+    tracking & grip --> render
+    posefilm --> render
+
+    transcribe --> draft[climbing-jianying-draft<br/>章节计划 → 零转码草稿]
+    render --> draft
+    boulder & difficulty & collection --> draft
+
+    draft --> drafts([可编辑剪映草稿])
+    render --> films([讲解段 / 姿态分析成片])
+    caption --> captionout([字幕动效成片])
+    cover --> coverout([3:4 封面 + 三平台文案])
 ```
 
-主线（难点讲解片）由 4 个技能接力，第三步三选一（3D 动画 / 真实影像叠加 / AI 换机位），其余技能可独立使用。
+入口按交付形态组织流程；能力技能各自拥有唯一引擎与事实源。讲解段默认用真实影像慢放叠加，三维与 AI 换机位是用户明确要求后才走的可选分支。抱石、难度与合集入口只交剪映草稿，不渲染整部成片。
 
 ## 技能清单
 
-### [analysis · 看懂视频](skills/analysis)
+### 入口技能 · 一种交付物一个入口
 
-| 技能 | 做什么 | 产出 |
+| 技能 | 交付形态 | 做什么 |
 |---|---|---|
-| [climbing-pose-analysis](skills/analysis/climbing-pose-analysis/SKILL.md) | 本地 GPU 姿态追踪 + 生物力学分析（三点平衡、重心转移、接触检测） | 竖屏骨架/轨迹标注成片 |
-| [climbing-video-analysis-director](skills/analysis/climbing-video-analysis-director/SKILL.md) | 分析编排：GRIP 全线岩点、逐肢三态接触、crux 候选几何复核与人工确认 | 已确认的 crux 证据 + 导演剪辑计划 |
+| [climbing-boulder-explainer](skills/entries/climbing-boulder-explainer/SKILL.md) | 剪映草稿 | 教练原声对齐、岩点/箭头/力量流动标注，可插已确认难点精讲段 |
+| [climbing-difficulty-explainer](skills/entries/climbing-difficulty-explainer/SKILL.md) | 剪映草稿 | 激光读线 → 边爬边讲，蓝图 HUD，可插难点精讲段 |
+| [climbing-collection](skills/entries/climbing-collection/SKILL.md) | 剪映草稿 | 多线路、多源片合集，原生字幕与关键帧章节进度条 |
+| [climbing-cover](skills/entries/climbing-cover/SKILL.md) | 封面图 | 图生图底图、本地中文排版、小红书/抖音/视频号文案 |
+| [climbing-pose-analysis](skills/entries/climbing-pose-analysis/SKILL.md) | 渲染成片 | 骨架、重心、接触三态、三点平衡、技术动作面板与教练原声字幕 |
+| [climbing-caption-motion](skills/entries/climbing-caption-motion/SKILL.md) | 渲染成片 | 设计系统驱动的字幕、步骤角标、考点红词与圈注 |
 
-### [narration · 讲出来](skills/narration)
+### 能力技能 · 一个引擎与一个事实源
 
-| 技能 | 做什么 | 产出 |
+| 技能 | 唯一职责 | 核心产物 |
 |---|---|---|
-| [climbing-technique-narration](skills/narration/climbing-technique-narration/SKILL.md) | 从合法书源 PDF 提炼原理（带页码回溯），撰写口播稿，IndexTTS2 克隆音色合成 | 逐 cue WAV + 确定性时间轴 + 独立讲解音频预览 |
-
-### [visuals · 画出来](skills/visuals)
-
-| 技能 | 做什么 | 产出 |
-|---|---|---|
-| [climbing-scene-3d-animation](skills/visuals/climbing-scene-3d-animation/SKILL.md) | 单张岩壁照片 → GRIP 驱动 2.5D/轻量 3D 场景 + 人物 GLB + 口播对齐动画 | Three.js 难点动画 |
-| [climbing-pose-overlay-explainer](skills/visuals/climbing-pose-overlay-explainer/SKILL.md) | 真实攀爬分段慢放 + 骨架/接触圈/岩点轮廓/发力箭头叠加；同流水线出教练点评片 | 讲解成片 / 点评成片 |
-| [climbing-gen-angle-explainer](skills/visuals/climbing-gen-angle-explainer/SKILL.md) | 用 libtv CLI 驱动 MAGI-2 按真实难点片段换机位重拍（正侧/低角/手脚特写）；主画面生成镜头 + PiP 真实机位同步 + 构图锚定 HUD，常驻「AI 生成机位 · 示意」标识 | 多机位讲解成片 |
-| [climb-caption-motion](skills/visuals/climb-caption-motion/SKILL.md) | 设计系统驱动的字幕与动效叠加层（步骤角标/考点红词/圈注） | 9:16 成片（1080p/4K） |
-
-### [jianying · 组装](skills/jianying)
-
-| 技能 | 做什么 | 产出 |
-|---|---|---|
-| [climbing-crux-explainer-jianying](skills/jianying/climbing-crux-explainer-jianying/SKILL.md) | 难点讲解片总编排：组合 director + narration + 二选一 visuals | 零转码剪映草稿 |
-| [climbing-collection-jianying](skills/jianying/climbing-collection-jianying/SKILL.md) | 一批线路讲解视频剪成竖屏合集，章节进度条用原生关键帧 | 合集剪映草稿 |
-
-### [covers · 封面](skills/covers)
-
-| 技能 | 做什么 | 产出 |
-|---|---|---|
-| [climbing-cover-xhs](skills/covers/climbing-cover-xhs/SKILL.md) | libtv 图生图把攀岩照片做成描边突出的竖版封面 + 主文案/系列标题 | 小红书 3:4 封面 |
+| [climbing-media-prep](skills/capabilities/climbing-media-prep/SKILL.md) | 探测、字节副本、sha256 身份核对、取帧 | 媒体描述、`assets/identity.json` |
+| [climbing-transcribe](skills/capabilities/climbing-transcribe/SKILL.md) | 攀岩词典注入 whisperx-subtitles，转写与纠错 | `transcript.json`、`cues.json`、SRT、`terms.json` |
+| [climbing-pose-tracking](skills/capabilities/climbing-pose-tracking/SKILL.md) | YOLO 主跟踪、重心、支撑判定与技术动作 | 姿态账本、主跟踪、生物力学摘要 |
+| [climbing-grip-contact](skills/capabilities/climbing-grip-contact/SKILL.md) | GRIP 识点、逐肢接触三态与线路 reveal | `holds.json`、`contacts.jsonl`、`reveal.json` |
+| [climbing-narration](skills/capabilities/climbing-narration/SKILL.md) | 书源检索、原理与口播稿、IndexTTS2 实测时间轴 | `principle.json`、`script.json`、`narration_timed.json` |
+| [climbing-explain-render](skills/capabilities/climbing-explain-render/SKILL.md) | 真实叠加、分析样式及可选三维/换机位讲解段 | `final.mp4`、`meta.json`、`beats.json` |
+| [climbing-jianying-draft](skills/capabilities/climbing-jianying-draft/SKILL.md) | 章节计划装配、审计、安装与移除草稿 | 暂存草稿、`install.json` |
+| [climbing-crux-breakdown](skills/capabilities/climbing-crux-breakdown/SKILL.md) | 难点候选、几何复核、用户确认与段计划 | `crux/manifest.json`、段计划 |
 
 ## 环境要求
 
 > [!IMPORTANT]
-> 管线假设 **固定机位（locked-off）** 拍摄——所有几何推断都依赖机位坐标恒定。
-> 全流程本地推理，实测环境为 RTX 3060 12GB（Windows）。
+> 几何分析假设固定机位。姿态、转写与 TTS 在本地 GPU 运行；封面图生图和换机位分支使用外部 libtv 服务，可能产生费用。
 
-| 组件 | 用途 | 获取 |
+| 组件 | 用途 | 备注 |
 |---|---|---|
-| GRIP 岩点引擎（Rust `climb-cli`） | 岩点检测与全线几何 | 本地构建 |
-| [IndexTTS2](https://github.com/index-tts/index-tts) + 模型权重 | 音色克隆口播 | 开源，权重约 5GB |
-| WhisperX / FunASR（torch cu124） | 词级转写与对齐 | Python venv |
-| Blender 4.5 | 相机匹配（fSpy）与人物定型 | 便携版即可 |
-| 剪映（JianYing）Windows 桌面版 | 草稿宿主，人工审阅修订 | 官网安装 |
-| [libtv](https://libtv.art) CLI | 封面图生图；**换机位讲解片**驱动 MAGI-2（`mixed2video` 带参考视频，需 CLI ≥ 1.2.0，按秒计费） | `npm` 外独立安装 |
-| ZhipuAI API key（可选） | 字幕 LLM 纠错层 | `.env` 读取 |
+| Windows + CUDA GPU | 姿态、转写、TTS 与渲染 | 当前流程在 RTX 3060 12GB 验证 |
+| Python 3.8+、`jsonschema`、Pillow | 清单、契约与图片脚本 | 各引擎使用独立 venv |
+| YOLO 姿态环境 + `yolo11x-pose.pt` | 姿态追踪 | 解释器与权重路径可配置 |
+| whisperx-subtitles + 独立 WhisperX venv | 词级转写与字幕 | 转写环境不含 funasr |
+| GRIP `climb-cli` | 岩点检测与线路几何 | 本地 Rust 引擎 |
+| [IndexTTS2](https://github.com/index-tts/index-tts) + 本地权重 | 固定音色口播 | 只读本地权重 |
+| ffmpeg / ffprobe、Node、HyperFrames | 媒体探测与渲染 | 启动器路径可配置 |
+| 剪映 Windows 桌面版 | 草稿宿主 | 安装后仍需人工拖查 |
+| Blender 4.5 + 分资产人物 GLB | 可选三维分支 | 资产与许可逐项审计 |
+| [libtv](https://libtv.art) CLI ≥1.2.0 | 封面与可选换机位分支 | 真实生成前先 dry-run |
+| 中文字体 | 封面、章节卡、HUD 与标注 | 可用显式参数或环境变量指定 |
 
-> [!NOTE]
-> 讲解原理只引用**合法书源**：`climbing-technique-narration` 检索项目提供的 `climbing-books/` 目录
-> （6 份公版/授权 PDF）。版权原因 PDF 不入本仓库，请自备并按技能内说明建目录。
+书源 PDF 不入库。`climbing-narration` 的书源清单按 sha256、license 与 source 判定可用范围；默认检索 The Climbing Bible 两卷，未登记 PDF 不可提取或引用。
+
+运行工作区的实际引擎路径、字体与环境变量集中在工作区 `AGENTS.md`；项目目录契约集中在工作区 `runs/README.md`。技能仓库不保存个人机器路径或密钥。
 
 ## 安装
 
@@ -102,56 +110,75 @@ flowchart LR
 git clone https://github.com/anjingcuc/climbing-video-skills.git
 cd climbing-video-skills
 
-# 安装全部 9 个技能（以 ~/.agents/skills 为例，按需替换你的技能目录）
-Get-ChildItem skills -Directory | ForEach-Object { Get-ChildItem $_.FullName -Directory } |
-  Copy-Item -Destination "$HOME\.agents\skills\" -Recurse
+# 校验权威源，安装全部 14 个技能到 ~/.agents/skills
+python scripts/check_skills.py
+python scripts/install.py
 
-# 或只装一个
-Copy-Item skills/visuals/climb-caption-motion "$HOME\.agents\skills\" -Recurse
+# 逐文件哈希检查：0 drift，且没有未受管的 climb* extra
+python scripts/install.py --check --strict
 ```
 
-也支持 [skills.sh](https://skills.sh) 安装器（Claude Code / Codex / Cursor 等常见 agent）：
+安装副本排除 `tests/` 与缓存，是只读产物。日常维护在仓库中改技能，跑该技能测试后重新安装；仓库工具自身的回归命令是：
 
-```bash
-npx skills@latest add anjingcuc/climbing-video-skills
+```powershell
+python -m unittest discover scripts/tests
 ```
 
-安装后无需配置——对你的 agent 用自然语言触发即可（见下），详细触发词与流程约定见各技能的 `SKILL.md`。
+在带有 `tools/package_climbing_skills.py` 的运行工作区打包 14 个 `.skill`：
+
+```powershell
+python tools\package_climbing_skills.py --repo <仓库检出路径>
+```
+
+打包器先执行套件校验与安装漂移检查，再逐文件回读 ZIP 核对 sha256。
 
 ## 典型用法
 
-对你正在使用的编码智能体说：
+对智能体说：
 
-- **难点讲解片（主线）**：「把这条视频的 5.10d 难点做成讲解片」——director 确认难点 → narration 出书源口播 → 选 3D 动画或真实慢放 → crux-explainer 组装零转码剪映草稿
-- **教练点评片**：「对我的摆荡 Dyno 做教练点评」——pose-overlay-explainer 出「做得好的 + 可以改进的（现状 + 正确做法）」
-- **月度线路合集**：「把这 12 条线路剪成竖屏合集，导出剪映草稿」——collection-jianying；再补一句「给合集做小红书封面」——cover-xhs
-- **纯字幕动效**：「给这条教学视频加字幕和考点动效」——climb-caption-motion 直出 9:16 成片
-- **多机位看难点**：「从侧面和低角度看一下起步挂脚，挂得高不高」——gen-angle-explainer 用 MAGI-2 把同一下动作换机位重拍，右上小窗同步真实机位，常驻「AI 生成机位 · 示意」
+- **抱石讲解**：「把这条黑 V3 的教练口播剪成剪映草稿，标出岩点和发力方向；难点先让我确认。」
+- **难度讲解**：「把这条 5.10c 做成先激光读线、后边爬边讲的草稿。」
+- **难点精讲**：「用真实影像慢放精讲这个折膝难点；不要换机位。」
+- **教练点评**：「给这个难点加一段做得好的和可以改进的点评。」
+- **合集**：「把这些线路剪成带章节进度条的竖屏合集草稿。」
+- **封面**：「用这张照片做攀岩封面，并起草三平台文案。」
+- **姿态分析**：「把这条抱石视频做成骨架、重心转移和三点平衡分析成片。」
+- **字幕动效**：「按这份设计方案给教学视频做步骤角标和考点动效。」
 
-> [!TIP]
-> 每个视频项目建议单独建一个工作目录，所有中间产物与成片都留在项目目录内，
-> 术语热词表（DICT.md）跨项目复用。
+所有项目产物留在运行工作区的 `runs/<project-id>/`；最终交付与安装记录按项目目录契约落盘。
 
 ## 仓库结构
 
 ```
 climbing-video-skills/
 ├── skills/
-│   ├── analysis/    # 看懂视频：姿态、接触、难点确认（2 个技能）
-│   ├── narration/   # 讲出来：书源原理 + 克隆音色口播（1 个技能）
-│   ├── visuals/     # 画出来：3D 动画 / 姿态叠加慢放 / AI 换机位 / 字幕动效（4 个技能）
-│   ├── jianying/    # 组装：剪映草稿编排（2 个技能）
-│   └── covers/      # 封面：小红书竖版封面（1 个技能）
-├── scripts/check_skills.py     # SKILL.md frontmatter 校验（CI 使用）
-└── .github/workflows/check.yml # 推送时自动校验全部技能
+│   ├── entries/                 # 6 个入口技能
+│   │   └── <name>/
+│   └── capabilities/            # 8 个能力技能
+│       └── <name>/
+│           ├── SKILL.md
+│           ├── references/
+│           ├── scripts/
+│           ├── contracts/       # 该技能拥有的产物 schema
+│           └── tests/           # 测试与契约夹具；不安装、不打包
+├── scripts/
+│   ├── install.py               # 安装、哈希漂移与 extra 检查
+│   ├── check_skills.py          # 套件级结构与披露规则
+│   └── tests/
+├── docs/
+│   ├── adr/                     # 两层模型、按名调用、单一权威源
+│   └── agents/                  # issue、triage 与领域文档
+├── GLOSSARY.md                  # 术语与新旧技能名映射
+└── AGENTS.md                    # 仓库维护流程
 ```
 
 ## 设计原则
 
-- **证据优先**：岩点、接触、重心等事实由 GRIP 与姿态追踪输出，LLM 只组织语言，不猜几何；AI 换机位画面是示意重构，常驻标识且与真实机位 PiP 同步
-- **书源可回溯**：讲解原理句句带 `source{book,page}`，杜绝编造引文
-- **全本地**：姿态、转写、TTS 都在本地 GPU 完成，视频不上传
-- **零转码**：剪映草稿以绝对路径 + 入出点引用源视频，无重编码损耗，可人工修订
-- **单一职责、落盘衔接**：每个技能只做一件事，中间产物（JSON/WAV/草稿）是技能间的契约
+- **证据优先**：岩点、接触、重心与技术动作来自可核验产物；难点必须经用户确认，LLM 不猜几何。
+- **书源可回溯**：原理与口播引用来自已登记书源，页码可回查；无合法覆盖时明确使用通用生物力学。
+- **默认真实影像**：三维与换机位仅按需启用，声明几何与生成画面不冒充真实测量。
+- **零转码草稿**：源片以本地副本绝对路径与入出点接入，字幕和关键帧保持可编辑。
+- **契约衔接**：一种产物只有一个生产者与一份 schema；消费者测试吃契约夹具，不调真实生产者。
+- **单一权威源**：仓库改、测试、安装、严格检查、再打包；安装副本不手改。
 
-仓库结构参考 [mattpocock/skills](https://github.com/mattpocock/skills)。
+用词与历史名称去向见 [GLOSSARY.md](GLOSSARY.md)，架构理由见 [docs/adr/](docs/adr/)。

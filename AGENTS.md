@@ -15,7 +15,6 @@ skills/
     scripts/              本技能自己的引擎入口
     tests/                测试与契约夹具；不进安装副本，也不进包
     contracts/            产出契约的技能有：契约 <契约名>.schema.json，一契约一份（能力技能，以及产出清单类产物的入口）
-  analysis/ narration/ visuals/ jianying/ covers/    旧镜像，迁移结束前原样保留
 scripts/install.py        两个目录组 → 智能体技能目录的安装副本；--check 做哈希比对
 scripts/check_skills.py   套件级校验
 docs/adr/                 架构决策记录
@@ -30,11 +29,11 @@ GLOSSARY.md               术语表
 
 1. **改技能**：改 `skills/entries/<name>/` 或 `skills/capabilities/<name>/`。
 2. **测试**：跑该技能的 `tests/`，全过；改了 `scripts/` 下的工具，再跑 `python -m unittest discover scripts/tests`（仓库工具自身的测试，标准库 unittest，不需要 pytest）。
-3. **安装**：`python scripts/install.py`（只装一个用 `--skill <name>`），再跑 `python scripts/install.py --check`，退出码 0 即安装副本与仓库零漂移。安装副本排除 `tests/` 与缓存，安装清单写在 `~/.agents/skills/.climbing-skills-install.json`。
+3. **安装**：`python scripts/install.py`（只装一个用 `--skill <name>`），再跑 `python scripts/install.py --check --strict`，退出码 0 即安装副本与仓库零漂移、没有未受管的 `climb*` extra。安装副本排除 `tests/` 与缓存，安装清单写在 `~/.agents/skills/.climbing-skills-install.json`。
 4. **校验**：`python scripts/check_skills.py`，退出码 0。它查技能的写法：name 等于目录名、description 不超过 150 字、`SKILL.md` 不超过 120 行、references 只一层且被点名、无孤儿文件、无缓存、无个人机器绝对路径；规则以脚本为准。
 5. **提交**：一条变更一条 commit，message 用 `技能名: 改了什么`。
 
-安装脚本带同名保护：目标目录已存在、又不在安装清单里（旧技能、手工拷贝的目录）时拒绝覆盖；确认无误再用 `--replace`，它先把该目录完整 zip 到 `--backup-dir`（默认取环境变量 `CLIMBING_SKILLS_BACKUP_DIR`，否则 `~/.agents/skills/.climbing-skills-backup/install/`）再覆盖。`--check` 只把「已安装但仓库没有的 `climb*` 目录」列为 extra 提示，`--strict` 才算失败。其余参数见 `python scripts/install.py --help`。
+安装脚本带同名保护：目标目录已存在、又不在安装清单里（旧技能、手工拷贝的目录）时拒绝覆盖；确认无误再用 `--replace`，它先把该目录完整 zip 到 `--backup-dir`（默认取环境变量 `CLIMBING_SKILLS_BACKUP_DIR`，否则 `~/.agents/skills/.climbing-skills-backup/install/`）再覆盖。`--check` 把「已安装但仓库没有的 `climb*` 目录」列为 extra 提示，`--strict` 把 extra 也算失败；本套件验收必须使用严格模式。其余参数见 `python scripts/install.py --help`。
 
 打包在运行工作区做（`tools/package_climbing_skills.py --repo <仓库路径>`）：先跑第 3 步的 `install.py --check` 与第 4 步的 `check_skills.py`，再从仓库的 `skills/entries`、`skills/capabilities` 出 `.skill` 包。
 

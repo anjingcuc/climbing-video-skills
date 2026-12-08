@@ -9,4 +9,4 @@
 
 用词以仓库根的 [GLOSSARY.md](../../GLOSSARY.md) 为准（入口技能、能力技能、交付形态、讲解段、难点精讲段）。
 
-`skills/analysis/`、`narration/`、`visuals/`、`jianying/`、`covers/` 是按管线阶段分类的旧镜像，迁移结束前原样保留；新技能只进本目录组与 `skills/capabilities/`。
+安装、校验与打包只读本目录组和 `skills/capabilities/`，不再按管线阶段维护第二套目录。
