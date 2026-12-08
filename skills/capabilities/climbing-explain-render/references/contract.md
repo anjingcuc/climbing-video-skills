@@ -46,3 +46,10 @@ schema 管字段形状，`flow_retime.py` 另管跨拍承诺：moment 必须递�
 - `citation` 来自 principle 或 review 的来源，不允许伪造书页；通用生物力学保持无页码。
 
 最终化会先跑 HyperFrames check/render，再探测 final、核对时长、算 sha256，最后同时校验 beats 与 meta；任一失败都不存在 ready meta。
+
+## 三维子契约
+
+- beats 只新增 `style=three`；声明几何不塞进 beats。`contracts/scene.schema.json` 负责 scene.json，`contracts/glb_manifest.schema.json` 负责 wall/holds/character、关节 sidecar、附件与许可的逐文件清单。
+- ready meta 为 `branch/style=three`，`three={scene,glb_manifest,camera_mode,verification,prebuilt_glb}`；后两类文件名固定，prebuilt_glb 必须为 true。字段含义与门禁读 [3d.md](3d.md)。
+- 三维 ready 目录另有 `scene.json / glb_manifest.json / verification.json`；data.js、index.html、scene_assets、renders、work 与 animation_delivery.json 都是工作文件。preview 不能写 ready meta。
+- 三维最终化还须验证 scene 与 GLB 清单、逐资产哈希、真实浏览器 verification 和 flow 单调性；旧 `CLIMBING_CRUX_SCRIPTS` 不再是任何脚本或文档的运行依赖。

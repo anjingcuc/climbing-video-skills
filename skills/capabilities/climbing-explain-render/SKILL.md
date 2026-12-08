@@ -1,6 +1,6 @@
 ---
 name: climbing-explain-render
-description: 为已确认难点渲染讲解段：默认真实影像连续分段慢放，叠加骨架/接触/岩点/箭头与 HUD；分析样式含重心轨迹、接触三态与技术面板。触发：慢动作讲解、姿态分析、骨架叠加、讲解段渲染。三维与换机位后续做。
+description: 为已确认难点渲染讲解段：默认真实影像慢放叠加与分析样式；明确要求时可选 Three.js 三维（场景/GLB/相机/口播门禁）。触发：慢动作讲解、姿态分析、骨架叠加、三维动画、讲解段渲染。换机位后续做。
 ---
 
 # 讲解段渲染 · 基座与真实叠加
@@ -14,6 +14,7 @@ description: 为已确认难点渲染讲解段：默认真实影像连续分段�
 - 口播同目录有 `narration_preview.wav`；`--principle` 可覆盖短句，默认引用取 narration_timed 的 citation。分析样式另需 `climbing-pose-tracking` 的 `techniques.json`。
 - base Python 有 numpy/jsonschema；ffmpeg、ffprobe、node 在 PATH。HyperFrames 版本用 `--version` 或 `HF_VERSION`，浏览器/二进制用 `HYPERFRAMES_BROWSER_PATH` / `HYPERFRAMES_BIN`。
 - boulder 文字测量字体用 `--font`，缺省回退 `CLIMBING_BOLD_FONT`；没有字体时用确定性的字宽估算。
+- 三维分支另需用户明确要求、已复核接触点、prebuilt GLB 与许可；Blender 用 `CLIMBING_BLENDER`，人物资产包用显式参数或 `CLIMBING_CHARACTER_ASSETS`。
 
 ## 步骤
 
@@ -39,14 +40,16 @@ description: 为已确认难点渲染讲解段：默认真实影像连续分段�
 
 - 输入只读上述三个能力的契约，不 import 它们的脚本，不调用真实生产者做消费方测试。
 - `contracts/beats.schema.json`：分镜与真实叠加输入；`analysis` 扩展位装面板配置、消抖参数与箭头轨，生成后规范化写回 `beats.json`。
-- `contracts/segment.schema.json`：ready 的 `meta.json`；分析样式为 `branch/style=analysis`；`video` 是 final.mp4 的六字段媒体描述，且源时间单调承诺为 true。
+- `contracts/segment.schema.json`：ready 的 `meta.json`；分析样式为 `branch/style=analysis`；三维为 `branch/style=three`，并在 `three` 扩展位绑定场景、GLB 清单与浏览器证据；`video` 是 final.mp4 的六字段媒体描述，且源时间单调承诺为 true。
+- 三维另立 `contracts/scene.schema.json`（声明几何与相机证据）和 `contracts/glb_manifest.schema.json`（分资产及许可清单）；beats 仅新增 `style=three`，不复制这些字段。
 - 契约字段、文件布局与例外见 [references/contract.md](references/contract.md)。
 
 ## 分支
 
 - 默认真实叠加：本文件与 `references/real.md`。
 - 分析样式（票 11）：读 `references/analysis.md`；入口 `scripts/gen_overlay.py`，模板 `assets/overlay_template.html`，字幕 helper `scripts/gen_tutorial.py`。
-- 后续票指针位：Three.js 三维（票 12）、MAGI-2 换机位（票 13）；本票不创建空实现或空 reference。
+- Three.js 三维（票 12）：只在用户明确要求时走；场景、分资产 GLB、相机匹配、口播门禁与四条命令读 [references/3d.md](references/3d.md)，入口 `scripts/run.py`。
+- 后续票指针位：MAGI-2 换机位（票 13）；本票不创建空实现或空 reference。
 
 ## 核对
 
@@ -56,4 +59,4 @@ description: 为已确认难点渲染讲解段：默认真实影像连续分段�
 
 ## 排错
 
-- flow、取景、箭头证据与音频问题查 `references/real.md`；分析面板与消抖查 `references/analysis.md`；浏览器启动、版本与合成检查问题查 `references/hyperframes.md`。
+- flow、取景、箭头证据与音频问题查 `references/real.md`；分析面板与消抖查 `references/analysis.md`；三维场景/GLB/口播门查 `references/3d.md`；浏览器启动、版本与合成检查问题查 `references/hyperframes.md`。
