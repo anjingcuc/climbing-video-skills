@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "climbing-difficulty-explainer/contracts/readline_meta.schema.json",
+  "$id": "climbing-explain-render/contracts/readline_meta.schema.json",
   "title": "读线段渲染记录",
   "description": "readline.py 的实测输出：源媒体描述、渲染后媒体描述、帧数与 reveal 边界。媒体描述沿用 climbing-media-prep 的六字段，不新增媒体字段。",
   "type": "object",

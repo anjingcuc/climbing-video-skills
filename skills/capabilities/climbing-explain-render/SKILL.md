@@ -1,6 +1,6 @@
 ---
 name: climbing-explain-render
-description: 为已确认难点渲染讲解段：默认真实影像慢放叠加与分析样式；明确要求时可选 Three.js 三维或 MAGI-2 换机位。触发：慢动作讲解、姿态分析、骨架叠加、三维动画、换机位、讲解段渲染。
+description: 为已确认难点或难度读线渲染讲解段：真实影像慢放叠加、分析样式与激光读线；明确要求时可选三维或换机位。触发：慢动作讲解、姿态分析、激光读线、三维动画、讲解段渲染。
 ---
 
 # 讲解段渲染 · 基座与真实叠加
@@ -44,6 +44,7 @@ description: 为已确认难点渲染讲解段：默认真实影像慢放叠加�
 - `contracts/segment.schema.json`：ready 的 `meta.json`；分析样式为 `branch/style=analysis`；三维为 `branch/style=three`，并在 `three` 扩展位绑定场景、GLB 清单与浏览器证据；`video` 是 final.mp4 的六字段媒体描述，且源时间单调承诺为 true。
 - 三维另立 `contracts/scene.schema.json`（声明几何与相机证据）和 `contracts/glb_manifest.schema.json`（分资产及许可清单）；beats 仅新增 `style=three`，不复制这些字段。
 - 换机位另立 `contracts/shots.schema.json`（每 cue 一镜与机位）和 `contracts/refs.schema.json`（参考关键帧/片段计划）；换机位 beats 新增 `style=gen`，segment 的 `gen` 扩展位绑定机位、参考与计划证据。
+- 读线段另立 `contracts/readline_meta.schema.json` 与 `contracts/readline_audit.schema.json`，记录编码后实测媒体、reveal 基线与审计；入口不得复制这些定义。
 - 契约字段、文件布局与例外见 [references/contract.md](references/contract.md)。
 
 ## 分支
@@ -52,6 +53,7 @@ description: 为已确认难点渲染讲解段：默认真实影像慢放叠加�
 - 分析样式（票 11）：读 `references/analysis.md`；入口 `scripts/gen_overlay.py`，模板 `assets/overlay_template.html`，字幕 helper `scripts/gen_tutorial.py`。
 - Three.js 三维（票 12）：只在用户明确要求时走；场景、分资产 GLB、相机匹配、口播门禁与四条命令读 [references/3d.md](references/3d.md)，入口 `scripts/run.py`。
 - 换机位分支（票 13）：只在用户明确要求时走；四步为 `python scripts/run.py gen plan|refs|generate|composite …`，步骤与参数读 [references/gen.md](references/gen.md)；分派由 `scripts/run.py` 直接完成。
+- 难度读线段：入口为 `scripts/readline.py`，灰度保色、激光顺序与实测审计读 [references/readline.md](references/readline.md)；输出契约是本技能的 `readline_meta` 与 `readline_audit`。
 
 ## 核对
 

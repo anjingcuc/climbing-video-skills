@@ -1,37 +1,13 @@
-# 读线段规则
+# 读线段交接
 
-何时读：运行或修改 `scripts/readline.py`，审读线段的 reveal、meta、audit，或排查旁线显色时。
+何时读：编排难度讲解的默认首章，或把读线段接入 `draft/difficulty.json` 时。真实灰度保色、激光叠加与编码实现归 climbing-explain-render；本入口不持有渲染脚本或其输出契约。
 
-## 输入与边界
+## 调用与产物
 
-```bash
-python scripts/readline.py \
-  --holds <项目>/holds/holds.json \
-  --reveal <项目>/holds/reveal.json \
-  --media <项目>/work/source.media.json \
-  --out <项目>/segments/readline/final.mp4 \
-  [--start 0] --end <读线结束秒> [--width 1080] [--ffmpeg ffmpeg]
-```
+1. 按名调用 climbing-explain-render 的读线段渲染；`readline.py` 的参数、reveal 规则和失败边界见该技能的 references/readline.md。
+2. 输入契约是 climbing-grip-contact 的 `holds` / `reveal` 与 climbing-media-prep 的 `media_description`；入口只传当前线路产物，不重新判颜色、姿态或接触。
+3. 输出为 `segments/readline/final.mp4`、`final.meta.json` 与 `final.audit.json`；后两者分别符合 climbing-explain-render 的 `readline_meta`、`readline_audit`。
+4. 用 climbing-media-prep 的 `probe` 探测读线 MP4，保存为 `work/readline.media.json`，再把该媒体描述、读线字幕和入出点写入 `draft/difficulty.json`。
+5. `scripts/build_plan.py` 继续生成 `draft/plan.json` 与蓝图 HUD；读线源、首章和首段使用保留 id `readline`，读线段默认排在开头。
 
-- `holds` 与 `reveal` 是 climbing-grip-contact 的当前线路产物；`media` 是 climbing-media-prep 的六字段媒体描述。脚本按生产者的 schema 校验，不 import 这些技能。
-- `--media` 的文件由智能体从 `assets/identity.json` 所选中记录的 `media` 原样提取。读线渲染后，再由 climbing-media-prep `probe` 生成 `work/readline.media.json`，供难度讲解清单引用。
-- `--start/--end` 是源片本地秒；每个事件的 `t` 都必须落在窗口内。`--width` 是正偶数，高度按显示比例取偶数。输出只含这一段，不是整部成片。
-- 脚本重新核对源片 sha256、显示尺寸与 fps。退出码 0 成功；2 输入、契约、解码或编码失败。失败不写新的 MP4、meta 或 audit。
-
-## reveal 与激光
-
-1. climbing-grip-contact 已计算线路集合：颜色候选 ∩ 接触确认。入口不重新判颜色、姿态或接触，也不把 `unknown` 改成 `off`。
-2. `reveal_hold_ids` 非空；每个事件 hold_id 必须在集合内、在 holds 中存在，不能重复，order 从 1 连续，时间按首次接触不减。任何交集外事件都在解码前拒绝。
-3. **全部 reveal 岩点从第一帧保持源片本色**，不是等激光扫到才显色。未确认候选、其它颜色真实触点与所有旁线始终灰度。
-4. 激光只沿给定事件顺序跟随：首事件前 0.25 s 出现，相邻事件中心之间线性移动，末事件后 0.65 s 消失。事件触发的是该岩点的提亮、轮廓、扩散环与顺序牌，不给其它岩点建立颜色 mask。
-5. 轮廓优先用 holds 的像素 contours；`outline_source=bbox` 才退回矩形 mask。渲染不改写 holds / reveal / contacts。
-
-旧的 hue/Lab 拆簇、姿态清洗与源片身份分别归 climbing-grip-contact、climbing-pose-tracking、climbing-media-prep；旧的激光轨迹检测不再作为事实源，激光时序直接消费 reveal 事件。章节草稿装配归 climbing-jianying-draft。
-
-## 输出与审计
-
-- `final.mp4`：灰度背景、线路本色与激光事件的读线段。
-- `final.meta.json`（`climbing_readline_meta_v1`）：源媒体描述、读线媒体描述、入出点、实际编码 `frames/fps/duration_s/size`、reveal 集合、基线集合与事件顺序。`reveal_hold_ids` 与 `baseline_hold_ids` 都对应输入的完整 reveal 集合；事件另列。
-- `final.audit.json`（`climbing_readline_audit_v1`）：`passed=true` 以及四门——基线等于 reveal、事件全在交集、编码帧数 / fps 实测、交集外岩点保持灰度；`off_route_hold_ids` 留作复核清单。
-
-meta 的帧数、fps、时长从编码后的文件重新读取，不能把预期帧数冒充实测。难度讲解清单引用的是随后由 climbing-media-prep 探测出的媒体描述，不直接拿预期时长装 plan。
+判据：`readline_audit.passed=true`，编码帧数与 fps 已实测，读线媒体描述六字段齐全，章节计划只引用已写出的读线段。

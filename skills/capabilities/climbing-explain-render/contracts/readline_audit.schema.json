@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "climbing-difficulty-explainer/contracts/readline_audit.schema.json",
+  "$id": "climbing-explain-render/contracts/readline_audit.schema.json",
   "title": "读线段审计",
   "description": "读线段交集、基线原色与实际编码帧数的审计；只有全部检查通过才写出 passed=true。",
   "type": "object",
