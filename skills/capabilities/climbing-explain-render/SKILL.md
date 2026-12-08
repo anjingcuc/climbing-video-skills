@@ -1,6 +1,6 @@
 ---
 name: climbing-explain-render
-description: 为已确认难点渲染讲解段：默认真实影像连续分段慢放，叠加骨架/接触圈/岩点轮廓/发力与运动箭头、步骤 HUD 与原理来源条，支持 explainer/boulder。触发：慢动作讲解、真实攀爬加骨架叠加、讲解段渲染。三维、换机位与分析样式是后续分支，本技能当前不做。
+description: 为已确认难点渲染讲解段：默认真实影像连续分段慢放，叠加骨架/接触/岩点/箭头与 HUD；分析样式含重心轨迹、接触三态与技术面板。触发：慢动作讲解、姿态分析、骨架叠加、讲解段渲染。三维与换机位后续做。
 ---
 
 # 讲解段渲染 · 基座与真实叠加
@@ -11,7 +11,7 @@ description: 为已确认难点渲染讲解段：默认真实影像连续分段�
 
 - `climbing-pose-tracking` 的 `biomech.json`、`climbing-grip-contact` 的 `holds.json` 与 `contacts.jsonl`、`climbing-narration` 的 `narration_timed.json`；上游各自 `check` 已通过。
 - 已确认 crux 原始对象（含 `id/tech/t0/t1/evidence.route_hold_ids`）；源片是项目内本地副本。
-- 口播同目录有 `narration_preview.wav`；`--principle` 可覆盖短句，默认引用取 narration_timed 的 citation。
+- 口播同目录有 `narration_preview.wav`；`--principle` 可覆盖短句，默认引用取 narration_timed 的 citation。分析样式另需 `climbing-pose-tracking` 的 `techniques.json`。
 - base Python 有 numpy/jsonschema；ffmpeg、ffprobe、node 在 PATH。HyperFrames 版本用 `--version` 或 `HF_VERSION`，浏览器/二进制用 `HYPERFRAMES_BROWSER_PATH` / `HYPERFRAMES_BIN`。
 - boulder 文字测量字体用 `--font`，缺省回退 `CLIMBING_BOLD_FONT`；没有字体时用确定性的字宽估算。
 
@@ -29,6 +29,7 @@ description: 为已确认难点渲染讲解段：默认真实影像连续分段�
    ```
 
    真实叠加算法、两种样式与抽帧清单读 [references/real.md](references/real.md)。只排计划用 `--skip-ffmpeg`（只出 `meta.draft.json`，不是交付契约）。
+   分析样式改用 `scripts/gen_overlay.py`，其余参数相同并加 `--tech <techniques.json>`；它自动选择 analysis，不需要 `--style`。面板配置、箭头轨与事件消抖读 [references/analysis.md](references/analysis.md)。
 3. 启动器与版本坑读 [references/hyperframes.md](references/hyperframes.md)。同一版本先 check 后 render；`--render` 已按此顺序执行并校验最终契约。
 4. 抽帧：`python scripts/hf.py --cwd <项目>/segments/<crux_id> -- snapshot --at 0.5,1.5,2.5 -o <项目>/segments/<crux_id>/snapshots`。
    看骨架/触点/轮廓/箭头/HUD/原理条确实出现，人物与相关岩点完整，瓦片不压来源条。
@@ -37,14 +38,15 @@ description: 为已确认难点渲染讲解段：默认真实影像连续分段�
 ## 契约
 
 - 输入只读上述三个能力的契约，不 import 它们的脚本，不调用真实生产者做消费方测试。
-- `contracts/beats.schema.json`：分镜与真实叠加输入；生成后规范化写回 `beats.json`。
-- `contracts/segment.schema.json`：ready 的 `meta.json`；`video` 是 final.mp4 的六字段媒体描述，且源时间单调承诺为 true。
+- `contracts/beats.schema.json`：分镜与真实叠加输入；`analysis` 扩展位装面板配置、消抖参数与箭头轨，生成后规范化写回 `beats.json`。
+- `contracts/segment.schema.json`：ready 的 `meta.json`；分析样式为 `branch/style=analysis`；`video` 是 final.mp4 的六字段媒体描述，且源时间单调承诺为 true。
 - 契约字段、文件布局与例外见 [references/contract.md](references/contract.md)。
 
 ## 分支
 
 - 默认真实叠加：本文件与 `references/real.md`。
-- 后续票指针位：分析样式（票 11）、Three.js 三维（票 12）、MAGI-2 换机位（票 13）；本票不创建空实现或空 reference。
+- 分析样式（票 11）：读 `references/analysis.md`；入口 `scripts/gen_overlay.py`，模板 `assets/overlay_template.html`，字幕 helper `scripts/gen_tutorial.py`。
+- 后续票指针位：Three.js 三维（票 12）、MAGI-2 换机位（票 13）；本票不创建空实现或空 reference。
 
 ## 核对
 
@@ -54,4 +56,4 @@ description: 为已确认难点渲染讲解段：默认真实影像连续分段�
 
 ## 排错
 
-- flow、取景、箭头证据与音频问题查 `references/real.md`；浏览器启动、版本与合成检查问题查 `references/hyperframes.md`。
+- flow、取景、箭头证据与音频问题查 `references/real.md`；分析面板与消抖查 `references/analysis.md`；浏览器启动、版本与合成检查问题查 `references/hyperframes.md`。
