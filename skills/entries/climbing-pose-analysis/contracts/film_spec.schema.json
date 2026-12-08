@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:climbing-pose-analysis:film-spec",
+  "title": "climbing_pose_analysis_film_v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "title", "source", "inputs", "window", "panels", "parameters", "renderer", "output"],
+  "properties": {
+    "schema": {"const": "climbing_pose_analysis_film_v1"},
+    "title": {"type": "string", "minLength": 1, "maxLength": 80},
+    "source": {"$ref": "#/$defs/projectPath"},
+    "inputs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["biomech", "techniques", "holds", "contacts", "cues", "terms", "audio"],
+      "properties": {
+        "biomech": {"$ref": "#/$defs/projectPath"},
+        "techniques": {"$ref": "#/$defs/projectPath"},
+        "holds": {"$ref": "#/$defs/projectPath"},
+        "contacts": {"$ref": "#/$defs/projectPath"},
+        "cues": {"$ref": "#/$defs/projectPath"},
+        "terms": {"$ref": "#/$defs/projectPath"},
+        "audio": {"$ref": "#/$defs/projectPath"}
+      }
+    },
+    "window": {
+      "type": "array", "minItems": 2, "maxItems": 2,
+      "prefixItems": [{"type": "number", "minimum": 0}, {"type": "number", "exclusiveMinimum": 0}],
+      "items": false
+    },
+    "panels": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["contacts", "technique", "events", "com_trail", "support_polygon", "captions"],
+      "properties": {
+        "contacts": {"const": true},
+        "technique": {"const": true},
+        "events": {"const": true},
+        "com_trail": {"const": true},
+        "support_polygon": {"const": true},
+        "captions": {"const": true}
+      }
+    },
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["speed", "tail_s", "caption_max_s", "com_trail_s", "debounce", "technique_recent_s", "event_min_s", "event_max_s"],
+      "properties": {
+        "speed": {"const": 1.0},
+        "tail_s": {"const": 1.0},
+        "caption_max_s": {"const": 7.0},
+        "com_trail_s": {"type": "number", "minimum": 0.5, "maximum": 5},
+        "debounce": {
+          "type": "object", "additionalProperties": false,
+          "required": ["on_s", "off_s"],
+          "properties": {
+            "on_s": {"type": "number", "minimum": 0, "maximum": 2},
+            "off_s": {"type": "number", "minimum": 0, "maximum": 2}
+          }
+        },
+        "technique_recent_s": {"const": 6.0},
+        "event_min_s": {"const": 0.8},
+        "event_max_s": {"const": 3.0}
+      }
+    },
+    "renderer": {"const": "climbing-explain-render"},
+    "output": {"const": "segments/pose_analysis"}
+  },
+  "$defs": {
+    "projectPath": {
+      "type": "string",
+      "pattern": "^(?![A-Za-z]:)(?![\\\\/])(?!.*(?:^|/)\\.\\.(?:/|$))[^\\r\\n]+$"
+    }
+  }
+}
