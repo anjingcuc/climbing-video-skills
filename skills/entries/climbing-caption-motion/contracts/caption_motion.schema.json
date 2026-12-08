@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://climbing-video-skills.local/contracts/caption_motion.schema.json",
+  "title": "字幕动效清单",
+  "type": "object",
+  "required": ["schema", "video", "subtitles", "design", "captions", "plan", "generator", "composition", "duration", "fps", "caption_count"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"const": "climbing_caption_motion_manifest_v1"},
+    "video": {"$ref": "#/$defs/projectPath"},
+    "subtitles": {"$ref": "#/$defs/projectPath"},
+    "design": {"$ref": "#/$defs/projectPath"},
+    "captions": {"$ref": "#/$defs/projectPath"},
+    "plan": {"$ref": "#/$defs/projectPath"},
+    "generator": {"$ref": "#/$defs/projectPath"},
+    "composition": {"$ref": "#/$defs/projectPath"},
+    "duration": {"type": "number", "exclusiveMinimum": 0},
+    "fps": {"type": "number", "exclusiveMinimum": 0},
+    "caption_count": {"type": "integer", "minimum": 1}
+  },
+  "$defs": {
+    "projectPath": {
+      "type": "string",
+      "pattern": "^(?!/)(?![A-Za-z]:)(?!.*\\\\)(?!.*(?:^|/)\\.\\.(?:/|$)).+"
+    }
+  }
+}
