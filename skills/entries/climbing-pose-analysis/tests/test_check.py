@@ -1,6 +1,7 @@
 """The public check seam accepts only playable, contract-ready analysis films."""
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -8,7 +9,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from support import SCRIPT, make_project, prepare_args, read, write
+from support import SCRIPT, SKILL, make_project, prepare_args, read, write
+
+sys.path.insert(0, str(SKILL / "scripts"))
+import make_film  # noqa: E402
 
 
 def ffprobe(path):
@@ -21,6 +25,18 @@ def ffprobe(path):
 
 
 class CheckFilmTest(unittest.TestCase):
+    def test_finds_producer_contracts_in_installed_layout(self):
+        """Installed skills are flat; the repo layout must not be assumed."""
+        original = dict(os.environ)
+        try:
+            os.environ.pop("CLIMBING_SKILLS_ROOT", None)
+            self.assertTrue(
+                make_film.producer_schema("climbing-media-prep", "identity")["title"]
+            )
+        finally:
+            os.environ.clear()
+            os.environ.update(original)
+
     def make_segment(self, root):
         paths = make_project(root)
         prepared = subprocess.run(

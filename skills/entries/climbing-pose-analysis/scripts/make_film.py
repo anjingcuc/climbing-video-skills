@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -12,7 +13,22 @@ from pathlib import Path
 import jsonschema
 
 SKILL = Path(__file__).resolve().parents[1]
-CAPABILITIES = SKILL.parents[1] / "capabilities"
+
+
+def _find_capabilities_root():
+    """Locate sibling capability skills in the source repo or installed copy."""
+    env = os.environ.get("CLIMBING_SKILLS_ROOT")
+    candidates = [Path(env)] if env else []
+    candidates.append(SKILL.parent)
+    candidates.extend(Path(__file__).resolve().parents)
+    for root in candidates:
+        for child in ("capabilities", "skills"):
+            candidate = root / child
+            if (candidate / "climbing-media-prep" / "contracts" / "identity.schema.json").is_file():
+                return candidate
+    raise FilmError("找不到能力技能契约目录；可设 CLIMBING_SKILLS_ROOT 为智能体技能目录")
+
+
 PANELS = ("contacts", "technique", "events", "com_trail", "support_polygon", "captions")
 
 
@@ -39,7 +55,7 @@ def schema(name):
 
 
 def producer_schema(skill, name):
-    path = CAPABILITIES / skill / "contracts" / (name + ".schema.json")
+    path = _find_capabilities_root() / skill / "contracts" / (name + ".schema.json")
     if not path.is_file():
         raise FilmError("缺少能力技能契约：%s / %s" % (skill, name))
     return load(path)
