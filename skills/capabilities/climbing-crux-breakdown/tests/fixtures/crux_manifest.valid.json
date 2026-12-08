@@ -1,0 +1,56 @@
+{
+  "schema": "climbing_crux_manifest_v1",
+  "video": "assets/source.mp4",
+  "route_color": "black",
+  "route_file": "holds/reveal.json",
+  "candidates_file": "crux/reviewed.json",
+  "user_directed": [],
+  "selected": [
+    {
+      "id": "crux_drop_knee",
+      "origin": "candidate",
+      "tech": "drop_knee",
+      "t0": 1.0,
+      "t1": 3.0,
+      "t_peak": 2.0,
+      "refine": {
+        "status": "ready",
+        "pose_frames": 60,
+        "contact_frames": 60,
+        "unknown_frames": 1,
+        "both_feet_off_frames": 0,
+        "route_hold_ids": [96],
+        "invalid_hold_ids": []
+      },
+      "evidence": {
+        "kind": "candidate + pose + GRIP + visual",
+        "route_hold_ids": [96],
+        "vision_check": "峰值帧确认折膝，左手 unknown 未当作离地。",
+        "pose_note": "姿态与接触连续。",
+        "refs": [
+          {"artifact": "biomech", "path": "pose/biomech.json", "pointer": "/frames/60"},
+          {"artifact": "contacts", "path": "holds/contacts.jsonl", "pointer": "line:62/lh"}
+        ]
+      }
+    }
+  ],
+  "superseded": [
+    {
+      "id": "cand_contact_transition_0001000",
+      "tech": "contact_transition",
+      "superseded_by": {"id": "crux_drop_knee", "tech": "drop_knee"},
+      "reason": "用户把泛化的接触转移更正为折膝。",
+      "evidence_refs": [
+        {"artifact": "contacts", "path": "holds/contacts.jsonl", "pointer": "line:62/lh"}
+      ]
+    }
+  ],
+  "confirmation": {
+    "status": "confirmed",
+    "selected_ids": ["crux_drop_knee"],
+    "authorized_by": "user",
+    "authorization": "确认名称、窗口和证据。",
+    "confirmed_at": "2026-12-08T13:00:00+08:00",
+    "note": "只选一个难点。"
+  }
+}

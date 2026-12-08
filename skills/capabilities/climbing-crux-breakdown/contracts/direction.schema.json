@@ -1,0 +1,118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:climbing-crux-breakdown:direction",
+  "title": "climbing_crux_direction_v1",
+  "description": "一个难点精讲段或教练点评段的段计划：口播原时间轴不变，另记原片锚点、连续慢放区间、tokens 瓦片位置与逐句证据。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "kind", "crux_id", "segment_id", "style", "manifest", "narration", "crux", "beats", "segment", "window", "window_limits", "speed", "tokens", "cues"],
+  "properties": {
+    "schema": {"const": "climbing_crux_direction_v1"},
+    "kind": {"enum": ["explainer", "review"]},
+    "crux_id": {"$ref": "#/$defs/id"},
+    "segment_id": {"$ref": "#/$defs/id"},
+    "style": {"enum": ["explainer", "boulder"]},
+    "manifest": {"$ref": "#/$defs/line"},
+    "narration": {"$ref": "#/$defs/line"},
+    "crux": {"$ref": "#/$defs/line"},
+    "beats": {"$ref": "#/$defs/line"},
+    "segment": {"$ref": "#/$defs/line"},
+    "window": {"$ref": "#/$defs/span"},
+    "window_limits": {"$ref": "#/$defs/span"},
+    "speed": {"$ref": "#/$defs/speed"},
+    "tokens": {
+      "type": "object", "additionalProperties": false,
+      "required": ["schema", "tiles"],
+      "properties": {
+        "schema": {"const": "climbing_design_tokens_v1"},
+        "tiles": {"enum": ["top-right", "hidden"]}
+      }
+    },
+    "citation": {"$ref": "#/$defs/line"},
+    "cues": {"type": "array", "minItems": 2, "items": {"$ref": "#/$defs/cue"}}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"kind": {"const": "review"}}, "required": ["kind"]},
+      "then": {
+        "properties": {
+          "cues": {
+            "items": {
+              "allOf": [
+                {
+                  "if": {"properties": {"role": {"pattern": "^f[1-9][0-9]*$"}}, "required": ["role"]},
+                  "then": {"required": ["correct", "source", "tone"], "properties": {"tone": {"const": "fix"}}}
+                },
+                {
+                  "if": {"properties": {"role": {"pattern": "^g[1-9][0-9]*$"}}, "required": ["role"]},
+                  "then": {"required": ["source", "tone"], "properties": {"tone": {"const": "good"}}}
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "line": {"type": "string", "pattern": "^(?!\\s*$)[^\\r\\n]*$"},
+    "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$"},
+    "span": {
+      "type": "array", "minItems": 2, "maxItems": 2,
+      "prefixItems": [{"type": "number", "minimum": 0}, {"type": "number", "minimum": 0}],
+      "items": false
+    },
+    "speed": {
+      "type": "object", "additionalProperties": false,
+      "required": ["min", "max"],
+      "properties": {
+        "min": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
+        "max": {"type": "number", "exclusiveMinimum": 0, "maximum": 1}
+      }
+    },
+    "evidenceRef": {
+      "type": "object", "additionalProperties": false,
+      "required": ["artifact", "path", "pointer"],
+      "properties": {
+        "artifact": {"enum": ["techniques", "biomech", "holds", "contacts", "vision", "user", "narration"]},
+        "path": {"$ref": "#/$defs/line"},
+        "pointer": {"$ref": "#/$defs/line"}
+      }
+    },
+    "focus": {
+      "type": "array", "minItems": 1, "maxItems": 6, "uniqueItems": true,
+      "items": {"enum": ["body", "lh", "rh", "lf", "rf", "hips", "com", "shoulders"]}
+    },
+    "slowMotion": {
+      "type": "object", "additionalProperties": false,
+      "required": ["src", "min_speed", "max_speed"],
+      "properties": {
+        "src": {"$ref": "#/$defs/span"},
+        "min_speed": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
+        "max_speed": {"type": "number", "exclusiveMinimum": 0, "maximum": 1}
+      }
+    },
+    "cue": {
+      "type": "object", "additionalProperties": false,
+      "required": ["role", "text", "wav", "dur", "start", "end", "moment", "slow_motion", "label", "evidence_refs"],
+      "properties": {
+        "role": {"type": "string", "pattern": "^(?:hook|step1|step2|zoom|step3|principle|r0|r9|g[1-9][0-9]*|f[1-9][0-9]*)$"},
+        "text": {"$ref": "#/$defs/line", "maxLength": 160},
+        "wav": {"type": "string", "pattern": "^(?![A-Za-z]:)(?![\\\\/])(?!.*\\\\)[^\\r\\n]*\\.wav$"},
+        "dur": {"type": "number", "exclusiveMinimum": 0},
+        "start": {"type": "number", "minimum": 0},
+        "end": {"type": "number", "exclusiveMinimum": 0},
+        "moment": {"type": "number", "minimum": 0},
+        "slow_motion": {"$ref": "#/$defs/slowMotion"},
+        "focus": {"$ref": "#/$defs/focus"},
+        "zoom": {"type": "number", "minimum": 1, "maximum": 2.25},
+        "focus_at": {"const": "peak"},
+        "label": {"$ref": "#/$defs/line", "maxLength": 80},
+        "tone": {"enum": ["good", "fix", "info"]},
+        "source": {"$ref": "#/$defs/line", "maxLength": 240},
+        "correct": {"$ref": "#/$defs/line", "maxLength": 160},
+        "evidence_refs": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/evidenceRef"}}
+      }
+    }
+  }
+}
