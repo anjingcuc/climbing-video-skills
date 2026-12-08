@@ -1181,6 +1181,8 @@ def render_html(template, B, dur, adur, hud_top):
         "{{CARD_H}}": str(lay["card_h"]), "{{CARD_Y}}": str(lay["card_y"]),
         "{{ROW_Y}}": str(lay["row_y"]), "{{MARGIN_X}}": str(MARGIN_X),
         "{{HUD_TOP}}": str(int(hud_top or 0)),
+        "{{BOULDER_ARROW_LINE}}": str(B["arrow_w"]),
+        "{{BOULDER_HALO_LINE}}": str(B["halo_w"]),
     }
     for k, v in rep.items():
         template = template.replace(k, v)

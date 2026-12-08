@@ -11,7 +11,7 @@ description: 把教练口播的抱石线路视频剪成零转码剪映草稿：�
 
 - 按名调用：climbing-media-prep（源片）、climbing-transcribe（转写）、climbing-pose-tracking（姿态）、climbing-grip-contact（岩点与接触）、climbing-jianying-draft（装配）。需要书源原理时调 climbing-narration；需要难点精讲段时调 climbing-crux-breakdown 与 climbing-explain-render。
 - 抱石箭头视觉只有一个来源：climbing-explain-render 的 **boulder 样式**；本入口静态草稿的标注规则见 references/boulder-style.md。写标注、改几何、加力量流动或原理条前必读它。
-- 本入口脚本需要 Python 3.8+、jsonschema；annotate.py 另需 Pillow。字体用 `--font`，回退环境变量 `CLIMBING_BOLD_FONT`；其它引擎路径见运行工作区 AGENTS.md，均用各能力的显式参数或环境变量。
+- 本入口脚本需要 Python 3.8+、jsonschema；annotate.py 另需 Pillow，并用显式 `--tokens` 读取 climbing-explain-render 的 `assets/tokens.json`（外部设计资产，不是脚本依赖）。字体用 `--font`，回退环境变量 `CLIMBING_BOLD_FONT`；其它引擎路径见运行工作区 AGENTS.md，均用各能力的显式参数或环境变量。
 - 只写项目目录的 `draft/`：annotations.json、annotations.aligned.json、overlay_plan.json、assets/、boulder.json、plan.json；上游产物各归其能力目录。
 
 ## 步骤
@@ -23,7 +23,7 @@ description: 把教练口播的抱石线路视频剪成零转码剪映草稿：�
 5. **口播对齐**：按 contracts/annotations.schema.json 写 draft/annotations.json；先用源片帧与接触日志核对「口播句 → 岩点 id → 方向」。动作标注声明 cue 或 contact，不手写表演时间。需要书源依据时调 climbing-narration 检索并写原理，把 principle_short 与 citation 放进 flow.principle；教练原声不需要 TTS。运行：
    `python <本技能>/scripts/align_narration.py <项目>/draft/annotations.json --transcript <项目>/subs/transcript.json --contacts <项目>/holds/contacts.jsonl --output <项目>/draft/annotations.aligned.json`
    判据：退出码 0；每条动作标注有解析后的 t0/t1 与 _anchor，没有 manual。
-6. **标注**：运行 `python <本技能>/scripts/annotate.py <项目>/draft/annotations.aligned.json --holds <项目>/holds/holds.json --biomech <项目>/pose/biomech.json --contacts <项目>/holds/contacts.jsonl --output <项目>/draft/overlay_plan.json --assets-dir <项目>/draft/assets [--font 字库]`。label_placement.py 是它共用的本地标签几何。判据：overlay_plan 过契约；每个标注窗口是一张 1080×1920 PNG；箭头端点、接触证据与图例可复核。
+6. **标注**：运行 `python <本技能>/scripts/annotate.py <项目>/draft/annotations.aligned.json --holds <项目>/holds/holds.json --biomech <项目>/pose/biomech.json --contacts <项目>/holds/contacts.jsonl --output <项目>/draft/overlay_plan.json --assets-dir <项目>/draft/assets --tokens <climbing-explain-render 的 tokens.json> [--font 字库]`。label_placement.py 是它共用的本地标签几何。判据：overlay_plan 过契约；每个标注窗口是一张 1080×1920 PNG；箭头端点、接触证据与图例可复核。
 7. **可选难点精讲段**：调 climbing-crux-breakdown 完成候选、几何复核与**用户确认**，再书源口播、段计划；调 climbing-explain-render 以 boulder 样式渲染。判据：segments/<id>/ 有 ready 的 final.mp4、meta.json、beats.json；meta.style=boulder。没有用户确认不得插入。
 8. **章节计划**：按 contracts/boulder_draft.schema.json 写 draft/boulder.json（源片、原始章节、overlay_plan、可选 explains），运行 `python <本技能>/scripts/build_plan.py <项目>/draft/boulder.json --project <项目>`。判据：写出 draft/plan.json（chapter_plan_v1）；标注只落 main，不在 hook 重放；讲解段 meta 的媒体描述被原样接入。
 9. **草稿装配**：把 plan 交给 climbing-jianying-draft：audit_draft.py --plan → build_draft.py → audit_draft.py staging --plan → install_draft.py。判据：三处审计退出码 0，暂存与安装后都零转码；请用户在剪映拖查。

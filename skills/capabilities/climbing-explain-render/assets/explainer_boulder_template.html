@@ -9,65 +9,66 @@
       @font-face { font-family: "Microsoft YaHei"; src: local("Microsoft YaHei"); }
       @font-face { font-family: "PingFang SC"; src: local("PingFang SC"); }
       @font-face { font-family: "Consolas"; src: local("Consolas"); }
-      html, body { margin: 0; width: 1080px; height: 1920px; overflow: hidden; background: #000; }
+      html, body { margin: 0; width: 1080px; height: 1920px; overflow: hidden; background: rgb(var(--canvas-rgb)); }
       body { font-family: "Microsoft YaHei", "PingFang SC", sans-serif; }
       .num { font-family: "Consolas", monospace; font-variant-numeric: tabular-nums; }
-      #stage { position: absolute; inset: 0; overflow: hidden; background: #000; }
+      #stage { position: absolute; inset: 0; overflow: hidden; background: rgb(var(--canvas-rgb)); }
       /* the footage is re-timed upstream; it only ever plays by time, never seeked by script */
       #film { position: absolute; display: block; }
-      #ov { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; overflow: visible; --aw: 13px; --hw: 25px; }
+      #ov { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; overflow: visible;
+        --aw: {{BOULDER_ARROW_LINE}}px; --hw: {{BOULDER_HALO_LINE}}px; }
 
-      /* 抱石风格的叠加层：岩点轮廓高亮、琥珀发力箭头 / 青色位移箭头、深底标签。没有骨架。 */
-      .hl-under { fill: none; stroke: rgba(4,8,14,0.42); stroke-width: 9; stroke-linejoin: round; }
+      /* 抱石风格的叠加层：全部色板由 D.tokens 展开，模板不另存 hex。 */
+      .hl-under { fill: none; stroke: rgba(var(--halo-rgb),0.42); stroke-width: 9; stroke-linejoin: round; }
       .hl-line { stroke-width: 4; stroke-linejoin: round; }
-      .hl-line.target { stroke: #ffd35c; fill: rgba(255,211,92,0.16); }
-      .hl-line.origin, .hl-line.support { stroke: #5ce4ff; fill: rgba(92,228,255,0.16); }
+      .hl-line.target { stroke: rgb(var(--force-rgb)); fill: rgb(var(--force-rgb)); fill-opacity: 0.16; }
+      .hl-line.origin, .hl-line.support { stroke: rgb(var(--motion-rgb)); fill: rgb(var(--motion-rgb)); fill-opacity: 0.16; }
       .hl-line.void { fill: none; }
-      .halo-shaft { stroke: rgba(4,8,14,0.70); stroke-linecap: round; stroke-width: var(--hw); }
-      .halo-head { fill: rgba(4,8,14,0.80); }
+      .halo-shaft { stroke: rgba(var(--halo-rgb),0.70); stroke-linecap: round; stroke-width: var(--hw); }
+      .halo-head { fill: rgba(var(--halo-rgb),0.80); }
       .shaft { stroke-linecap: round; stroke-width: var(--aw); }
-      .shaft.force, .head.force { stroke: #ffd35c; fill: #ffd35c; }
-      .shaft.motion, .head.motion { stroke: #5ce4ff; fill: #5ce4ff; }
-      .lb-bg { fill: rgba(8,13,20,0.94); }
+      .shaft.force, .head.force { stroke: rgb(var(--force-rgb)); fill: rgb(var(--force-rgb)); }
+      .shaft.motion, .head.motion { stroke: rgb(var(--motion-rgb)); fill: rgb(var(--motion-rgb)); }
+      .lb-bg { fill: rgba(var(--panel-rgb),0.94); }
       .lb-line { fill: none; stroke-width: 2; }
-      .lb-line.force { stroke: #ffd35c; }
-      .lb-line.motion { stroke: #5ce4ff; }
+      .lb-line.force { stroke: rgb(var(--force-rgb)); }
+      .lb-line.motion { stroke: rgb(var(--motion-rgb)); }
       .lb-t { font-family: "Microsoft YaHei", "PingFang SC", sans-serif; font-weight: 700; letter-spacing: 0;
         text-anchor: middle; dominant-baseline: central; }
-      .lb-t.force { fill: #ffd35c; }
-      .lb-t.motion { fill: #5ce4ff; }
+      .lb-t.force { fill: rgb(var(--force-rgb)); }
+      .lb-t.motion { fill: rgb(var(--motion-rgb)); }
 
       /* 顶部纵向堆叠带：技术卡 → [N 点支撑 | 原片时间/速度] → 原理条；整体随 top_offset 下移 */
       #hud { position: absolute; inset: 0; pointer-events: none; }
       #top { position: absolute; left: 0; top: {{HUD_TOP}}px; width: 1080px; }
       .card { position: absolute; left: {{MARGIN_X}}px; top: {{CARD_Y}}px; height: {{CARD_H}}px; }
       .card-in {
-        height: 100%; padding: 24px 30px; border-radius: 24px; background: rgba(7,22,43,0.80);
-        border: 2px solid rgba(255,211,92,0.70); backdrop-filter: blur(8px);
+        height: 100%; padding: 24px 30px; border-radius: 24px; background: rgba(var(--panel-boulder-rgb),0.80);
+        border: 2px solid rgba(var(--force-rgb),0.70); backdrop-filter: blur(8px);
       }
-      .card-t { font-size: var(--fs-boulder-title); font-weight: 700; line-height: 84px; color: #eff6fb; letter-spacing: 0; white-space: nowrap; }
-      .card-s { font-size: var(--fs-b); line-height: 32px; color: rgba(190,210,224,0.95); margin-top: 8px; white-space: nowrap; }
+      .card-t { font-size: var(--fs-boulder-title); font-weight: 700; line-height: 84px; color: rgb(var(--text-rgb)); letter-spacing: 0; white-space: nowrap; }
+      .card-s { font-size: var(--fs-b); line-height: 32px; color: rgba(var(--muted-rgb),0.95); margin-top: 8px; white-space: nowrap; }
       .pill { position: absolute; height: 48px; border-radius: 999px; display: flex; align-items: center; white-space: nowrap; }
       #support {
         left: {{MARGIN_X}}px; top: {{ROW_Y}}px; gap: 12px; padding: 0 22px;
-        background: rgba(7,22,43,0.72); border: 1px solid rgba(92,255,138,0.62);
-        font-size: var(--fs-boulder-support); font-weight: 700; color: #eff6fb;
+        background: rgba(var(--panel-boulder-rgb),0.72); border: 1px solid rgba(var(--contact-on-rgb),0.62);
+        font-size: var(--fs-boulder-support); font-weight: 700; color: rgb(var(--text-rgb));
       }
-      #support .dot { width: 14px; height: 14px; border-radius: 50%; background: #5cff8a; flex: none; }
+      #support .dot { width: 14px; height: 14px; border-radius: 50%; background: rgb(var(--contact-on-rgb)); flex: none; }
       #speed {
         right: {{MARGIN_X}}px; top: {{ROW_Y}}px; width: 360px; justify-content: center; gap: 14px; padding: 0 20px;
-        background: rgba(8,13,20,0.72); border: 1px solid rgba(255,255,255,0.14);
-        font-size: var(--fs-b); color: #cfe1ee;
+        background: rgba(var(--panel-rgb),0.72); border: 1px solid rgba(var(--text-rgb),0.14);
+        font-size: var(--fs-b); color: rgb(var(--muted-rgb));
       }
       #speed.hidden { display: none; }
-      #speed-v { font-weight: 700; color: #ffd35c; padding-left: 14px; border-left: 1px solid rgba(255,255,255,0.18); }
+      #speed-v { font-weight: 700; color: rgb(var(--force-rgb)); padding-left: 14px; border-left: 1px solid rgba(var(--text-rgb),0.18); }
       .principle { position: absolute; }
       .principle-in {
-        padding: 20px 30px; border-radius: 16px; background: rgba(7,22,43,0.91);
-        border: 2px solid rgba(92,228,255,0.67); border-left: 10px solid #5ce4ff;
+        padding: 20px 30px; border-radius: 16px; background: rgba(var(--panel-boulder-rgb),0.91);
+        border: 2px solid rgba(var(--motion-rgb),0.67); border-left: 10px solid rgb(var(--motion-rgb));
       }
-      .pr-t { font-size: var(--fs-boulder-principle); font-weight: 700; line-height: 50px; color: #f5fafd; white-space: nowrap; }
-      .pr-c { font-size: var(--fs-b); line-height: 34px; color: rgba(186,208,224,0.96); white-space: nowrap; }
+      .pr-t { font-size: var(--fs-boulder-principle); font-weight: 700; line-height: 50px; color: rgb(var(--text-rgb)); white-space: nowrap; }
+      .pr-c { font-size: var(--fs-b); line-height: 34px; color: rgba(var(--muted-rgb),0.96); white-space: nowrap; }
     </style>
   </head>
   <body>
@@ -100,6 +101,11 @@
       const D = window.__EXPL;
       const T = D.tokens;
       const tokenStyle = document.documentElement.style;
+      for (const [name, hex] of Object.entries(T.palette)) {
+        const raw = hex.slice(1);
+        const channels = [0, 2, 4].map((offset) => parseInt(raw.slice(offset, offset + 2), 16)).join(",");
+        tokenStyle.setProperty("--" + name.replace(/_/g, "-") + "-rgb", channels);
+      }
       tokenStyle.setProperty("--fs-boulder-title", T.typography.boulder_title + "px");
       tokenStyle.setProperty("--fs-boulder-principle", T.typography.boulder_principle + "px");
       tokenStyle.setProperty("--fs-boulder-support", T.typography.boulder_support + "px");
@@ -136,7 +142,7 @@
         for (const r of a.moves || []) if (fi >= r[0] && fi <= r[1]) return [r[2], r[3]];
         return a.home;
       }
-      // 箭头 = 深色描边打底 + 彩色线与头部；头部 35×20（随 arrow_scale），线宽 13（随 arrow_scale）
+      // 箭头 = 深色描边打底 + 彩色线与头部；头部与线宽均由 tokens 驱动
       function drawArrow(e, p0, tip, a) {
         const dx = tip[0] - p0[0], dy = tip[1] - p0[1], len = Math.hypot(dx, dy);
         const show = len >= 1 ? 1 : 0;
@@ -195,7 +201,7 @@
           : (beat.beat === "tail" ? "结束定格" : "定格");
         if (spd !== lastSpd) {
           lastSpd = spd; spdEl.textContent = spd;
-          spdEl.style.color = beat.mode === "play" ? "#ffd35c" : "#7fd8ff";
+          spdEl.style.color = beat.mode === "play" ? T.palette.force : T.palette.motion;
         }
       }
 

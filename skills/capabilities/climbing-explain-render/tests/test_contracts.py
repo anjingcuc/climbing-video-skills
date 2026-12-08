@@ -31,6 +31,13 @@ class DesignTokenTests(unittest.TestCase):
         overlap_h = min(tiles["bottom"], bar["bottom"]) - max(tiles["top"], bar["top"])
         self.assertTrue(overlap_w <= 0 or overlap_h <= 0)
 
+    def test_boulder_template_has_no_second_palette_or_arrow_width(self):
+        template = (SKILL / "assets" / "explainer_boulder_template.html").read_text(encoding="utf-8")
+        self.assertNotRegex(template, r"#[0-9a-fA-F]{6}\b")
+        self.assertNotIn("--aw: 13px", template)
+        self.assertIn("T.palette", template)
+        self.assertIn("{{BOULDER_ARROW_LINE}}", template)
+
     def test_reference_and_templates_consume_the_same_token_file(self):
         reference = (SKILL / "references" / "design-tokens.md").read_text(encoding="utf-8")
         self.assertIn("assets/tokens.json", reference)

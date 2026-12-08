@@ -3,7 +3,7 @@
 
 用法：python annotate.py <annotations.aligned.json> --holds <holds.json>
        --biomech <biomech.json> --contacts <contacts.jsonl>
-       --output <draft/overlay_plan.json> --assets-dir <draft/assets> [--font 字库]
+       --output <draft/overlay_plan.json> --assets-dir <draft/assets> --tokens <tokens.json> [--font 字库]
 
 只拼装标注规则，不 import 其它技能。视觉口径见 references/boulder-style.md；
 讲解段的逐帧 boulder 渲染仍归 climbing-explain-render。
@@ -22,12 +22,9 @@ from PIL import Image, ImageDraw, ImageFont
 import label_placement as labels
 
 W, H = 1080, 1920
-AMBER = (255, 211, 92)
-CYAN = (92, 228, 255)
-GREEN = (92, 255, 138)
-WHITE = (239, 246, 251)
-MUTED = (190, 210, 224)
-INK = (7, 22, 43)
+AMBER = CYAN = GREEN = WHITE = MUTED = INK = PANEL = HALO = None
+ARROW_W = None
+TYPOGRAPHY = {}
 LIMBS = ("lh", "rh", "lf", "rf")
 LIMB_CN = {"lh": "左手", "rh": "右手", "lf": "左脚", "rf": "右脚"}
 PAGE_RE = re.compile(r"(?<![A-Za-z])(?:pp?\.?\s*\d+|第\s*\d+(?:\s*[-–~]\s*\d+)?\s*页|页\s*\d+)", re.I)
@@ -38,7 +35,30 @@ class AnnotationError(ValueError):
     """标注与证据不一致，不能出图。"""
 
 
+def configure_tokens(path):
+    document = json.loads(Path(path).read_text(encoding="utf-8"))
+    if document.get("schema") != "climbing_design_tokens_v1":
+        raise AnnotationError("--tokens 必须是 climbing_design_tokens_v1")
+
+    def rgb(name):
+        value = document["palette"][name]
+        if not re.fullmatch(r"#[0-9a-fA-F]{6}", value):
+            raise AnnotationError("tokens 色值必须是 #RRGGBB：%s" % name)
+        return tuple(int(value[index:index + 2], 16) for index in (1, 3, 5))
+
+    global AMBER, CYAN, GREEN, WHITE, MUTED, INK, PANEL, HALO, ARROW_W
+    AMBER, CYAN, GREEN = rgb("force"), rgb("motion"), rgb("contact_on")
+    WHITE, MUTED = rgb("text"), rgb("muted")
+    INK, PANEL, HALO = rgb("panel_boulder"), rgb("panel"), rgb("halo")
+    TYPOGRAPHY.clear()
+    TYPOGRAPHY.update(document["typography"])
+    ARROW_W = int(round(float(TYPOGRAPHY["boulder_arrow_line"])))
+    _FONTS.clear()
+
+
 def font(size, bold=True, preferred=None):
+    if isinstance(size, str):
+        size = int(TYPOGRAPHY[size])
     key = (size, bold, preferred)
     if key in _FONTS:
         return _FONTS[key]
@@ -124,14 +144,15 @@ def nearest_outline(hold, target):
     return min(candidates, key=lambda p: (p[0] - target[0]) ** 2 + (p[1] - target[1]) ** 2)
 
 
-def draw_arrow(draw, p0, p1, color, width=13):
+def draw_arrow(draw, p0, p1, color, width=None):
+    width = ARROW_W if width is None else width
     dx, dy = p1[0] - p0[0], p1[1] - p0[1]
     length = math.hypot(dx, dy)
     if length < 1:
         return
     ux, uy = dx / length, dy / length
     neck = (p1[0] - ux * 35, p1[1] - uy * 35)
-    draw.line((p0, neck), fill=(4, 8, 14, 220), width=width + 12)
+    draw.line((p0, neck), fill=HALO + (220,), width=width + 12)
     draw.line((p0, neck), fill=color + (255,), width=width)
     px, py = -uy * 20, ux * 20
     draw.polygon([p1, (neck[0] + px, neck[1] + py),
@@ -154,7 +175,7 @@ def draw_highlight(draw, spec, book, view):
 
 def draw_prompt(draw, spec, preferred_font):
     title, sub = spec["label"], spec.get("sub", "")
-    f_title, f_sub = font(62, True, preferred_font), font(24, False, preferred_font)
+    f_title, f_sub = font("boulder_title", True, preferred_font), font("secondary", False, preferred_font)
     width = min(560, max(360, int(draw.textlength(title, font=f_title) + 76)))
     x0, y0, x1, y1 = W - 48 - width, 48, W - 48, 166
     draw.rounded_rectangle((x0, y0, x1, y1), radius=18, fill=INK + (220,), outline=AMBER + (180,), width=2)
@@ -181,7 +202,7 @@ def draw_principle(draw, spec, preferred_font):
     citation = spec["citation"].strip()
     if citation != "通用生物力学" and not PAGE_RE.search(citation):
         raise AnnotationError("principle %s 的 citation 没有书页，也不是通用生物力学" % spec["id"])
-    f_text, f_cite = font(38, True, preferred_font), font(24, False, preferred_font)
+    f_text, f_cite = font("boulder_principle", True, preferred_font), font("secondary", False, preferred_font)
     lines = wrap_text(draw, spec["text"], f_text, 900)
     height = int(42 + len(lines) * 50 + 34)
     draw.rounded_rectangle((48, 180, W - 48, 180 + height), radius=16,
@@ -251,7 +272,7 @@ def arrow_geometry(spec, book, biomech, view, mid):
 def draw_arrow_label(image, draw, spec, p0, p1, book, biomech, view, mid, preferred_font, color=None):
     if not spec.get("label"):
         return
-    f = font(30, True, preferred_font)
+    f = font("primary", True, preferred_font)
     width = draw.textlength(spec["label"], font=f) + 34
     size = width, 54
     anchor = (p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2
@@ -265,7 +286,7 @@ def draw_arrow_label(image, draw, spec, p0, p1, book, biomech, view, mid, prefer
         raise AnnotationError("arrow %s 的标签无法避开人物与所说明岩点" % spec["id"])
     color = color or (CYAN if spec.get("motion") else AMBER)
     draw.text(centre, spec["label"], font=f, fill=color + (255,), anchor="mm",
-              stroke_width=5, stroke_fill=(6, 10, 16, 235))
+              stroke_width=5, stroke_fill=PANEL + (235,))
 
 
 def opposing_feet(spec, contacts):
@@ -348,8 +369,8 @@ def render_tension(image, draw, spec, biomech, contacts, view, mid, preferred_fo
     distance = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
     if distance < 1:
         return None
-    color = (255, 236, 153)
-    draw.line((p0, p1), fill=(4, 8, 14, 220), width=17)
+    color = AMBER
+    draw.line((p0, p1), fill=HALO + (220,), width=17)
     steps = max(1, int(distance / 24))
     for i in range(steps):
         a = i / steps
@@ -359,7 +380,7 @@ def render_tension(image, draw, spec, biomech, contacts, view, mid, preferred_fo
                   fill=color + (255,), width=8)
     for point in (p0, p1):
         draw.ellipse((point[0] - 13, point[1] - 13, point[0] + 13, point[1] + 13),
-                     fill=color + (255,), outline=(4, 8, 14, 230), width=3)
+                     fill=color + (255,), outline=HALO + (230,), width=3)
     if spec.get("label"):
         draw_arrow_label(image, draw, spec, p0, p1, {}, biomech, view, mid, preferred_font, color)
     record = {"id": spec["_uid"], "kind": "tension",
@@ -402,17 +423,17 @@ def draw_support(draw, frame, preferred_font):
     draw.rounded_rectangle((x0, y0, x1, y1), radius=16, fill=INK + (220,),
                            outline=GREEN + (180,), width=2)
     draw.text((x0 + 22, y0 + 39), "%d 点支撑" % count,
-              font=font(30, True, preferred_font), fill=WHITE + (255,), anchor="lm")
+              font=font("primary", True, preferred_font), fill=WHITE + (255,), anchor="lm")
     draw.text((x0 + 22, y0 + 82), "接触 / 离开 / 未知",
-              font=font(21, False, preferred_font), fill=MUTED + (255,), anchor="lm")
+              font=font("secondary", False, preferred_font), fill=MUTED + (255,), anchor="lm")
     for i, limb in enumerate(LIMBS):
         cx, cy = x0 + 260 + (i % 2) * 74, y0 + 34 + (i // 2) * 54
         status = (frame.get(limb) or {}).get("status")
-        color = GREEN if status == "on" else AMBER if status == "off" else (150, 165, 180)
+        color = GREEN if status == "on" else AMBER if status == "off" else MUTED
         draw.ellipse((cx - 10, cy - 10, cx + 10, cy + 10), outline=color + (255,), width=3)
         if status == "on":
             draw.ellipse((cx - 7, cy - 7, cx + 7, cy + 7), fill=color + (255,))
-        draw.text((cx + 18, cy), LIMB_CN[limb], font=font(20, False, preferred_font),
+        draw.text((cx + 18, cy), LIMB_CN[limb], font=font("secondary", False, preferred_font),
                   fill=color + (255,), anchor="lm")
     return count
 
@@ -427,7 +448,7 @@ def draw_flow(draw, spec, biomech, view, mid):
     total = len(points) - 1
     for i, (p0, p1) in enumerate(zip(points, points[1:])):
         width = max(3, int(round(44 * (1 - .7 * i / total))))
-        draw.line((p0, p1), fill=(4, 8, 14, 150), width=width + 5)
+        draw.line((p0, p1), fill=HALO + (150,), width=width + 5)
         draw.line((p0, p1), fill=CYAN + (180,), width=width)
     draw_arrow(draw, points[-2], points[-1], CYAN, width=7)
 
@@ -441,7 +462,7 @@ def draw_legend(draw, active, preferred_font):
     principles = [s for s in active if s["_kind"] == "principle"]
     y0 = 180
     if principles:
-        f_text = font(38, True, preferred_font)
+        f_text = font("boulder_principle", True, preferred_font)
         y0 = max(180 + int(42 + len(wrap_text(draw, s["text"], f_text, 900)) * 50 + 34) + 14
                  for s in principles)
     width, height = 510, 20 + 44 * len(kinds)
@@ -452,9 +473,9 @@ def draw_legend(draw, active, preferred_font):
              "tension": "张力 · 手脚对抗"}
     for row, kind in enumerate(kinds):
         y = y0 + 32 + row * 44
-        color = CYAN if kind != "tension" else (255, 236, 153)
+        color = CYAN if kind != "tension" else AMBER
         draw.line((x0 + 20, y, x0 + 64, y), fill=color + (255,), width=6)
-        draw.text((x0 + 82, y), names[kind], font=font(23, True, preferred_font),
+        draw.text((x0 + 82, y), names[kind], font=font("secondary", True, preferred_font),
                   fill=WHITE + (255,), anchor="lm")
 
 
@@ -554,9 +575,11 @@ def main(argv=None):
     parser.add_argument("--contacts", required=True)
     parser.add_argument("--output", required=True)
     parser.add_argument("--assets-dir", required=True)
+    parser.add_argument("--tokens", required=True, help="climbing-explain-render 的 assets/tokens.json")
     parser.add_argument("--font", default=None)
     args = parser.parse_args(argv)
     try:
+        configure_tokens(args.tokens)
         notes = json.loads(Path(args.annotations).read_text(encoding="utf-8"))
         holds = json.loads(Path(args.holds).read_text(encoding="utf-8"))
         biomech = json.loads(Path(args.biomech).read_text(encoding="utf-8"))

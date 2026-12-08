@@ -36,7 +36,7 @@
 | flow.contact | t0/t1，可选 id | N 点只数 on；off 与 unknown 分开显示，unknown 不算离开 |
 | flow.principle | id、t0/t1、text、citation | citation 必须带页码；无书源覆盖只能写「通用生物力学」 |
 
-同一句既有发力又有位移时拆两条。force 用琥珀实线，motion 用青色箭头；facing 的 push 用琥珀，其余抓握用青色；tension 用浅金虚线；流动带用青色并配「力量流动 · 重心轨迹」图例。力线宽 13，箭头头部 35×20，深描边，与 boulder 样式一致。
+同一句既有发力又有位移时拆两条。force/facing push/tension 使用 tokens 的 force，motion、其它抓握与流动带使用 motion，流动带配「力量流动 · 重心轨迹」图例。色板、字号与箭头线宽由 `annotate.py --tokens` 指定文件唯一决定，入口不再复制 hex、像素字号或线宽。
 
 ## 视觉与版面
 

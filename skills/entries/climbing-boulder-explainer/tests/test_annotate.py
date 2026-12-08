@@ -12,6 +12,7 @@ from PIL import Image
 
 SKILL = Path(__file__).resolve().parents[1]
 SCRIPT = SKILL / "scripts" / "annotate.py"
+TOKENS = SKILL.parents[1] / "capabilities" / "climbing-explain-render" / "assets" / "tokens.json"
 
 
 class AnnotateCliTest(unittest.TestCase):
@@ -51,13 +52,13 @@ class AnnotateCliTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def run_cli(self, annotations):
+    def run_cli(self, annotations, tokens=TOKENS):
         self.annotations.write_text(json.dumps(annotations, ensure_ascii=False), encoding="utf-8")
         return subprocess.run([
             sys.executable, str(SCRIPT), str(self.annotations),
             "--holds", str(self.holds), "--biomech", str(self.biomech),
             "--contacts", str(self.contacts), "--output", str(self.output),
-            "--assets-dir", str(self.root / "assets"),
+            "--assets-dir", str(self.root / "assets"), "--tokens", str(tokens),
         ], capture_output=True, text=True)
 
     def test_composites_atomic_windows_and_records_outline_arrow_geometry(self):
@@ -85,6 +86,29 @@ class AnnotateCliTest(unittest.TestCase):
         with Image.open(clip["image"]["path"]) as image:
             self.assertEqual(image.size, (1080, 1920))
             self.assertIsNotNone(image.getbbox())
+
+    def test_external_tokens_drive_annotation_palette_and_arrow_width(self):
+        custom = json.loads(TOKENS.read_text(encoding="utf-8"))
+        custom["palette"]["force"] = "#010203"
+        custom["typography"]["boulder_arrow_line"] = 19
+        custom_path = self.root / "tokens.json"
+        custom_path.write_text(json.dumps(custom), encoding="utf-8")
+        result = self.run_cli({
+            "schema": "climbing_boulder_annotations_v1", "route_id": "black-v3", "src": "v01",
+            "arrows": [{"id": "token_arrow", "t0": 10.0, "t1": 11.2,
+                        "force": {"from_hold": 57, "to_hold": 63}}],
+        }, tokens=custom_path)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        plan = json.loads(self.output.read_text(encoding="utf-8"))
+        found = False
+        for clip in plan["clips"]:
+            with Image.open(clip["image"]["path"]) as image:
+                found = found or any(pixel[:3] == (1, 2, 3) for pixel in image.getdata())
+        self.assertTrue(found, "PNG 应使用外部 tokens 的 force=#010203")
+        source = SCRIPT.read_text(encoding="utf-8")
+        self.assertNotIn("AMBER = (255, 211, 92)", source)
+        self.assertNotIn("def draw_arrow(draw, p0, p1, color, width=13)", source)
+        self.assertIn("boulder_arrow_line", source)
 
     def test_motion_arrow_uses_real_displacement_from_window_start(self):
         doc = json.loads(self.biomech.read_text(encoding="utf-8"))
