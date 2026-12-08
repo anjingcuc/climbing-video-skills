@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import argparse
+import json
+import os
 from pathlib import Path
+import re
 import sys
 
 
@@ -18,15 +21,93 @@ class CaptionMotionError(Exception):
         self.code = code
 
 
+TIME = r"(\d{2}):(\d{2}):(\d{2})[,.](\d{3})"
+TIMECODE = re.compile(r"^" + TIME + r"\s*-->\s*" + TIME + r"$")
+
+
+def seconds(match: re.Match[str], offset: int = 0) -> float:
+    hour, minute, second, millisecond = (int(match.group(offset + index)) for index in range(1, 5))
+    return round(hour * 3600 + minute * 60 + second + millisecond / 1000, 3)
+
+
+def parse_srt(text: str, duration: float) -> list[dict]:
+    captions = []
+    for block in re.split(r"\r?\n\s*\r?\n", text.strip()):
+        lines = block.strip().splitlines()
+        if len(lines) < 3 or not lines[0].strip().isdigit():
+            raise CaptionMotionError(EXIT_INVALID, "带时间码字幕不是合规 SRT")
+        match = TIMECODE.match(lines[1].strip())
+        if not match:
+            raise CaptionMotionError(EXIT_INVALID, "字幕条缺少合规时间码：" + lines[0].strip())
+        start, end = seconds(match), seconds(match, 4)
+        if end <= start:
+            raise CaptionMotionError(EXIT_INVALID, "字幕条结束时间必须晚于开始时间：" + lines[0].strip())
+        captions.append({
+            "idx": int(lines[0].strip()), "start": start,
+            "end": min(end, duration), "text": "\n".join(lines[2:]).strip(),
+        })
+    if not captions:
+        raise CaptionMotionError(EXIT_INVALID, "带时间码字幕没有任何字幕条")
+    return captions
+
+
+def project_path(project: Path, path: Path) -> str:
+    try:
+        return path.resolve().relative_to(project.resolve()).as_posix()
+    except ValueError as error:
+        raise CaptionMotionError(EXIT_INVALID, f"输入必须放在项目目录内：{path}") from error
+
+
+def media_for(video: Path) -> dict:
+    identity = video.parent / "identity.json"
+    if not identity.is_file():
+        raise CaptionMotionError(EXIT_MISSING, "视频缺身份记录；先调用 climbing-media-prep copy")
+    try:
+        records = json.loads(identity.read_text(encoding="utf-8"))
+    except ValueError as error:
+        raise CaptionMotionError(EXIT_INVALID, f"身份记录不是合法 JSON：{error}") from error
+    for record in records if isinstance(records, list) else []:
+        if os.path.normcase(str(record.get("local_copy"))) != os.path.normcase(str(video.resolve())):
+            continue
+        if record.get("match") is True and isinstance(record.get("media"), dict):
+            return record["media"]
+    raise CaptionMotionError(EXIT_INVALID, "身份记录没有这份本地副本的已核对媒体描述")
+
+
+def write_json(path: Path, document: object) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(json.dumps(document, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    temporary.replace(path)
+
+
 def cmd_prepare(args: argparse.Namespace) -> int:
-    prerequisites = (
-        ("视频", Path(args.video)),
-        ("带时间码字幕", Path(args.subtitles)),
-        ("设计方案", Path(args.design)),
-    )
+    project = Path(args.project)
+    video, subtitles, design = Path(args.video), Path(args.subtitles), Path(args.design)
+    prerequisites = (("视频", video), ("带时间码字幕", subtitles), ("设计方案", design))
     missing = [label for label, path in prerequisites if not path.is_file()]
     if missing:
         raise CaptionMotionError(EXIT_MISSING, "缺少前置，不起跑：" + "、".join(missing))
+    media = media_for(video)
+    duration, fps = float(media["duration"]), float(media["fps"])
+    captions = parse_srt(subtitles.read_text(encoding="utf-8-sig"), duration)
+    output_dir = project / "work" / "caption-motion"
+    manifest = {
+        "schema": "climbing_caption_motion_manifest_v1",
+        "video": project_path(project, video),
+        "subtitles": project_path(project, subtitles),
+        "design": project_path(project, design),
+        "captions": "work/caption-motion/captions.json",
+        "plan": "work/caption-motion/PLAN.md",
+        "generator": "work/caption-motion/build.mjs",
+        "composition": "work/caption-motion/public/index.html",
+        "duration": duration,
+        "fps": fps,
+        "caption_count": len(captions),
+    }
+    write_json(output_dir / "captions.json", captions)
+    write_json(output_dir / "manifest.json", manifest)
+    print(json.dumps(manifest, ensure_ascii=False, indent=2))
     return 0
 
 

@@ -43,6 +43,56 @@ class CaptionMotionCliTest(unittest.TestCase):
                 self.assertIn(label, result.stderr)
             self.assertFalse((project / "work" / "caption-motion" / "captions.json").exists())
             self.assertFalse((project / "work" / "caption-motion" / "manifest.json").exists())
+    def test_prepare_parses_srt_and_writes_project_manifest(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary) / "caption-smoke-1208"
+            video = project / "assets" / "source.mp4"
+            subtitles = project / "subs" / "subtitles.srt"
+            design = project / "work" / "caption-motion" / "design.md"
+            video.parent.mkdir(parents=True)
+            subtitles.parent.mkdir(parents=True)
+            design.parent.mkdir(parents=True)
+            video.write_bytes(b"fixture video bytes")
+            design.write_text("# 设计方案\n色彩、字级、四级字幕、六动效与安全区。\n", encoding="utf-8")
+            subtitles.write_text(
+                "1\n00:00:00,000 --> 00:00:01,200\n反提起步\n\n"
+                "2\n00:00:01,200 --> 00:00:03,500\n交叉脚\n",
+                encoding="utf-8",
+            )
+            (project / "assets" / "identity.json").write_text(json.dumps([{
+                "local_copy": str(video.resolve()),
+                "match": True,
+                "media": {
+                    "path": str(video.resolve()), "sha256": "0" * 64,
+                    "duration": 3.0, "width": 1080, "height": 1920, "fps": 30.0,
+                },
+            }]), encoding="utf-8")
+
+            result = self.run_cli(
+                "prepare", "--project", project, "--video", video,
+                "--subtitles", subtitles, "--design", design,
+            )
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            captions = json.loads((design.parent / "captions.json").read_text(encoding="utf-8"))
+            self.assertEqual(captions, [
+                {"idx": 1, "start": 0.0, "end": 1.2, "text": "反提起步"},
+                {"idx": 2, "start": 1.2, "end": 3.0, "text": "交叉脚"},
+            ])
+            manifest = json.loads((design.parent / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest, {
+                "schema": "climbing_caption_motion_manifest_v1",
+                "video": "assets/source.mp4",
+                "subtitles": "subs/subtitles.srt",
+                "design": "work/caption-motion/design.md",
+                "captions": "work/caption-motion/captions.json",
+                "plan": "work/caption-motion/PLAN.md",
+                "generator": "work/caption-motion/build.mjs",
+                "composition": "work/caption-motion/public/index.html",
+                "duration": 3.0,
+                "fps": 30.0,
+                "caption_count": 2,
+            })
 
 
 if __name__ == "__main__":
