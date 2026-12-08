@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "climbing-difficulty-explainer/contracts/readline_audit.schema.json",
+  "title": "读线段审计",
+  "description": "读线段交集、基线原色与实际编码帧数的审计；只有全部检查通过才写出 passed=true。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "status", "passed", "reveal_count", "render_event_count", "off_route_hold_ids", "checks"],
+  "properties": {
+    "schema": {"const": "climbing_readline_audit_v1"},
+    "status": {"const": "ok"},
+    "passed": {"const": true},
+    "reveal_count": {"type": "integer", "minimum": 1},
+    "render_event_count": {"type": "integer", "minimum": 1},
+    "off_route_hold_ids": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"type": "integer", "minimum": 0}
+    },
+    "checks": {
+      "type": "array",
+      "minItems": 4,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["gate", "status"],
+        "properties": {
+          "gate": {"type": "string", "minLength": 1},
+          "status": {"const": "pass"},
+          "frames": {"type": "integer", "minimum": 1},
+          "fps": {"type": "number", "exclusiveMinimum": 0},
+          "hold_ids": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {"type": "integer", "minimum": 0}
+          }
+        }
+      }
+    }
+  }
+}
