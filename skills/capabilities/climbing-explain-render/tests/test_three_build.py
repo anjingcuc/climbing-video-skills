@@ -72,6 +72,11 @@ class ThreeBuildCliTests(unittest.TestCase):
                              "loaders/GLTFLoader.js", "utils/BufferGeometryUtils.js", "glb_runtime.js", "scene_visuals.js"):
                 self.assertTrue((out / relative).is_file(), relative)
             self.assertEqual((out / "scene_assets" / "character.glb").read_bytes(), b"glTF-character")
+            html = (out / "index.html").read_text(encoding="utf-8")
+            self.assertIn("window.__CLIMBING_TOKENS__", html)
+            self.assertIn("#080d14", html)
+            self.assertIn("const PAL = window.__CLIMBING_TOKENS__.palette", html)
+            self.assertNotIn("{{", html)
             manifest = json.loads((out / "glb_manifest.json").read_text(encoding="utf-8"))
             schema = json.loads((SKILL / "contracts" / "glb_manifest.schema.json").read_text(encoding="utf-8"))
             jsonschema.Draft202012Validator(schema).validate(manifest)

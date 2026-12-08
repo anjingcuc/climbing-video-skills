@@ -28,6 +28,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 GSAP_LOCAL = HERE.parent / "assets" / "gsap.min.js"   # bundled, offline-safe
 GSAP_CDN = "https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"
+TOKENS = json.loads((HERE.parent / "assets" / "tokens.json").read_text(encoding="utf-8"))
 
 # 1080x1920 base grid: play area between the title zone and the step zone
 STAGE = (60, 310, 1020, 1400)
@@ -378,6 +379,7 @@ def build_data(analysis, crux, principle, speed, hold_s, pad, cues_in=None,
                  "route_color": (holds_data or {}).get("color", "orange"),
                  "wall_tilt_deg": scene_wall.get("tilt_deg", 0.0)},
         "stage": {"x0": STAGE[0], "y0": STAGE[1], "x1": STAGE[2], "y1": STAGE[3]},
+        "tokens": TOKENS,
         "holds": [stage_hold(h) for h in holds_src],
         "context_holds": [stage_hold(h, context=True) for h in context_src],
         "frames": fdat,

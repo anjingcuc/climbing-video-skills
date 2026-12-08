@@ -6,15 +6,21 @@
   <title>{{TITLE_ZH}} · 难点拆解</title>
   <style>
     * { box-sizing: border-box; }
+    :root {
+      --panel: {{PANEL}}; --text: {{TEXT}}; --muted: {{MUTED}}; --hold: {{HOLD}};
+      --force: {{FORCE}}; --motion: {{MOTION}}; --contact-on: {{CONTACT_ON}}; --torque: {{TORQUE}};
+      --primary: {{PRIMARY}}px; --secondary: {{SECONDARY}}px; --title-size: {{TITLE_SIZE}}px;
+      --principle-size: {{PRINCIPLE_SIZE}}px; --support-size: {{SUPPORT_SIZE}}px;
+    }
     @font-face { font-family: "Microsoft YaHei"; src: local("Microsoft YaHei"); }
     @font-face { font-family: "PingFang SC"; src: local("PingFang SC"); }
     @font-face { font-family: "Noto Sans SC"; src: local("Noto Sans SC"); }
     html, body { margin: 0; width: 1080px; height: 1920px; overflow: hidden;
-      background: #0d1420; }
+      background: var(--panel); }
     body { font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", Arial, sans-serif;
-      color: #f3f6fa; }
+      color: var(--text); }
     #root { position: relative; width: 1080px; height: 1920px; overflow: hidden;
-      background: #0d1420; }
+      background: var(--panel); }
     #gl { position: absolute; inset: 0; display: block; width: 1080px; height: 1920px; }
     .clip { position: absolute; pointer-events: none; }
     .panel { background: rgba(12, 21, 32, .94); border: 1px solid rgba(151, 177, 199, .30);
@@ -26,48 +32,48 @@
       border-bottom: 1px solid rgba(255, 166, 82, .36); border-radius: 0 0 24px 24px; }
     #title-kicker { display: inline-block; padding: 7px 20px; border-radius: 999px;
       color: #ffd2a1; background: rgba(255, 151, 65, .12); border: 1px solid rgba(255, 171, 91, .48);
-      font-size: 28px; font-weight: 700; letter-spacing: 6px; }
-    #title-zh { margin: 10px 0 5px; color: #f7f4ef; font-size: 60px; line-height: 1.15;
+      font-size: var(--secondary); font-weight: 700; letter-spacing: 6px; }
+    #title-zh { margin: 10px 0 5px; color: #f7f4ef; font-size: var(--title-size); line-height: 1.15;
       font-weight: 800; letter-spacing: 3px; }
-    #title-en { color: #b7c7d6; font-size: 28px; line-height: 1.3; letter-spacing: 2px; }
+    #title-en { color: #b7c7d6; font-size: var(--secondary); line-height: 1.3; letter-spacing: 2px; }
     #title-principle { display: inline-block; margin-top: 8px; color: #ffe0b7;
-      font-size: 30px; line-height: 1.35; font-weight: 700; }
+      font-size: var(--primary); line-height: 1.35; font-weight: 700; }
 
     #legend { left: 54px; right: 54px; top: 286px; z-index: 8; }
     #legend .inner { display: flex; justify-content: center; align-items: center; gap: 22px;
       padding: 12px 18px; border-radius: 14px; background: rgba(10, 17, 27, .86);
-      color: #e1eaf2; font-size: 28px; white-space: nowrap; }
+      color: #e1eaf2; font-size: var(--secondary); white-space: nowrap; }
     .swatch { display: inline-block; width: 19px; height: 19px; margin-right: 8px;
       border-radius: 50%; vertical-align: -2px; }
-    .swatch.hold { background: #ed9148; } .swatch.com { background: #ffbf54; }
-    .swatch.support { background: #3ce0ff; } .swatch.contact { border: 3px solid #fff0c7; }
+    .swatch.hold { background: var(--hold); } .swatch.com { background: var(--force); }
+    .swatch.support { background: var(--motion); } .swatch.contact { border: 3px solid #fff0c7; }
 
     #shot-caption { left: 120px; right: 120px; top: 354px; z-index: 9; text-align: center; }
     #shot-caption .inner { display: inline-block; max-width: 840px; padding: 10px 24px;
       border-radius: 12px; background: rgba(10, 20, 30, .90); border: 1px solid rgba(60, 224, 255, .55);
-      color: #b9f2ff; font-size: 30px; line-height: 1.35; font-weight: 700; opacity: 0; }
+      color: #b9f2ff; font-size: var(--primary); line-height: 1.35; font-weight: 700; opacity: 0; }
 
     #contact-bar { left: 60px; right: 60px; top: 1362px; z-index: 8; }
     #contact-bar .inner { min-height: 62px; display: flex; align-items: center; justify-content: space-between;
       gap: 18px; padding: 13px 22px; border-radius: 14px; background: rgba(9, 17, 27, .90);
-      border: 1px solid rgba(255, 255, 255, .12); color: #edf4f8; font-size: 28px; line-height: 1.3; }
+      border: 1px solid rgba(255, 255, 255, .12); color: #edf4f8; font-size: var(--secondary); line-height: 1.3; }
     #grip-hint { flex: none; color: #ffd39f; font-weight: 700; opacity: 0; }
 
     .step-card { left: 60px; right: 60px; bottom: 190px; z-index: 9; }
     .step-card .inner { display: flex; align-items: center; gap: 26px; min-height: 126px;
-      padding: 25px 34px; border-left: 8px solid #ed9148; opacity: 0; }
+      padding: 25px 34px; border-left: 8px solid var(--hold); opacity: 0; }
     .step-no { flex: none; display: flex; align-items: center; justify-content: center;
       width: 70px; height: 70px; border-radius: 50%; color: #ffe0bd;
-      background: rgba(237, 145, 72, .15); border: 2px solid #ed9148;
-      font-size: 36px; font-weight: 800; font-variant-numeric: tabular-nums; }
-    .step-title { color: #f4f7fa; font-size: 44px; line-height: 1.25; font-weight: 750;
+      background: rgba(237, 145, 72, .15); border: 2px solid var(--hold);
+      font-size: var(--primary); font-weight: 800; font-variant-numeric: tabular-nums; }
+    .step-title { color: #f4f7fa; font-size: var(--principle-size); line-height: 1.25; font-weight: 750;
       letter-spacing: 2px; }
 
     #dim { inset: 0; z-index: 11; }
     /* 3D 关键瞬间标签：每帧由世界坐标投影定位，随镜头移动 */
     #marks { inset: 0; z-index: 7; }
     .mk { position: absolute; left: 0; top: 0; transform: translate(-50%, -150%); white-space: nowrap;
-      padding: 6px 14px; border-radius: 10px; font-size: 28px; font-weight: 700; line-height: 1.25;
+      padding: 6px 14px; border-radius: 10px; font-size: var(--secondary); font-weight: 700; line-height: 1.25;
       background: rgba(8, 13, 20, .86); border: 1px solid rgba(255, 255, 255, .22); opacity: 0; }
     .mk::after { content: ""; position: absolute; left: 50%; bottom: -9px; width: 2px; height: 9px;
       margin-left: -1px; background: rgba(255, 255, 255, .55); }
@@ -80,16 +86,16 @@
     #principle-card { left: 60px; right: 60px; bottom: 190px; z-index: 12; }
     #principle-card .inner { padding: 34px 40px 30px; text-align: center; opacity: 0;
       border: 1px solid rgba(255, 171, 91, .52); }
-    #principle-card .kicker { color: #ffbd7d; font-size: 28px; font-weight: 700; letter-spacing: 8px; }
-    #principle-text { margin: 16px 0 18px; color: #fff0dc; font-size: 48px; line-height: 1.35;
+    #principle-card .kicker { color: #ffbd7d; font-size: var(--secondary); font-weight: 700; letter-spacing: 8px; }
+    #principle-text { margin: 16px 0 18px; color: #fff0dc; font-size: var(--principle-size); line-height: 1.35;
       font-weight: 800; }
-    #citation { color: #c2d0dc; font-size: 28px; line-height: 1.45; }
+    #citation { color: #c2d0dc; font-size: var(--secondary); line-height: 1.45; }
     #source-note { left: 54px; right: 54px; bottom: 48px; z-index: 13; text-align: center;
-      color: #e2ebf1; font-size: 28px; line-height: 1.4; padding: 10px 16px;
+      color: #e2ebf1; font-size: var(--secondary); line-height: 1.4; padding: 10px 16px;
       border-radius: 12px; background: rgba(8, 13, 20, .90); }
     #fatal { position: absolute; left: 80px; right: 80px; top: 700px; z-index: 30; display: none;
       padding: 32px; background: #301d1d; border: 2px solid #ff9a7b; border-radius: 18px;
-      color: #fff2ed; font-size: 32px; line-height: 1.5; text-align: center; }
+      color: #fff2ed; font-size: var(--primary); line-height: 1.5; text-align: center; }
   </style>
 </head>
 <body>
@@ -151,6 +157,7 @@
 <script type="importmap">
   {"imports":{"three":"./three.module.js"}}
 </script>
+<script>window.__CLIMBING_TOKENS__ = {{TOKENS_JSON}};</script>
 <script src="gsap.min.js"></script>
 <script src="data.js"></script>
 <script src="scene_runtime.js"></script>
@@ -163,6 +170,7 @@ window.THREE = THREE;
 (function () {
   "use strict";
   const D = window.__ANIM_DATA;
+  const PAL = window.__CLIMBING_TOKENS__.palette;
   const $ = id => document.getElementById(id);
   window.__CLIMBING_PREBUILT_GLB__ = false;
   window.__CLIMBING_GLB_ERROR__ = null;
@@ -247,7 +255,7 @@ window.THREE = THREE;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x18232b);
+  scene.background = new THREE.Color(PAL.panel);
   const camera = new THREE.PerspectiveCamera(32, 1080 / 1920, 0.5, 12000);
   scene.add(new THREE.HemisphereLight(0xf3f6f1, 0x26343c, 1.45));
   const keyLight = new THREE.DirectionalLight(0xffe8c9, 2.1);
@@ -454,11 +462,11 @@ window.THREE = THREE;
   const forceArrows = {};
   LIMBS.forEach(limb => {
     const ring = new THREE.Mesh(new THREE.TorusGeometry(limb[1] === "h" ? 29 : 34, 3.2, 10, 42),
-      new THREE.MeshBasicMaterial({color: limb[1] === "h" ? 0xffe2a6 : 0x8eeaff,
+      new THREE.MeshBasicMaterial({color: PAL.contact_on,
         transparent: true, opacity: 0.95, depthWrite: false}));
     ring.visible = false; scene.add(ring); contactRings[limb] = ring;
     const arrow = new THREE.ArrowHelper(new THREE.Vector3(0, 1, 0),
-      new THREE.Vector3(), 58, limb[1] === "h" ? 0xffb454 : 0x5ce4ff, 15, 8);
+      new THREE.Vector3(), 58, limb[1] === "h" ? PAL.force : PAL.motion, 15, 8);
     arrow.visible = false; scene.add(arrow); forceArrows[limb] = arrow;
   });
 
@@ -612,28 +620,28 @@ window.THREE = THREE;
   /* CoM、历史轨迹、真实接触支撑多边形、铅垂线与水平力臂。 */
   const mech = {};
   mech.com = new THREE.Mesh(new THREE.SphereGeometry(13, 20, 16),
-    new THREE.MeshStandardMaterial({color: 0xffbf54, emissive: 0xff9d25, emissiveIntensity: 0.8}));
+    new THREE.MeshStandardMaterial({color: PAL.force, emissive: PAL.force, emissiveIntensity: 0.8}));
   scene.add(mech.com);
   mech.ring = new THREE.Mesh(new THREE.TorusGeometry(23, 2.8, 10, 42),
-    new THREE.MeshBasicMaterial({color: 0xffd27c, transparent: true, opacity: 0.85, depthWrite: false})); scene.add(mech.ring);
+    new THREE.MeshBasicMaterial({color: PAL.force, transparent: true, opacity: 0.85, depthWrite: false})); scene.add(mech.ring);
   const trailN = 42;
   mech.trailGeo = new THREE.BufferGeometry();
   mech.trailGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(trailN * 3), 3));
-  mech.trail = new THREE.Line(mech.trailGeo, new THREE.LineBasicMaterial({color: 0xffbf54, transparent: true, opacity: 0.58})); scene.add(mech.trail);
+  mech.trail = new THREE.Line(mech.trailGeo, new THREE.LineBasicMaterial({color: PAL.force, transparent: true, opacity: 0.58})); scene.add(mech.trail);
   mech.fillGeo = new THREE.BufferGeometry();
   mech.fillGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(18), 3));
-  mech.fill = new THREE.Mesh(mech.fillGeo, new THREE.MeshBasicMaterial({color: 0x3ce0ff,
+  mech.fill = new THREE.Mesh(mech.fillGeo, new THREE.MeshBasicMaterial({color: PAL.motion,
     transparent: true, opacity: 0.11, side: THREE.DoubleSide, depthWrite: false})); scene.add(mech.fill);
   mech.edgeGeo = new THREE.BufferGeometry();
   mech.edgeGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(12), 3));
-  mech.edge = new THREE.LineLoop(mech.edgeGeo, new THREE.LineBasicMaterial({color: 0x3ce0ff,
+  mech.edge = new THREE.LineLoop(mech.edgeGeo, new THREE.LineBasicMaterial({color: PAL.motion,
     transparent: true, opacity: 0.88})); scene.add(mech.edge);
   mech.plumbGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
   mech.plumb = new THREE.Line(mech.plumbGeo, new THREE.LineDashedMaterial({color: 0xe8f0f5,
     dashSize: 17, gapSize: 13, transparent: true, opacity: 0.64})); scene.add(mech.plumb);
   mech.armGeo = new THREE.BufferGeometry();
   mech.armGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(18), 3));
-  mech.arm = new THREE.LineSegments(mech.armGeo, new THREE.LineBasicMaterial({color: 0xff9a5c,
+  mech.arm = new THREE.LineSegments(mech.armGeo, new THREE.LineBasicMaterial({color: PAL.torque,
     transparent: true, opacity: 0.95})); scene.add(mech.arm);
   const mechObjects = [mech.com, mech.ring, mech.trail, mech.fill, mech.edge, mech.plumb, mech.arm];
   const reportedGeometry = new Set();
@@ -756,9 +764,9 @@ window.THREE = THREE;
     for (let i = iCrouch; i <= Math.min(NF - 1, iApex + 12); i++)
       if (comXs(i) != null) arcPts.push(new THREE.Vector3(comXs(i), comYs(i), 26));
     dyn.arc = new THREE.Line(new THREE.BufferGeometry().setFromPoints(arcPts),
-      new THREE.LineDashedMaterial({color: 0xffbf54, dashSize: 12, gapSize: 9, transparent: true, opacity: 0.75}));
+      new THREE.LineDashedMaterial({color: PAL.force, dashSize: 12, gapSize: 9, transparent: true, opacity: 0.75}));
     dyn.arc.computeLineDistances(); scene.add(dyn.arc);
-    dyn.marks = [["crouch", iCrouch, 0xeef6fb], ["drive", iDrive, 0x5ce4ff], ["apex", iApex, 0xffbf54]]
+    dyn.marks = [["crouch", iCrouch, PAL.text], ["drive", iDrive, PAL.motion], ["apex", iApex, PAL.force]]
       .map(([name, idx, color]) => {
         const g = new THREE.Group();
         g.add(new THREE.Mesh(new THREE.SphereGeometry(9, 16, 12), new THREE.MeshBasicMaterial({color})));
@@ -768,11 +776,11 @@ window.THREE = THREE;
         g.userData = {ring, idx};
         return {group: g, el: $("mk-" + name)};
       });
-    dyn.gravity = new THREE.ArrowHelper(new THREE.Vector3(0, -1, 0), new THREE.Vector3(), 64, 0xff7b6b, 14, 8);
+    dyn.gravity = new THREE.ArrowHelper(new THREE.Vector3(0, -1, 0), new THREE.Vector3(), 64, PAL.torque, 14, 8);
     scene.add(dyn.gravity);
-    dyn.velocity = new THREE.ArrowHelper(new THREE.Vector3(0, 1, 0), new THREE.Vector3(), 70, 0xffd35c, 14, 8);
+    dyn.velocity = new THREE.ArrowHelper(new THREE.Vector3(0, 1, 0), new THREE.Vector3(), 70, PAL.force, 14, 8);
     scene.add(dyn.velocity);
-    dyn.ghosts = [[iCrouch, 0xeef6fb, 0.30], [iDrive, 0x5ce4ff, 0.42], [iApex, 0xffbf54, 0.62]]
+    dyn.ghosts = [[iCrouch, PAL.text, 0.30], [iDrive, PAL.motion, 0.42], [iApex, PAL.force, 0.62]]
       .map(([idx, color, opacity]) => {
         const pts = [];
         for (const [a, b] of [[5, 6], [5, 7], [7, 9], [6, 8], [8, 10], [5, 11], [6, 12], [11, 12], [11, 13], [13, 15], [12, 14], [14, 16]]) {

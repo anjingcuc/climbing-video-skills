@@ -369,6 +369,9 @@ def stage_scene(scene_path: Path, out_dir: Path,
 def render_template(data: dict[str, Any], has_audio: bool) -> str:
     meta = data["meta"]
     timings = data["timings"]
+    tokens = data.get("tokens") or json.loads((ASSETS / "tokens.json").read_text(encoding="utf-8"))
+    palette = tokens["palette"]
+    typography = tokens["typography"]
     duration = number(timings["dur"])
     intro = min(duration, max(0.0, number(timings.get("intro"))))
     outro_default = intro + sum(number(timings.get(k)) for k in ("dA", "hold", "dB"))
@@ -385,6 +388,14 @@ def render_template(data: dict[str, Any], has_audio: bool) -> str:
         "PRINCIPLE_SHORT": escape(str(meta.get("principle_short") or "观察接触与重心")),
         "CITATION": escape(citation_text(meta)),
         "STEP_CARDS": step_cards(data.get("steps", []), duration),
+        "TOKENS_JSON": json.dumps(tokens, ensure_ascii=False, separators=(",", ":")),
+        "PANEL": palette["panel"], "TEXT": palette["text"], "MUTED": palette["muted"],
+        "HOLD": palette["hold"], "FORCE": palette["force"], "MOTION": palette["motion"],
+        "CONTACT_ON": palette["contact_on"], "TORQUE": palette["torque"],
+        "PRIMARY": str(typography["primary"]), "SECONDARY": str(typography["secondary"]),
+        "TITLE_SIZE": str(typography["boulder_title"]),
+        "PRINCIPLE_SIZE": str(typography["boulder_principle"]),
+        "SUPPORT_SIZE": str(typography["boulder_support"]),
     }
     html = TEMPLATE.read_text(encoding="utf-8")
     for token, value in replacements.items():

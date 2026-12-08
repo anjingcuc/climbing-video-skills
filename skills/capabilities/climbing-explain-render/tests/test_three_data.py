@@ -112,6 +112,8 @@ class ThreeDataCliTests(unittest.TestCase):
             payload = data_text.split("=", 1)[1].strip().rstrip(";")
             data = json.loads(payload)
             self.assertEqual(data["timings"]["mode"], "flow")
+            self.assertEqual(data["tokens"]["schema"], "climbing_design_tokens_v1")
+            self.assertEqual(data["tokens"]["tiles"], "top-right")
             self.assertEqual(data["frames"][45]["h"], {"lh": 7})
             self.assertEqual((out / "beats.json").read_text(encoding="utf-8"), (root / "beats.json").read_text(encoding="utf-8"))
 
