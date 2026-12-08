@@ -1,0 +1,48 @@
+{
+  "schema": "climbing_holds_v1",
+  "source": {
+    "image": "work/frames/frame_000_1.000s.png",
+    "image_sha256": "57ade8edb976df460e696b03d220ed7a87aa1d8af881834cb161dc3b49c083db",
+    "session": "work/grip_session",
+    "size": { "full": [400, 600], "analysis": [240, 400] },
+    "params": { "max_dim": 3200, "min_area": 20.0 },
+    "grip_params": { "analysis_max_dim": 3200, "wall_k": 5.5 },
+    "selected_cluster": 1,
+    "n_excluded": 0
+  },
+  "width": 400,
+  "height": 600,
+  "n_holds": 2,
+  "clusters": [
+    { "id": 0, "name": "红 red", "kind": "Colored", "rgb": [224, 131, 135], "color_hex": "#e08387", "n_holds": 1, "area_frac": 60.0 },
+    { "id": 1, "name": "黑 black", "kind": "Black", "rgb": [46, 46, 52], "color_hex": "#2e2e34", "n_holds": 1, "area_frac": 40.0 }
+  ],
+  "holds": [
+    {
+      "id": 2,
+      "cluster": 1,
+      "kind": "Black",
+      "x": 47.6,
+      "y": 63.6,
+      "bbox": [40.0, 60.0, 64.0, 68.0],
+      "area": 80.0,
+      "usable": true,
+      "color_hex": "#2e2e34",
+      "contours": [ [ [41.0, 61.0], [47.0, 61.0], [47.0, 67.0], [41.0, 67.0] ] ],
+      "outline_source": "pixels"
+    },
+    {
+      "id": 7,
+      "cluster": 0,
+      "kind": "Colored",
+      "x": 14.0,
+      "y": 25.0,
+      "bbox": [8.0, 20.0, 20.0, 30.0],
+      "area": 16.0,
+      "usable": false,
+      "color_hex": "#e08387",
+      "contours": [],
+      "outline_source": "bbox"
+    }
+  ]
+}

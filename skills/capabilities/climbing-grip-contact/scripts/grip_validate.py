@@ -1,0 +1,279 @@
+"""Quality gates for the grip-contact products, behind `run.py check`.
+
+    python scripts/run.py check holds    holds.json      [--max-unusable 0.9]
+    python scripts/run.py check contacts contacts.jsonl   [--holds holds.json --min-pose 0.5]
+    python scripts/run.py check reveal   reveal.json      [--holds holds.json --contacts contacts.jsonl]
+
+Structure is the job of the schemas in contracts/. These checks own what a
+schema cannot express across records - totals that agree with the entries, ids
+that resolve, sets that are what they claim to be - and the bars a clip must
+clear before other skills may trust a product. Exit 0 when everything passes;
+every failure is one FAIL line.
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+
+import grip_common as common
+import grip_reveal
+
+MIN_HOLDS = 10      # fewer usable holds than this means GRIP saw the wrong thing (a person, the floor, a close-up)
+MIN_POSE = 0.5      # the climber must be in at least this share of the frames for contacts to mean anything
+
+
+def main(argv=None):
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
+    parser = argparse.ArgumentParser(prog="run.py check", description="产物质量门禁：check <产物> <路径>。")
+    sub = parser.add_subparsers(dest="product", required=True)
+    holds = sub.add_parser("holds", help="岩点清单 holds.json")
+    holds.add_argument("path")
+    holds.add_argument("--min-holds", type=int, default=MIN_HOLDS, help=f"至少多少个可用岩点（默认 {MIN_HOLDS}）")
+    contacts = sub.add_parser("contacts", help="逐肢接触三态 contacts.jsonl")
+    contacts.add_argument("path")
+    contacts.add_argument("--holds", help="holds.json：核对接触到的岩点 id 都是它的可用岩点")
+    contacts.add_argument("--min-pose", type=float, default=MIN_POSE,
+                          help=f"有姿态的帧至少占多少（默认 {MIN_POSE}）")
+    reveal = sub.add_parser("reveal", help="线路 reveal reveal.json")
+    reveal.add_argument("path")
+    reveal.add_argument("--holds", help="holds.json：核对 reveal 集正好是颜色候选 ∩ 接触确认")
+    reveal.add_argument("--contacts", help="contacts.jsonl：核对每个事件的接触时刻与帧数")
+    args = parser.parse_args(argv)
+    try:
+        if args.product == "holds":
+            doc = common.read_json(args.path)
+            errs = validate_holds(doc)
+            usable = sum(h.get("usable") is True for h in doc.get("holds") or []) if isinstance(doc, dict) else 0
+            if usable < args.min_holds:
+                errs.append(f"holds: only {usable} usable holds < {args.min_holds}: GRIP did not see the wall "
+                            "(wrong frame, the climber covering it, or a close-up)")
+            label = "holds"
+            summary = f"{len(doc.get('holds') or [])} holds, {usable} usable, {len(doc.get('clusters') or [])} clusters"
+        elif args.product == "contacts":
+            meta, *frames = common.read_jsonl(args.path)
+            errs = validate_contacts(meta, frames, common.read_json(args.holds) if args.holds else None, args.min_pose)
+            stats = meta.get("stats") if isinstance(meta, dict) else None
+            label = "contacts"
+            summary = f"{len(frames)} frames, {stats.get('pose_frames') if stats else '?'} with pose"
+        else:
+            doc = common.read_json(args.path)
+            holds_doc = common.read_json(args.holds) if args.holds else None
+            records = common.read_jsonl(args.contacts) if args.contacts else ([], None)
+            meta, frames = (records[0], records[1:]) if args.contacts else (None, None)
+            errs = validate_reveal(doc, holds_doc, meta, frames)
+            label = "reveal"
+            summary = (f"{doc['counts']['reveal']} of {doc['counts']['candidates']} colour candidates revealed"
+                       if isinstance(doc, dict) and "counts" in doc else "?")
+    except common.InputError as exc:
+        print(f"run.py check: {exc}", file=sys.stderr)
+        return 2
+    except common.ToolError as exc:
+        print(f"run.py check: {exc}", file=sys.stderr)
+        return 3
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        print(f"run.py check: malformed product ({exc!r})", file=sys.stderr)
+        return 2
+    if errs:
+        for err in errs:
+            print(f"FAIL {err}")
+        return 1
+    print(f"OK {label}: {summary}")
+    return 0
+
+
+def validate_holds(doc):
+    """Totals agree, every hold's cluster exists, boxes lie inside the frame, usable follows from the area."""
+    errs = common.schema_errors(common.load_schema("holds.schema.json"), doc)
+    holds, clusters = doc.get("holds") or [], doc.get("clusters") or []
+    if errs or not isinstance(doc, dict):
+        return errs
+    width, height = doc["width"], doc["height"]
+    min_area = doc["source"]["params"]["min_area"]
+    if doc["n_holds"] != len(holds):
+        errs.append(f"holds: n_holds {doc['n_holds']} != {len(holds)} entries")
+    by_cluster = {c["id"]: c for c in clusters}
+    counted = {cid: 0 for cid in by_cluster}
+    seen = None
+    for hold in holds:
+        if seen is not None and hold["id"] <= seen:
+            errs.append(f"holds: hold ids must ascend, {hold['id']} follows {seen}")
+        seen = hold["id"]
+        cluster = by_cluster.get(hold["cluster"])
+        if cluster is None:
+            errs.append(f"holds: hold {hold['id']} belongs to cluster {hold['cluster']}, which is not listed")
+        else:
+            counted[hold["cluster"]] += 1
+            if hold["color_hex"] != cluster["color_hex"]:
+                errs.append(f"holds: hold {hold['id']} colour {hold['color_hex']} != its cluster's {cluster['color_hex']}")
+        x0, y0, x1, y1 = hold["bbox"]
+        if not (0 <= x0 < x1 <= width and 0 <= y0 < y1 <= height):
+            errs.append(f"holds: hold {hold['id']} bbox {hold['bbox']} lies outside the {width}x{height} frame")
+        if hold["usable"] != (hold["area"] >= min_area):
+            errs.append(f"holds: hold {hold['id']} usable={hold['usable']} does not follow from area {hold['area']} and min_area {min_area}")
+    for cid, cluster in by_cluster.items():
+        if cluster["n_holds"] != counted[cid]:
+            errs.append(f"holds: cluster {cid} lists {cluster['n_holds']} holds, {counted[cid]} are in the list")
+    if doc["source"]["size"]["full"] != [width, height]:
+        errs.append(f"holds: source.size.full {doc['source']['size']['full']} != frame {width}x{height}")
+    analysis = doc["source"]["size"]["analysis"]
+    if max(analysis) > doc["source"]["params"]["max_dim"] or min(analysis) <= 0:
+        errs.append(f"holds: analysis size {analysis} exceeds max_dim {doc['source']['params']['max_dim']}")
+    return errs
+
+
+def validate_contacts(meta, frames, holds_doc=None, min_pose=0.5):
+    """Every line conforms, lines are in order, hold ids resolve, an anchor is
+    used only by its own limb within its span, stats tally, the climber is seen enough."""
+    validator = common.schema_validator(common.load_schema("contacts.schema.json"))
+    errs = [f"contacts: {m}" for m in (f"{'/'.join(str(p) for p in e.absolute_path) or '<root>'}: {e.message}"
+                                        for e in validator.iter_errors(meta))]
+    for i, frame in enumerate(frames):
+        if frame.get("kind") != "frame" or frame.get("i") != i:
+            errs.append(f"contacts: line {i + 2} is not frame {i} (kind {frame.get('kind')!r}, i {frame.get('i')!r})")
+        errs += [f"contacts: line {i + 2}: {m}" for m in (f"{'/'.join(str(p) for p in e.absolute_path) or '<root>'}: {e.message}"
+                                                          for e in validator.iter_errors(frame))]
+    if errs or meta.get("kind") != "meta":
+        return errs
+    if meta["n_frames"] != len(frames):
+        errs.append(f"contacts: meta n_frames {meta['n_frames']} != {len(frames)} frame lines")
+    usable = {h["id"] for h in holds_doc["holds"] if h["usable"]} if holds_doc else None
+    anchors = {a["id"]: a for a in meta["anchors"]}
+    counts = {c: {"on": 0, "off": 0, "unknown": 0} for c in common.LIMBS}
+    ground, dwell, pose_frames = {"lf": 0, "rf": 0}, {"lf": 0, "rf": 0}, 0
+    for i, frame in enumerate(frames):
+        pose_frames += bool(frame["pose"])
+        for limb, e in ((c, frame[c]) for c in common.LIMBS):
+            counts[limb][e["status"]] += 1
+            if limb in ground:
+                ground[limb] += e["reason"] == "ground"
+                dwell[limb] += e["reason"] == "dwell"
+            hid = e["hold_id"]
+            if isinstance(hid, int) and usable is not None and hid not in usable:
+                errs.append(f"contacts: frame {i}: {limb} is on hold {hid}, which is not a usable hold of holds.json")
+            if isinstance(hid, str) and hid.startswith("inf_"):
+                anchor = anchors.get(hid)
+                if anchor is None:
+                    errs.append(f"contacts: frame {i}: {limb} is on anchor {hid}, which the meta record does not list")
+                elif anchor["limb"] != limb:
+                    errs.append(f"contacts: frame {i}: {limb} is on anchor {hid}, which belongs to {anchor['limb']}")
+                elif not anchor["t0"] - 1e-6 <= frame["t"] <= anchor["t1"] + 1e-6:
+                    errs.append(f"contacts: frame {i} (t={frame['t']}) is on anchor {hid} outside its span {anchor['t0']}-{anchor['t1']}")
+            if hid == "ground" and limb not in ground:
+                errs.append(f"contacts: frame {i}: {limb} has no ground")
+            near = e["nearest_hold_id"]
+            if near is not None and usable is not None and near not in usable:
+                errs.append(f"contacts: frame {i}: {limb} names nearest hold {near}, which is not a usable hold of holds.json")
+    stats = meta["stats"]
+    if stats["pose_frames"] != pose_frames:
+        errs.append(f"contacts: stats.pose_frames {stats['pose_frames']} != {pose_frames} frames with a pose")
+    for limb in common.LIMBS:
+        if stats["limbs"][limb] != counts[limb]:
+            errs.append(f"contacts: stats.limbs.{limb} {stats['limbs'][limb]} != counted {counts[limb]}")
+    if stats["ground_frames"] != ground:
+        errs.append(f"contacts: stats.ground_frames {stats['ground_frames']} != counted {ground}")
+    if stats["dwell_frames"] != dwell:
+        errs.append(f"contacts: stats.dwell_frames {stats['dwell_frames']} != counted {dwell}")
+    for anchor in meta["anchors"]:
+        if anchor["t0"] > anchor["t1"]:
+            errs.append(f"contacts: anchor {anchor['id']} ends before it begins ({anchor['t0']} > {anchor['t1']})")
+    if frames and pose_frames / len(frames) < min_pose:
+        errs.append(f"contacts: only {pose_frames / len(frames):.0%} of the frames have a pose < {min_pose:.0%}: "
+                    "the climber is absent for most of the clip (another track, or the track broke in two)")
+    return errs
+
+
+def validate_reveal(doc, holds_doc=None, meta=None, frames=None):
+    """On its own: the set and the events name the same holds, in order, counts
+    agree. With holds.json: every revealed hold is a colour candidate and every
+    candidate is revealed or listed as unconfirmed. With contacts.jsonl: the
+    set is exactly colour candidates ∩ contact-confirmed holds, and every event
+    time is the contact's."""
+    errs = common.schema_errors(common.load_schema("reveal.schema.json"), doc)
+    if errs:
+        return errs
+    ids, events = doc["reveal_hold_ids"], doc["events"]
+    if ids != sorted(set(ids)):
+        errs.append("reveal: reveal_hold_ids must ascend without repeats")
+    named = [e["hold_id"] for e in events]
+    errs += [f"reveal: hold {hid} is in reveal_hold_ids but has no event" for hid in sorted(set(ids) - set(named))]
+    errs += [f"reveal: event {k} names hold {e['hold_id']}, which reveal_hold_ids does not list"
+             for k, e in enumerate(events, 1) if e["hold_id"] not in ids]
+    for k, e in enumerate(events, 1):
+        if e["order"] != k:
+            errs.append(f"reveal: event {k} has order {e['order']}")
+        if e["t"] > e["t_end"]:
+            errs.append(f"reveal: event {k} ends before it begins ({e['t']} > {e['t_end']})")
+    if [e["t"] for e in events] != sorted(e["t"] for e in events):
+        errs.append("reveal: events are not in the order of first contact")
+    counts = doc["counts"]
+    if counts["reveal"] != len(ids):
+        errs.append(f"reveal: counts.reveal {counts['reveal']} != {len(ids)} holds revealed")
+    if counts["contacted"] != len(ids) + len(doc["contacted_other_color"]):
+        errs.append(f"reveal: counts.contacted {counts['contacted']} != {len(ids)} revealed + "
+                    f"{len(doc['contacted_other_color'])} touched of other colours")
+    overlap = sorted(set(ids) & set(doc["unconfirmed_hold_ids"]))
+    if overlap:
+        errs.append(f"reveal: holds {overlap} are both revealed and unconfirmed")
+    cluster_ids = {c["id"] for c in doc["clusters"]}
+    candidates = None
+    if holds_doc is not None:
+        by_id = {h["id"]: h for h in holds_doc["holds"]}
+        source = {c["id"]: c for c in holds_doc["clusters"]}
+        for c in doc["clusters"]:
+            if c["id"] not in source:
+                errs.append(f"reveal: colour cluster {c['id']} is not in holds.json")
+            elif (c["name"], c["n_holds"]) != (source[c["id"]]["name"], source[c["id"]]["n_holds"]):
+                errs.append(f"reveal: cluster {c['id']} is named {c['name']!r} with {c['n_holds']} holds here, "
+                            f"{source[c['id']]['name']!r} with {source[c['id']]['n_holds']} in holds.json")
+        candidates = {hid for hid, h in by_id.items() if h["cluster"] in cluster_ids}
+        if counts["candidates"] != len(candidates):
+            errs.append(f"reveal: counts.candidates {counts['candidates']} != {len(candidates)} holds of the selected clusters")
+        errs += [f"reveal: hold {hid} is revealed but is not a colour candidate"
+                 for hid in ids if hid not in candidates]
+        errs += [f"reveal: unconfirmed hold {hid} is not a colour candidate"
+                 for hid in doc["unconfirmed_hold_ids"] if hid not in candidates]
+        errs += [f"reveal: colour candidate {hid} is neither revealed nor listed as unconfirmed"
+                 for hid in sorted(candidates - set(ids) - set(doc["unconfirmed_hold_ids"]))]
+        for touch in doc["contacted_other_color"]:
+            if touch["hold_id"] not in by_id:
+                errs.append(f"reveal: touched hold {touch['hold_id']} is not in holds.json")
+            elif by_id[touch["hold_id"]]["cluster"] != touch["cluster"]:
+                errs.append(f"reveal: touched hold {touch['hold_id']} is listed under cluster {touch['cluster']} "
+                            f"but belongs to {by_id[touch['hold_id']]['cluster']} in holds.json")
+        for k, e in enumerate(events, 1):
+            hold = by_id.get(e["hold_id"], {})
+            for field in ("x", "y", "bbox", "color_hex"):
+                if hold and e[field] != hold[field]:
+                    errs.append(f"reveal: event {k} for hold {e['hold_id']} carries {field} {e[field]!r}, "
+                                f"holds.json says {hold[field]!r}")
+    if meta is not None and frames is not None:
+        hits = grip_reveal.contact_hits(frames)
+        min_frames = doc["params"]["min_frames"]
+        for k, e in enumerate(events, 1):
+            hit = hits.get(e["hold_id"])
+            if hit is None:
+                errs.append(f"reveal: event {k} for hold {e['hold_id']} has no contact in contacts.jsonl")
+                continue
+            if abs(hit["t"] - e["t"]) > 1e-6:
+                errs.append(f"reveal: event for hold {e['hold_id']} starts at {e['t']}, but its first contact is at {hit['t']}")
+            if abs(hit["t_end"] - e["t_end"]) > 1e-6:
+                errs.append(f"reveal: event for hold {e['hold_id']} ends at {e['t_end']}, but its last contact is at {hit['t_end']}")
+            if hit["n"] != e["n_frames"]:
+                errs.append(f"reveal: event for hold {e['hold_id']} counts {e['n_frames']} frames, contacts have {hit['n']}")
+            if [c for c in common.LIMBS if c in hit["limbs"]] != e["limbs"]:
+                errs.append(f"reveal: event for hold {e['hold_id']} names limbs {e['limbs']}, contacts say {sorted(hit['limbs'])}")
+        confirmed = {hid for hid, hit in hits.items() if hit["n"] >= min_frames}
+        for hid in doc["unconfirmed_hold_ids"]:
+            if hid in confirmed:
+                errs.append(f"reveal: unconfirmed hold {hid} has {hits[hid]['n']} contact frames >= min_frames {min_frames}: "
+                            "it should be revealed")
+        if candidates is not None:
+            expected = sorted(candidates & confirmed)
+            if ids != expected:
+                errs.append(f"reveal: reveal_hold_ids {ids} are not colour candidates ∩ contact-confirmed holds ({expected})")
+        for touch in doc["contacted_other_color"]:
+            if touch["hold_id"] not in confirmed:
+                errs.append(f"reveal: touched hold {touch['hold_id']} has fewer than {min_frames} contact frames in contacts.jsonl")
+    return errs

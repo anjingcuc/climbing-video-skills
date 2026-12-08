@@ -1,0 +1,59 @@
+"""One launcher for the grip-contact engine.
+
+    python scripts/run.py <command> [arguments ...]
+
+`command` is one of: holds, contacts, reveal, check. Everything after it is
+forwarded to the engine script unchanged, including `--help`:
+
+  holds     grip_analyze.py    one frame -> holds.json (calls GRIP)
+  contacts  grip_contacts.py   holds + biomech -> contacts.jsonl
+  reveal    grip_reveal.py     colour candidates ∩ contacts -> reveal.json
+  check     grip_validate.py   quality gates: check holds|contacts|reveal <path>
+
+The engine runs on the current interpreter and needs numpy, OpenCV and
+jsonschema (the base Python has them). GRIP itself is found through --grip-cli
+or the environment variable CLIMBING_GRIP_CLI; the shared vocabulary and
+product I/O live in grip_common.py (schema names, limb codes, exit-code classes).
+"""
+from __future__ import annotations
+
+import importlib
+import sys
+
+COMMANDS = {
+    "holds": "grip_analyze",
+    "contacts": "grip_contacts",
+    "reveal": "grip_reveal",
+    "check": "grip_validate",
+}
+HELP = """岩点与接触引擎启动器
+
+用法：python scripts/run.py <命令> [参数 ...]
+
+命令：
+  holds     一帧岩壁 -> holds.json：GRIP 岩点与颜色候选（--grip-cli 或 CLIMBING_GRIP_CLI）
+  contacts  holds.json + biomech.json -> contacts.jsonl：逐肢接触三态
+  reveal    holds.json + contacts.jsonl -> reveal.json：颜色候选 ∩ 接触确认线路
+  check     产物质量门禁：check holds|contacts|reveal <路径>
+
+命令后的参数原样转交；`<命令> --help` 看引擎自己的参数。
+"""
+
+
+def main(argv=None):
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if not argv or argv[0] in ("-h", "--help", "help"):
+        print(HELP)
+        return 0 if argv else 2
+    command, rest = argv[0], argv[1:]
+    if command not in COMMANDS:
+        print(f"unknown command: {command!r}. Commands: {', '.join(COMMANDS)}", file=sys.stderr)
+        return 2
+    return importlib.import_module(COMMANDS[command]).main(rest) or 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

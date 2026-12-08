@@ -1,0 +1,169 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:climbing-grip-contact:reveal",
+  "title": "reveal",
+  "description": "The line of one route colour as the climber actually climbed it: the holds that are both colour candidates (the GRIP colour clusters of that colour) and contact-confirmed (a limb of the main climber was on the hold for at least params.min_frames frames). For the read-the-route segment: on a grey background these and only these holds keep their colour, and a laser may light up only these. Events run in the order of first contact. A colour candidate that was never touched stays a candidate and is never revealed.",
+  "type": "object",
+  "properties": {
+    "schema": { "const": "climbing_reveal_v1" },
+    "selection": {
+      "description": "How the colour was chosen",
+      "$ref": "#/$defs/selection"
+    },
+    "clusters": {
+      "description": "The colour clusters that were taken as candidates: every hold of one of them is a colour candidate",
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/clusterRef" }
+    },
+    "source": {
+      "type": "object",
+      "properties": {
+        "holds": { "type": "string", "minLength": 1 },
+        "contacts": { "type": "string", "minLength": 1 }
+      },
+      "required": [ "holds", "contacts" ],
+      "additionalProperties": false
+    },
+    "image_size": {
+      "description": "[width, height] of the frame in px; the unit of every coordinate",
+      "$ref": "#/$defs/size"
+    },
+    "params": {
+      "type": "object",
+      "properties": {
+        "min_frames": { "description": "Frames of contact (all limbs added up) a hold needs before it counts as climbed on", "type": "integer", "minimum": 1 }
+      },
+      "required": [ "min_frames" ],
+      "additionalProperties": false
+    },
+    "counts": {
+      "type": "object",
+      "properties": {
+        "candidates": { "description": "Holds of the selected colour clusters", "type": "integer", "minimum": 0 },
+        "contacted": { "description": "Holds of any colour with at least min_frames contact frames", "type": "integer", "minimum": 0 },
+        "reveal": { "description": "Candidates that were contacted: the length of reveal_hold_ids", "type": "integer", "minimum": 0 }
+      },
+      "required": [ "candidates", "contacted", "reveal" ],
+      "additionalProperties": false
+    },
+    "reveal_hold_ids": {
+      "description": "Colour candidates ∩ contact-confirmed holds, ascending. The set the read-the-route segment keeps in colour",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "integer", "minimum": 0 }
+    },
+    "events": {
+      "description": "One per revealed hold, in the order of first contact",
+      "type": "array",
+      "items": { "$ref": "#/$defs/event" }
+    },
+    "unconfirmed_hold_ids": {
+      "description": "Colour candidates never touched, or touched too briefly: they stay candidates and are never revealed",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "integer", "minimum": 0 }
+    },
+    "contacted_other_color": {
+      "description": "Contact-confirmed holds of other colours: real touches that are not part of the line. They stay in the analysis and are not revealed",
+      "type": "array",
+      "items": { "$ref": "#/$defs/touch" }
+    }
+  },
+  "required": [ "schema", "selection", "clusters", "source", "image_size", "params", "counts", "reveal_hold_ids", "events", "unconfirmed_hold_ids", "contacted_other_color" ],
+  "additionalProperties": false,
+  "$defs": {
+    "size": {
+      "type": "array",
+      "prefixItems": [ { "type": "integer", "minimum": 1 }, { "type": "integer", "minimum": 1 } ],
+      "items": false,
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "bbox": {
+      "description": "[x0, y0, x1, y1] in display px",
+      "type": "array",
+      "prefixItems": [ { "type": "number" }, { "type": "number" }, { "type": "number" }, { "type": "number" } ],
+      "items": false,
+      "minItems": 4,
+      "maxItems": 4
+    },
+    "hex": { "type": "string", "pattern": "^#[0-9a-f]{6}$" },
+    "limbs": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "enum": [ "lh", "rh", "lf", "rf" ] }
+    },
+    "selection": {
+      "type": "object",
+      "properties": {
+        "by": {
+          "description": "color = --color matched colour clusters by name; cluster = --cluster gave the cluster ids; session = the selection stored in the GRIP session (holds.json source.selected_cluster); all = every colour is a candidate (spray wall), contact alone decides",
+          "enum": [ "color", "cluster", "session", "all" ]
+        },
+        "value": { "description": "The colour word as it was given, the cluster ids, the session's cluster id, or null for all", "type": [ "string", "integer", "array", "null" ] }
+      },
+      "required": [ "by", "value" ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": { "properties": { "by": { "const": "color" } }, "required": [ "by" ] },
+          "then": { "properties": { "value": { "type": "string", "minLength": 1 } } }
+        },
+        {
+          "if": { "properties": { "by": { "const": "cluster" } }, "required": [ "by" ] },
+          "then": { "properties": { "value": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "integer", "minimum": 0 } } } }
+        },
+        {
+          "if": { "properties": { "by": { "const": "session" } }, "required": [ "by" ] },
+          "then": { "properties": { "value": { "type": "integer", "minimum": 0 } } }
+        },
+        {
+          "if": { "properties": { "by": { "const": "all" } }, "required": [ "by" ] },
+          "then": { "properties": { "value": { "type": "null" } } }
+        }
+      ]
+    },
+    "clusterRef": {
+      "type": "object",
+      "properties": {
+        "id": { "description": "GRIP cluster id", "type": "integer", "minimum": 0 },
+        "name": { "description": "GRIP's colour name, as in holds.json", "type": "string", "minLength": 1 },
+        "n_holds": { "description": "Holds of the cluster in holds.json (all of them are candidates)", "type": "integer", "minimum": 0 }
+      },
+      "required": [ "id", "name", "n_holds" ],
+      "additionalProperties": false
+    },
+    "event": {
+      "description": "One revealed hold",
+      "type": "object",
+      "properties": {
+        "order": { "description": "1..n by the time of first contact", "type": "integer", "minimum": 1 },
+        "hold_id": { "description": "The GRIP hold id (holds.json)", "type": "integer", "minimum": 0 },
+        "t": { "description": "Time in seconds of the first frame in which a limb was on the hold", "type": "number", "minimum": 0 },
+        "t_end": { "description": "Time of the last such frame (the hold may have been left and regained in between)", "type": "number", "minimum": 0 },
+        "limbs": { "description": "Every limb that was on the hold at some point", "$ref": "#/$defs/limbs" },
+        "n_frames": { "description": "Frames of contact, all limbs added up", "type": "integer", "minimum": 1 },
+        "x": { "description": "Centroid of the hold in display px (from holds.json)", "type": "number" },
+        "y": { "type": "number" },
+        "bbox": { "description": "Box of the hold in display px (from holds.json)", "$ref": "#/$defs/bbox" },
+        "color_hex": { "description": "Mean colour of the hold's cluster", "$ref": "#/$defs/hex" }
+      },
+      "required": [ "order", "hold_id", "t", "t_end", "limbs", "n_frames", "x", "y", "bbox", "color_hex" ],
+      "additionalProperties": false
+    },
+    "touch": {
+      "description": "A hold of another colour that was really touched",
+      "type": "object",
+      "properties": {
+        "hold_id": { "type": "integer", "minimum": 0 },
+        "cluster": { "description": "The colour cluster the hold belongs to", "type": "integer", "minimum": 0 },
+        "limbs": { "$ref": "#/$defs/limbs" },
+        "n_frames": { "description": "Frames of contact, all limbs added up", "type": "integer", "minimum": 1 }
+      },
+      "required": [ "hold_id", "cluster", "limbs", "n_frames" ],
+      "additionalProperties": false
+    }
+  }
+}

@@ -1,0 +1,166 @@
+"""Contract fixtures for the grip-contact products: a good sample passes its
+schema, a bad one is rejected, and the schema keeps the promises the prose makes.
+
+    python -B -m unittest discover -s skills/capabilities/climbing-grip-contact/tests
+"""
+from __future__ import annotations
+
+import copy
+import json
+import unittest
+
+from support import FIXTURES, SKILL  # noqa: F401  (path setup)
+
+try:
+    import jsonschema
+except ImportError:  # pragma: no cover - the base interpreter has it
+    jsonschema = None
+
+import grip_common  # noqa: E402
+import grip_validate  # noqa: E402
+
+
+def fixture(name):
+    return json.loads((FIXTURES / name).read_text(encoding="utf-8"))
+
+
+def fixture_lines(name):
+    text = (FIXTURES / name).read_text(encoding="utf-8")
+    return [json.loads(line) for line in text.splitlines() if line.strip()]
+
+
+def schema(name):
+    return json.loads((SKILL / "contracts" / name).read_text(encoding="utf-8"))
+
+
+@unittest.skipUnless(jsonschema, "needs jsonschema (base interpreter)")
+class HoldsContract(unittest.TestCase):
+    def errors(self, doc):
+        return [e.message for e in jsonschema.Draft202012Validator(schema("holds.schema.json")).iter_errors(doc)]
+
+    def test_good_sample_passes(self):
+        self.assertEqual(self.errors(fixture("holds.valid.json")), [])
+
+    def test_bad_sample_is_rejected(self):
+        self.assertTrue(self.errors(fixture("holds.invalid.json")))
+
+    def test_outline_source_matches_the_outlines(self):
+        doc = fixture("holds.valid.json")
+        doc["holds"][0]["contours"] = []                       # "pixels" promises at least one polygon
+        self.assertTrue(self.errors(doc))
+        doc = fixture("holds.valid.json")
+        doc["holds"][1]["contours"] = doc["holds"][0]["contours"]   # "bbox" promises none
+        self.assertTrue(self.errors(doc))
+
+    def test_unknown_fields_and_open_polygons_are_rejected(self):
+        doc = fixture("holds.valid.json")
+        doc["holds"][0]["route"] = True
+        self.assertTrue(self.errors(doc))
+        doc = fixture("holds.valid.json")
+        doc["holds"][0]["contours"] = [[[1.0, 2.0], [3.0, 4.0]]]   # two points are not an outline
+        self.assertTrue(self.errors(doc))
+        doc = fixture("holds.valid.json")
+        doc["source"]["params"]["max_dim"] = 1600                 # still a valid number: the gate, not the schema, catches it
+        self.assertEqual(self.errors(doc), [])
+
+    def test_id_and_area_are_what_they_say(self):
+        doc = fixture("holds.valid.json")
+        doc["holds"][0]["id"] = "2"
+        self.assertTrue(self.errors(doc))
+        doc = fixture("holds.valid.json")
+        doc["holds"][0]["area"] = 0
+        self.assertTrue(self.errors(doc))
+
+
+@unittest.skipUnless(jsonschema, "needs jsonschema (base interpreter)")
+class ContactsContract(unittest.TestCase):
+    def setUp(self):
+        self.lines = fixture_lines("contacts.valid.jsonl")
+        self.validator = jsonschema.Draft202012Validator(schema("contacts.schema.json"))
+
+    def errors(self, line):
+        return [e.message for e in self.validator.iter_errors(line)]
+
+    def changed(self, index, mutate):
+        lines = copy.deepcopy(self.lines)
+        mutate(lines[index])
+        return self.errors(lines[index])
+
+    def test_good_sample_passes_line_by_line(self):
+        self.assertEqual([self.errors(line) for line in self.lines], [[], [], [], []])
+
+    def test_bad_sample_is_rejected(self):
+        lines = fixture_lines("contacts.invalid.jsonl")
+        self.assertEqual(self.errors(lines[0]), [])                      # the meta line itself is fine
+        self.assertTrue(self.errors(lines[1]))
+
+    def test_unknown_is_never_off_and_on_needs_a_hold(self):
+        self.assertTrue(self.changed(2, lambda f: f["rh"].update(status="off", reason="no_pose")))   # frame 1: no pose is not flight
+        self.assertTrue(self.changed(2, lambda f: f["lh"].update(hold_id=None)))                    # on, on nothing
+        self.assertTrue(self.changed(2, lambda f: f["lf"].update(reason="grip")))                   # ground under a grip label
+        self.assertEqual(self.changed(3, lambda f: f["lf"].update(hold_id="inf_rf_9")), [])      # frame 2: the schema cannot see which limb; the gate can
+        meta, *frames = copy.deepcopy(self.lines)
+        frames[2]["lf"]["hold_id"] = "inf_rf_9"
+        meta["anchors"].append({"id": "inf_rf_9", "limb": "rf", "t0": 0.0, "t1": 0.5, "x": 1.0, "y": 1.0,
+                                "r": 1.0, "bbox": [0.0, 0.0, 2.0, 2.0], "n_frames": 1})
+        self.assertTrue(any("belongs to rf" in err for err in grip_validate.validate_contacts(meta, frames)))
+        self.assertEqual(self.changed(3, lambda f: f["rh"].update(reason="pass_through")), [])      # an honest relabel
+
+    def test_without_a_pose_nothing_is_claimed(self):
+        self.assertTrue(self.changed(1, lambda f: f["lf"].update(status="on", reason="ground", hold_id="ground")))
+        self.assertTrue(self.changed(1, lambda f: f.update(climbing=True)))
+        self.assertTrue(self.changed(1, lambda f: f["lh"].update(reason="keypoint")))              # one reason for the whole frame
+
+    def test_every_threshold_is_recorded(self):
+        self.assertTrue(self.changed(0, lambda m: m["params"].pop("dwell_range")))
+        self.assertTrue(self.changed(0, lambda m: m["stats"]["limbs"].pop("rf")))
+        self.assertTrue(self.changed(0, lambda m: m.update(reviewed=[])))                          # no field nobody defined
+
+    def test_good_sample_passes_the_gate(self):
+        meta, *frames = self.lines
+        self.assertEqual(grip_validate.validate_contacts(meta, frames), [])
+        frames[2]["lh"] = {"status": "on", "reason": "ground", "hold_id": "ground",
+                           "nearest_hold_id": 96, "edge_d": 10.0}                                   # a hand has no ground: the gate's job
+        self.assertTrue(any("lh has no ground" in err for err in grip_validate.validate_contacts(meta, frames)))
+
+
+@unittest.skipUnless(jsonschema, "needs jsonschema (base interpreter)")
+class RevealContract(unittest.TestCase):
+    def setUp(self):
+        self.validator = jsonschema.Draft202012Validator(schema("reveal.schema.json"))
+
+    def errors(self, doc):
+        return [e.message for e in self.validator.iter_errors(doc)]
+
+    def changed(self, mutate):
+        doc = fixture("reveal.valid.json")
+        mutate(doc)
+        return self.errors(doc)
+
+    def test_good_sample_passes(self):
+        self.assertEqual(self.errors(fixture("reveal.valid.json")), [])
+        self.assertEqual(grip_validate.validate_reveal(fixture("reveal.valid.json")), [])
+
+    def test_bad_sample_is_rejected(self):
+        messages = " ".join(self.errors(fixture("reveal.invalid.json")))
+        self.assertIn("'黑' is not of type 'null'", messages)               # by all carries no colour word
+        self.assertEqual(messages.count("has non-unique elements"), 2)      # a repeated id, a limb listed twice
+
+    def test_the_selection_record_tells_how_the_line_was_chosen(self):
+        self.assertTrue(self.changed(lambda d: d["selection"].update(by="cluster", value=2)))          # cluster ids come as a list
+        self.assertTrue(self.changed(lambda d: d["selection"].update(by="session", value=[2])))
+        self.assertTrue(self.changed(lambda d: d["selection"].update(by="all", value="黑")))
+        self.assertEqual(self.changed(lambda d: d["selection"].update(by="cluster", value=[2, 7])), [])
+        self.assertTrue(self.changed(lambda d: d["clusters"].clear()))                                     # no candidates is not a reveal
+        self.assertTrue(self.changed(lambda d: d["events"][0]["limbs"].clear()))
+
+    def test_events_out_of_time_order_are_the_gates_to_catch(self):
+        doc = fixture("reveal.valid.json")
+        doc["events"].reverse()                                           # still one event per hold; the times now run backwards
+        self.assertEqual(self.errors(doc), [])
+        self.assertTrue(any("order of first contact" in err or "has order" in err
+                            for err in grip_validate.validate_reveal(doc)))
+
+
+if __name__ == "__main__":
+    unittest.main()

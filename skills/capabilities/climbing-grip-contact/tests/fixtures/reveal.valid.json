@@ -1,0 +1,16 @@
+{
+ "schema": "climbing_reveal_v1",
+ "selection": {"by": "color", "value": "黑"},
+ "clusters": [{"id": 2, "name": "黑 black", "n_holds": 4}],
+ "source": {"holds": "holds/holds.json", "contacts": "holds/contacts.jsonl"},
+ "image_size": [2160, 3840],
+ "params": {"min_frames": 4},
+ "counts": {"candidates": 4, "contacted": 3, "reveal": 2},
+ "reveal_hold_ids": [16, 103],
+ "events": [
+  {"order": 1, "hold_id": 103, "t": 43.6, "t_end": 46.933, "limbs": ["lf"], "n_frames": 101, "x": 1026.6, "y": 1268.4, "bbox": [978.0, 1214.4, 1075.2, 1322.4], "color_hex": "#2e2e34"},
+  {"order": 2, "hold_id": 16, "t": 47.0, "t_end": 51.1, "limbs": ["lh", "rh"], "n_frames": 123, "x": 1172.66, "y": 1906.65, "bbox": [1095.6, 1816.8, 1260.0, 1982.4], "color_hex": "#2e2e34"}
+ ],
+ "unconfirmed_hold_ids": [23, 75],
+ "contacted_other_color": [{"hold_id": 96, "cluster": 0, "limbs": ["lf"], "n_frames": 40}]
+}
