@@ -1,0 +1,152 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:climbing-crux-breakdown:crux-manifest",
+  "title": "climbing_crux_manifest_v1",
+  "description": "用户确认后的难点清单。只有 confirmation.status=confirmed 才可导出口播与渲染输入；selected 保留几何复核与证据引用，superseded 保留被更正或舍弃的命名。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "video", "route_color", "route_file", "candidates_file", "user_directed", "selected", "superseded", "confirmation"],
+  "properties": {
+    "schema": {"const": "climbing_crux_manifest_v1"},
+    "video": {"$ref": "#/$defs/line"},
+    "route_color": {"$ref": "#/$defs/line"},
+    "route_file": {"$ref": "#/$defs/line"},
+    "candidates_file": {"$ref": "#/$defs/line"},
+    "user_directed": {"type": "array", "items": {"$ref": "#/$defs/directive"}},
+    "selected": {"type": "array", "minItems": 1, "maxItems": 3, "items": {"$ref": "#/$defs/selected"}},
+    "superseded": {"type": "array", "items": {"$ref": "#/$defs/superseded"}},
+    "confirmation": {"$ref": "#/$defs/confirmation"}
+  },
+  "$defs": {
+    "line": {"type": "string", "pattern": "^(?!\\s*$)[^\\r\\n]*$"},
+    "note": {"type": "string", "maxLength": 1000},
+    "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$"},
+    "holdId": {
+      "oneOf": [
+        {"type": "integer", "minimum": 0},
+        {"type": "string", "pattern": "^inf_(lh|rh|lf|rf)_[0-9]+$"}
+      ]
+    },
+    "evidenceRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["artifact", "path", "pointer"],
+      "properties": {
+        "artifact": {"enum": ["techniques", "biomech", "holds", "contacts", "vision", "user", "narration"]},
+        "path": {"$ref": "#/$defs/line"},
+        "pointer": {"$ref": "#/$defs/line"}
+      }
+    },
+    "evidenceRefs": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/evidenceRef"}},
+    "directive": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "tech", "t0", "t1"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "tech": {"$ref": "#/$defs/id"},
+        "t0": {"type": "number", "minimum": 0},
+        "t1": {"type": "number", "exclusiveMinimum": 0},
+        "t_peak": {"type": "number", "minimum": 0},
+        "note": {"$ref": "#/$defs/note"}
+      }
+    },
+    "dynoReview": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["air_s", "rise", "gate", "sufficient"],
+      "properties": {
+        "air_s": {"type": "number", "minimum": 0.25, "maximum": 2.0},
+        "rise": {"type": "number", "exclusiveMinimum": 1.0},
+        "gate": {"const": "techniques.events.air_s/rise"},
+        "sufficient": {"const": true}
+      }
+    },
+    "refine": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "pose_frames", "contact_frames", "unknown_frames", "both_feet_off_frames", "route_hold_ids", "invalid_hold_ids"],
+      "properties": {
+        "status": {"const": "ready"},
+        "pose_frames": {"type": "integer", "minimum": 1},
+        "contact_frames": {"type": "integer", "minimum": 1},
+        "unknown_frames": {"type": "integer", "minimum": 0},
+        "both_feet_off_frames": {"type": "integer", "minimum": 0},
+        "route_hold_ids": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/holdId"}},
+        "invalid_hold_ids": {"type": "array", "maxItems": 0},
+        "dyno": {"$ref": "#/$defs/dynoReview"}
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "route_hold_ids", "vision_check", "pose_note", "refs"],
+      "properties": {
+        "kind": {"$ref": "#/$defs/line"},
+        "route_hold_ids": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/holdId"}},
+        "vision_check": {"$ref": "#/$defs/line", "maxLength": 1000},
+        "pose_note": {"$ref": "#/$defs/line", "maxLength": 1000},
+        "naming_boundary": {"$ref": "#/$defs/line", "maxLength": 1000},
+        "refs": {"$ref": "#/$defs/evidenceRefs"}
+      }
+    },
+    "selected": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "origin", "tech", "t0", "t1", "t_peak", "refine", "evidence"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "directive_id": {"$ref": "#/$defs/id"},
+        "origin": {"enum": ["user", "candidate"]},
+        "tech": {"$ref": "#/$defs/id"},
+        "t0": {"type": "number", "minimum": 0},
+        "t1": {"type": "number", "exclusiveMinimum": 0},
+        "t_peak": {"type": "number", "minimum": 0},
+        "refine": {"$ref": "#/$defs/refine"},
+        "evidence": {"$ref": "#/$defs/evidence"}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"origin": {"const": "user"}}, "required": ["origin"]},
+          "then": {"required": ["directive_id"]},
+          "else": {"not": {"required": ["directive_id"]}}
+        },
+        {
+          "if": {"properties": {"tech": {"const": "dyno"}}, "required": ["tech"]},
+          "then": {"properties": {"refine": {"required": ["dyno"]}}}
+        }
+      ]
+    },
+    "renamedTo": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["id", "tech"],
+      "properties": {"id": {"$ref": "#/$defs/id"}, "tech": {"$ref": "#/$defs/id"}}
+    },
+    "superseded": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "tech", "superseded_by", "reason", "evidence_refs"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "tech": {"$ref": "#/$defs/id"},
+        "superseded_by": {"$ref": "#/$defs/renamedTo"},
+        "reason": {"$ref": "#/$defs/line", "maxLength": 1000},
+        "evidence_refs": {"$ref": "#/$defs/evidenceRefs"}
+      }
+    },
+    "confirmation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "selected_ids", "authorized_by", "authorization", "confirmed_at", "note"],
+      "properties": {
+        "status": {"const": "confirmed"},
+        "selected_ids": {"type": "array", "minItems": 1, "maxItems": 3, "uniqueItems": true, "items": {"$ref": "#/$defs/id"}},
+        "authorized_by": {"$ref": "#/$defs/line", "maxLength": 100},
+        "authorization": {"$ref": "#/$defs/line", "maxLength": 1000},
+        "confirmed_at": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:Z|[+-][0-9]{2}:[0-9]{2})$"},
+        "note": {"$ref": "#/$defs/line", "maxLength": 1000}
+      }
+    }
+  }
+}
