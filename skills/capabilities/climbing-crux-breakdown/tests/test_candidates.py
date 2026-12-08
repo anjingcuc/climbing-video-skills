@@ -40,6 +40,41 @@ class CandidatesCliTest(unittest.TestCase):
             self.assertTrue(any(ref["artifact"] == "techniques" for ref in dyno["evidence_refs"]))
             self.assertFalse(any(item["tech"] == "contact_transition" for item in candidates))
 
+    def test_contact_candidate_counts_only_explicit_off_frames(self):
+        def evidence(status):
+            if status == "on":
+                return {"status": "on", "reason": "grip", "hold_id": 96, "nearest_hold_id": 96, "edge_d": 0.0}
+            if status == "off":
+                return {"status": "off", "reason": "away", "hold_id": None, "nearest_hold_id": 96, "edge_d": 100.0}
+            return {"status": "unknown", "reason": "keypoint", "hold_id": None, "nearest_hold_id": None, "edge_d": None}
+
+        meta = json.loads(CONTACTS.read_text(encoding="utf-8").splitlines()[0])
+        meta["n_frames"] = 5
+        states = ["on", "off", "unknown", "off", "on"]
+        records = [meta]
+        for i, lh in enumerate(states):
+            records.append({
+                "kind": "frame", "i": i, "t": round(i / 30, 4), "pose": True, "climbing": True,
+                "lh": evidence(lh), "rh": evidence("unknown"),
+                "lf": evidence("unknown"), "rf": evidence("unknown"),
+            })
+        with tempfile.TemporaryDirectory() as tmp:
+            contacts = Path(tmp) / "contacts.jsonl"
+            contacts.write_text("".join(json.dumps(item) + "\n" for item in records), encoding="utf-8")
+            output = Path(tmp) / "candidates.json"
+            result = subprocess.run(
+                [sys.executable, str(SKILL / "scripts" / "candidates.py"),
+                 "--techniques", str(TECHNIQUES), "--contacts", str(contacts), "--output", str(output)],
+                text=True, capture_output=True, check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            candidates = json.loads(output.read_text(encoding="utf-8"))["candidates"]
+            transition = next(item for item in candidates if item["tech"] == "contact_transition")
+            self.assertEqual(transition["evidence"]["off_frames"], 2)
+            self.assertEqual(transition["evidence"]["unknown_frames"], 1)
+            self.assertAlmostEqual(transition["evidence"]["off_s"], 2 / 30)
+            self.assertEqual(transition["evidence"]["limb"], "lh")
+
 
 if __name__ == "__main__":
     unittest.main()
