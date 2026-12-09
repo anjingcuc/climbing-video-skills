@@ -121,7 +121,7 @@ class BuildDraftCliTest(unittest.TestCase):
         self.assertEqual(content["tracks"][-1]["name"], "Subtitles")
 
         texts = self.texts(content)
-        self.assertEqual([text for text, _, _, _ in texts], [
+        self.assertEqual([text.replace("\n", "") for text, _, _, _ in texts], [
             "这一甩", "力量就流动起来了", "这条线其实没有大动态", "起步挂脚要高",
             "重心先压到左脚", "再反手去抓这个点", "回放这一下",
             "做得好的是重心压得低", "可以改进的是出手再果断一点",

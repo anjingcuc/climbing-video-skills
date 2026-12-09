@@ -8,19 +8,21 @@ fork 日期 2026-12-07，源文件 sha256
 
 与源文件的差异（其余逐行保持）：
   1. 不再 import course-compose 的 motion_kf：三个常量内联在本文件顶部。
-  2. 量字幕文本宽度不再依赖 course-compose 的 CourseSans 字体：改为可选的
-     环境变量 CLIMBING_SUBTITLE_FONT（指向一个字体文件），不设时按字宽估算。
-  3. 字幕底框宽度与折行宽度不超过画布：源的 1500px 上限是给横屏 1920 宽
-     画布定的，在 1080 宽的竖屏画布上会把长字幕推出画面（旧抱石草稿构建器
-     曾为此另写折行与封顶）。
+  2. 字幕恢复旧抱石草稿的默认样式：新青年体、字号 10；字体声明与文本
+     测量共用 CLIMBING_SUBTITLE_FONT 指向的文件，未设时找剪映字体缓存。
+  3. 字幕条内按标点与 jieba 词组写入真实换行，底框直接消费逐行测量结果；
+     宽度不超过画布，短末行只回搬完整词组，超长不可分单元最后兜底硬切。
 
 零转码：媒体按绝对路径链接，裁剪只落在片段的入出点上；字幕进原生文本轨。
 """
 import json
 import os
+import re
 import time
 import uuid
 from pathlib import Path
+
+import jieba
 
 # 轨迹采样 → 段级 common_keyframes 的通道表（原 motion_kf 同名常量）。
 # 值域与静态 clip 字段同口径：position = 半画布分数，scale = 倍率，
@@ -56,11 +58,15 @@ MATERIAL_KINDS = [
 PLATFORM = {"app_id": 3704, "app_source": "lv", "app_version": "5.9.0", "os": "windows"}
 PHOTO_US = 10_800_000_000
 
-# 原生字幕的样式镜像(来自源技能的 .cue 样式，fork 后以本表为准):
-# 白字 46px / 底框 rgba(18,22,30,.82) / 圆角 18 / 边距 20x40 /
-# 框宽上限 1500px(含边距)，且不超过画布宽。
+# 原生字幕：新青年体、字号 10、白字、底框 rgba(18,22,30,.82)。
+# 字号 10 在 1920 高画布上约 108px；底框左右各留 40px，文本再减去框边距。
+SUBTITLE_FONT_NAME = "新青年体"
+SUBTITLE_FONT_ID = "349309"
+SUBTITLE_FONT_FILE = "新青年体.ttf"
+SUBTITLE_FONT_SIZE = 10.0
+# 实机旧草稿标定：size 5 ≈ 54px@1920，而不是 1% 画布高/单位。
+SUBTITLE_SIZE_UNIT_FRACTION = 54 / 5 / 1920
 SUBTITLE_CSS = {
-    "font_px": 46,
     "box_rgb": (18, 22, 30),
     "box_alpha": 0.82,
     "radius_px": 18,
@@ -70,87 +76,204 @@ SUBTITLE_CSS = {
     "max_width_px": 1500,
     "line_height": 1.45,
 }
-# 剪映字号换算基准: 草稿 size 单位 ≈ 画布高的 1%(pyJianYingDraft 复刻的
-# 剪映导入字幕默认 size 5 ≈ 54px@1080p)。实机像素复核归 D3 证据流程。
-SUBTITLE_SIZE_UNIT_FRACTION = 0.01
-# 量字幕文本宽度用的字体文件（可选）：环境变量指向一个 .ttf/.ttc；
-# 不设或读不到时按字宽估算（CJK 全角 1 em，拉丁 0.55 em）。
+# 字体声明与 PIL 测量共用同一个新青年体文件；未设置时从本机剪映缓存定位。
 SUBTITLE_FONT_ENV = "CLIMBING_SUBTITLE_FONT"
 
 
-def _measure_font():
-    """返回量字幕文本宽度用的 PIL 字体；没有可用字体时返回 None。"""
+def subtitle_font_path():
+    """新青年体文件：显式环境变量优先，否则用当前用户的剪映字体缓存。"""
     path = os.environ.get(SUBTITLE_FONT_ENV, "").strip()
-    if not path or not os.path.isfile(path):
-        return None
+    if path:
+        return os.path.abspath(path)
+    local = os.environ.get("LOCALAPPDATA", "").strip()
+    if local:
+        return str(Path(local) / "JianyingPro" / "User Data" / "Resources"
+                   / "Font" / SUBTITLE_FONT_FILE)
+    return SUBTITLE_FONT_FILE
+
+
+def subtitle_font_px(canvas_height):
+    """剪映字号 10 → 当前画布上的测量像素（1920 高时为 108px）。"""
+    return SUBTITLE_FONT_SIZE * canvas_height * SUBTITLE_SIZE_UNIT_FRACTION
+
+
+def _measure_font(font_px, path=None):
+    """返回量字幕文本宽度用的 PIL 字体；字体不可读时由调用方保守估算。"""
     try:
+        path = os.fspath(subtitle_font_path() if path is None else path)
+        if not path or not os.path.isfile(path):
+            return None
         from PIL import ImageFont
-        return ImageFont.truetype(path, SUBTITLE_CSS["font_px"])
+        return ImageFont.truetype(path, round(font_px))
     except Exception:
         return None
 
 
 def subtitle_max_width_px(canvas_width):
-    """字幕底框与折行的宽度上限（px）：源的 1500px，且不超过画布宽。"""
-    return min(SUBTITLE_CSS["max_width_px"], int(canvas_width))
+    """底框上限：沿用旧版 1500px，且左右各留 40px 画布安全边距。"""
+    return max(1, min(SUBTITLE_CSS["max_width_px"],
+                      int(canvas_width) - 2 * SUBTITLE_CSS["padding_x"]))
+
+
+def subtitle_content_width_px(canvas_width):
+    """真实换行宽度：底框上限再减去左右文本边距。"""
+    return max(1, subtitle_max_width_px(canvas_width)
+               - 2 * SUBTITLE_CSS["padding_x"])
 
 
 def subtitle_font_size(canvas_height):
-    """46px(源 CSS) → 剪映字号单位(画布高的 1%/单位, 1080p → 4.26)。"""
-    return round(SUBTITLE_CSS["font_px"]
-                 / (canvas_height * SUBTITLE_SIZE_UNIT_FRACTION), 2)
+    """草稿里的剪映字号固定为 10；像素测量另由 subtitle_font_px 换算。"""
+    return SUBTITLE_FONT_SIZE
 
 
-def _cue_text_width(text, font=None):
-    """cue 文本像素宽: 优先用指定字体实测(PIL), 无字体时按字宽估算。"""
+def _cue_text_width(text, font, font_px):
+    """优先用新青年体实测；字体不可读时用保守字宽估算。"""
     if font is not None:
-        from PIL import ImageDraw, Image
-        return ImageDraw.Draw(Image.new("RGB", (8, 8))).textlength(
-            text, font=font)
+        return font.getlength(text)
     width = 0.0
     for char in text:
-        if ord(char) > 0x2E7F:          # CJK 全角
-            width += SUBTITLE_CSS["font_px"]
-        elif char == " ":
-            width += SUBTITLE_CSS["font_px"] * 0.3
+        if char == " ":
+            width += font_px * 0.3
         else:
-            width += SUBTITLE_CSS["font_px"] * 0.55
+            # 新青年体 108px 的 W 实测约 101px；0.55–0.6em 会低估并溢出。
+            # 无字体时所有非空格字符都按 1em 估算，宁可多折一行。
+            width += font_px
     return width
 
 
-def subtitle_box_metrics(text, canvas_width, canvas_height):
-    """按字幕样式估底框几何(px) → 剪映 text background 分数字段。
+def caption_units(text):
+    """无损切出词组；URL/邮箱/连续 ASCII 词组不按内部标点拆开。"""
+    marks = "，。！？；、,.!?;"
+    protected = re.compile(
+        r"(?:[A-Za-z][A-Za-z0-9+.-]*://[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]+"
+        r"|[A-Za-z0-9]+(?:[:@/._+\-#?=&%~]+[A-Za-z0-9]+)*)")
+    raw = []
+    cursor = 0
+    for match in protected.finditer(text):
+        raw.extend(_clause_caption_units(text[cursor:match.start()]))
+        raw.append(match.group(0))
+        cursor = match.end()
+    raw.extend(_clause_caption_units(text[cursor:]))
 
-    框宽 = min(宽度上限, 文本宽 + 2×40); 文本内容宽超过上限减去两侧边距时
-    按字折行(逐字测量累积, 与浏览器的词组折行差异属已声明近似),
-    框高 = 行数 × 46px×1.45 + 2×20。返回 (box_w, box_h)。
-    """
-    font = _measure_font()
-    max_w = subtitle_max_width_px(canvas_width)
-    content_max = max_w - 2 * SUBTITLE_CSS["padding_x"]
-    line_height = SUBTITLE_CSS["font_px"] * SUBTITLE_CSS["line_height"]
-    lines, current = 1, 0.0
-    for char in text:
-        width = _cue_text_width(char, font)
-        if current + width > content_max and current > 0:
-            lines += 1
-            current = width
+    units = []
+    for unit in raw:
+        if units and unit and unit[0] in marks:
+            units[-1] += unit
         else:
-            current += width
-    text_w = min(_cue_text_width(text, font), content_max) if lines == 1 \
-        else content_max
-    box_w = min(max_w, text_w + 2 * SUBTITLE_CSS["padding_x"])
-    box_h = lines * line_height + 2 * SUBTITLE_CSS["padding_y"]
+            units.append(unit)
+    units = [unit for unit in units if unit]
+    if len(units) >= 2 and all(char in marks for char in units[0]):
+        # 句首标点没有“前一个词组”，附着到后一个词组而不是丢弃或单独成行。
+        units[1] = units[0] + units[1]
+        units.pop(0)
+    return units or ([text] if text else [])
+
+
+def _clause_caption_units(text):
+    """中文分句内的 jieba 词组；连续/句首标点全部保留。"""
+    clauses = re.findall(
+        r"[^，。！？；、,.!?;]+[，。！？；、,.!?;]*|[，。！？；、,.!?;]+",
+        text)
+    units = []
+    for clause in clauses:
+        units.extend(jieba.lcut(clause))
+    return units
+
+
+def _split_overlong_unit(unit, max_width, width_of, min_last=3):
+    """只有单个词组自身超宽时才按字硬切；尾行在 token 内尽量均衡。"""
+    if width_of(unit) <= max_width:
+        return [unit]
+    pieces, current = [], ""
+    for char in unit:
+        if width_of(char) > max_width:
+            raise ValueError("字幕单个字符 %r 超过可用宽度 %.1fpx" % (char, max_width))
+        if current and width_of(current + char) > max_width:
+            pieces.append(current)
+            current = char
+        else:
+            current += char
+    if current:
+        pieces.append(current)
+    while len(pieces) >= 2 and len(pieces[-1]) < min_last \
+            and len(pieces[-2]) > min_last:
+        # 这里只能移动同一不可分 token 的硬切字符，不影响正常词组边界。
+        candidate = pieces[-2][-1] + pieces[-1]
+        if width_of(candidate) > max_width:
+            break
+        pieces[-2] = pieces[-2][:-1]
+        pieces[-1] = candidate
+    return pieces
+
+
+def _wrap_paragraph(text, max_width, width_of, min_last):
+    """按完整词组装行；短末行只回搬完整词组，不为凑字数切词。"""
+    units = []
+    for unit in caption_units(text):
+        units.extend(_split_overlong_unit(
+            unit, max_width, width_of, min_last=min_last))
+    lines, current = [], []
+    for unit in units:
+        candidate = "".join(current) + unit
+        if current and width_of(candidate) > max_width:
+            lines.append(current)
+            current = [unit]
+        else:
+            current.append(unit)
+    if current:
+        lines.append(current)
+    if not lines:
+        return [""]
+
+    while len(lines) >= 2 and len("".join(lines[-1])) < min_last \
+            and len(lines[-2]) > 1:
+        # 从上一文本行末尾回搬整个词组；超宽就保留短末行，不牺牲防溢出。
+        candidate = [lines[-2][-1]] + lines[-1]
+        if width_of("".join(candidate)) > max_width:
+            break
+        lines[-1] = candidate
+        lines[-2].pop()
+    return ["".join(line) for line in lines]
+
+
+def wrap_caption(text, measure, max_width, font_px=108.0, min_last=3):
+    """写入剪映可识别的真实换行，返回 (换行文本, 各文本行像素宽)。
+
+    优先级：不溢出 > 不打断正常词组 > 避免一两字孤行。已有换行作为人工
+    分段保留；只有 URL/连续字符等单个不可分单元自身超宽时才兜底硬切。
+    """
+    def width_of(value):
+        return _cue_text_width(value, measure, font_px)
+
+    paragraphs = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    lines = []
+    for paragraph in paragraphs:
+        lines.extend(_wrap_paragraph(paragraph, max_width, width_of, min_last))
+    return "\n".join(lines), [width_of(line) for line in lines]
+
+
+def subtitle_layout(text, canvas_width, canvas_height):
+    """一次算出换行文本与底框几何，避免文本和底框各自模拟折行。"""
+    font_px = subtitle_font_px(canvas_height)
+    font = _measure_font(font_px)
+    wrapped, widths = wrap_caption(
+        text, font, subtitle_content_width_px(canvas_width), font_px=font_px)
+    max_w = subtitle_max_width_px(canvas_width)
+    box_w = min(max_w, max(widths, default=0.0)
+                + 2 * SUBTITLE_CSS["padding_x"])
+    box_h = (len(widths) * font_px * SUBTITLE_CSS["line_height"]
+             + 2 * SUBTITLE_CSS["padding_y"])
+    return wrapped, box_w, box_h
+
+
+def subtitle_box_metrics(text, canvas_width, canvas_height):
+    """兼容查询接口：返回与真实换行文本一致的底框 (box_w, box_h)。"""
+    _, box_w, box_h = subtitle_layout(text, canvas_width, canvas_height)
     return box_w, box_h
 
 
-def subtitle_background_fields(text, canvas_width, canvas_height):
-    """底框样式 → 剪映 text material 顶层字段(pyJianYingDraft 同 schema)。
-
-    宽/高为画布分数, 圆角为框高分数(0-1 口径, 依剪映文本背景滑杆语义估),
-    颜色 #RRGGBB + alpha 与源 CSS rgba(18,22,30,.82) 一致。
-    """
-    box_w, box_h = subtitle_box_metrics(text, canvas_width, canvas_height)
+def _subtitle_background_fields(box_w, box_h, canvas_width, canvas_height):
+    """已量好的底框几何 → 剪映 text material 顶层分数字段。"""
     rgb = SUBTITLE_CSS["box_rgb"]
     return {
         "background_style": 2,
@@ -163,6 +286,12 @@ def subtitle_background_fields(text, canvas_width, canvas_height):
         "background_horizontal_offset": 0.0,
         "background_vertical_offset": 0.0,
     }
+
+
+def subtitle_background_fields(text, canvas_width, canvas_height):
+    """兼容查询接口：从原字幕条生成换行布局，再返回底框字段。"""
+    _, box_w, box_h = subtitle_layout(text, canvas_width, canvas_height)
+    return _subtitle_background_fields(box_w, box_h, canvas_width, canvas_height)
 
 
 def hex_id():
@@ -410,15 +539,14 @@ def jianying_draft(timeline, name, folder, root, now=None):
         index = render_index
         segments = []
         for cue in texts:
-            text = cue["text"].strip()
+            raw_text = cue["text"].strip()
+            text, box_w, box_h = subtitle_layout(
+                raw_text, timeline["width"], timeline["height"])
             offset = cue.get("transform") or {}
             offset_x = offset.get("x", 0.0) / (timeline["width"] / 2)
             offset_y = offset.get("y", 0.0) / (timeline["height"] / 2)
             text_id = hex_id()
-            # 工单 #50: 字幕样式对齐源 cue CSS —— 46px→剪映字号(画布高 1%
-            # /单位), 白字无描边, 底框 rgba(18,22,30,.82) 圆角经 text
-            # background 字段原生表达; 字体剪映无 CourseSans, 落默认黑体
-            # (最近似无衬线, 实机渲染差异属已声明近似)
+            # 原生字幕固定新青年体、字号 10；真实换行与底框使用同一字体测量。
             materials["texts"].append({
                 "id": text_id, "type": "subtitle", "add_type": 1,
                 "recognize_task_id": task, "recognize_text": text, "language": language,
@@ -434,8 +562,8 @@ def jianying_draft(timeline, name, folder, root, now=None):
                 # 7|16: 基础位 + 文本背景位(无描边 8 位)
                 "check_flag": 23,
                 "global_alpha": 1,
-                **subtitle_background_fields(
-                    text, timeline["width"], timeline["height"]),
+                **_subtitle_background_fields(
+                    box_w, box_h, timeline["width"], timeline["height"]),
                 "content": json.dumps({
                     "styles": [{
                         "fill": {"alpha": 1, "content": {
@@ -443,6 +571,8 @@ def jianying_draft(timeline, name, folder, root, now=None):
                         }},
                         "range": [0, len(text)],
                         "size": subtitle_font_size(timeline["height"]),
+                        "font": {"id": SUBTITLE_FONT_ID,
+                                 "path": subtitle_font_path()},
                         "bold": False,
                         "italic": False, "underline": False,
                         # 源 CSS 无描边, 描边会造成可见偏差 → 不写

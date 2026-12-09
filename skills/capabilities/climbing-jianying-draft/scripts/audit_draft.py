@@ -21,6 +21,8 @@ import os
 import sys
 from pathlib import Path
 
+import jianying_writer
+
 # 草稿画布与时间线：竖屏 1080×1920、30 fps；入出点按秒写，落到帧上再交给剪映。
 FPS = 30
 WIDTH, HEIGHT = 1080, 1920
@@ -492,6 +494,9 @@ def track_errors(content, materials, summary):
         return ["draft_content.json: tracks 不能为空"]
     duration = content.get("duration") if _positive(content.get("duration")) \
         else None
+    canvas = content.get("canvas_config") or {}
+    canvas_width = canvas.get("width") if _positive(canvas.get("width")) else WIDTH
+    canvas_height = canvas.get("height") if _positive(canvas.get("height")) else HEIGHT
     speeds = {item.get("id"): item.get("speed")
               for item in (materials.get("speeds") or [])
               if isinstance(item, dict)}
@@ -560,7 +565,8 @@ def track_errors(content, materials, summary):
                 segment.get("common_keyframes"), length, where, summary))
             if kind == "text":
                 errors.extend(subtitle_errors(
-                    segment, texts.get(segment.get("material_id")), where))
+                    segment, texts.get(segment.get("material_id")), where,
+                    canvas_width, canvas_height))
         if is_footage and duration is not None and segments and cursor != duration:
             errors.append("tracks[%d] (%s): footage 末端 %d 必须等于草稿时长"
                           "（duration=%d）" % (index, name, cursor, duration))
@@ -640,19 +646,89 @@ def keyframe_type_errors(value, path):
     return errors
 
 
-def subtitle_errors(segment, material, where):
-    """字幕线留在画布内、文案非空。"""
+def subtitle_errors(segment, material, where, canvas_width=WIDTH,
+                    canvas_height=HEIGHT):
+    """字幕线留在画布内；字体字号、真实折行、底框与文案一致。"""
     errors = []
+    text, styles = "", []
     if not isinstance(material, dict):
         errors.append("%s: 字幕素材不存在（material_id=%s）"
                       % (where, segment.get("material_id")))
     else:
         try:
-            text = json.loads(material.get("content") or "{}").get("text", "")
+            data = json.loads(material.get("content") or "{}")
         except (ValueError, AttributeError):
-            text = ""
-        if not str(text).strip():
+            data = {}
+        if not isinstance(data, dict):
+            data = {}
+        text = str(data.get("text", ""))
+        styles = data.get("styles") if isinstance(data.get("styles"), list) else []
+        if not text.strip():
             errors.append("%s: 字幕文案为空" % where)
+        if material.get("recognize_text") != text:
+            errors.append("%s: recognize_text 与换行后的字幕文案不一致" % where)
+        if not styles:
+            errors.append("%s: 字幕样式缺失" % where)
+        for index, style in enumerate(styles):
+            if not isinstance(style, dict):
+                errors.append("%s: styles[%d] 不是 object" % (where, index))
+                continue
+            if style.get("size") != jianying_writer.SUBTITLE_FONT_SIZE:
+                errors.append("%s: 字幕字号必须为 10，现在是 %r"
+                              % (where, style.get("size")))
+            font = style.get("font")
+            if not isinstance(font, dict):
+                font = {}
+            if font.get("id") != jianying_writer.SUBTITLE_FONT_ID:
+                errors.append("%s: 字幕字体必须为%s（id=%s）"
+                              % (where, jianying_writer.SUBTITLE_FONT_NAME,
+                                 jianying_writer.SUBTITLE_FONT_ID))
+        if styles and isinstance(styles[0], dict):
+            if styles[0].get("range") != [0, len(text)]:
+                errors.append("%s: 字幕样式范围必须覆盖真实换行文本" % where)
+
+            font = styles[0].get("font")
+            font_path = font.get("path") if isinstance(font, dict) else None
+            if not isinstance(font_path, str) or not font_path.strip():
+                errors.append("%s: 字幕字体路径 path 必须是非空字符串" % where)
+                font_path = None
+            font_px = jianying_writer.subtitle_font_px(canvas_height)
+            measure = jianying_writer._measure_font(font_px, font_path)
+            content_max = jianying_writer.subtitle_content_width_px(canvas_width)
+            lines = text.split("\n")
+            widths = [jianying_writer._cue_text_width(line, measure, font_px)
+                      for line in lines]
+            for index, (line, width) in enumerate(zip(lines, widths)):
+                if width > content_max + 0.5:
+                    errors.append("%s: 字幕第 %d 文本行超宽（%.0fpx > %.0fpx）：%r"
+                                  % (where, index + 1, width, content_max,
+                                     line[:24]))
+
+            actual_w = material.get("background_width")
+            required_w = max(widths, default=0.0) \
+                + 2 * jianying_writer.SUBTITLE_CSS["padding_x"]
+            max_w = jianying_writer.subtitle_max_width_px(canvas_width)
+            if not _positive_or_zero(actual_w) \
+                    or actual_w * canvas_width + 1 < required_w:
+                errors.append("%s: 字幕底框宽度容不下换行文本（需要 %.0fpx）"
+                              % (where, required_w))
+            elif actual_w * canvas_width > max_w + 1:
+                errors.append("%s: 字幕底框宽度超出画布安全边距（%.0fpx > %.0fpx）"
+                              % (where, actual_w * canvas_width, max_w))
+            actual_h = material.get("background_height")
+            required_h = len(lines) * font_px * jianying_writer.SUBTITLE_CSS["line_height"] \
+                + 2 * jianying_writer.SUBTITLE_CSS["padding_y"]
+            if not _positive_or_zero(actual_h) \
+                    or actual_h * canvas_height + 2 < required_h:
+                errors.append("%s: 字幕底框高度容不下 %d 个文本行（需要 %.0fpx）"
+                              % (where, len(lines), required_h))
+            expected_max = round(
+                jianying_writer.subtitle_max_width_px(canvas_width) / canvas_width, 4)
+            actual_max = material.get("line_max_width")
+            if not _positive_or_zero(actual_max) \
+                    or abs(actual_max - expected_max) > 0.0002:
+                errors.append("%s: 字幕折行宽度应为 %.4f，现在是 %r"
+                              % (where, expected_max, actual_max))
     transform = (segment.get("clip") or {}).get("transform") or {}
     for axis in ("x", "y"):
         value = transform.get(axis, 0)

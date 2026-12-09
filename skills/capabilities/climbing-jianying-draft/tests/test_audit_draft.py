@@ -178,6 +178,58 @@ class AuditDraftCliTest(unittest.TestCase):
                 self.rewrite(target, move)
                 self.assert_rejected(target, "字幕", "画布")
 
+    def test_subtitles_must_use_xinqingnian_size_10(self):
+        for mode, needle in (("font", "字体"), ("size", "字号"),
+                             ("font_path", "字体路径")):
+            with self.subTest(mode):
+                target = self.draft_copy("subtitle_" + mode)
+
+                def restyle(content, mode=mode):
+                    data = json.loads(content["materials"]["texts"][0]["content"])
+                    style = data["styles"][0]
+                    if mode == "font":
+                        style["font"]["id"] = "wrong-font"
+                    elif mode == "size":
+                        style["size"] = 2.4
+                    else:
+                        style["font"]["path"] = ["not", "a", "path"]
+                    content["materials"]["texts"][0]["content"] = json.dumps(
+                        data, ensure_ascii=False, separators=(",", ":"))
+                self.rewrite(target, restyle)
+                self.assert_rejected(target, "字幕", needle)
+
+    def test_subtitle_wrap_width_and_background_are_audited(self):
+        cases = (("unwrap", "超宽"), ("width", "底框宽度"),
+                 ("box_overflow", "底框宽度"), ("height", "底框高度"),
+                 ("line_max", "折行宽度"))
+        for mode, needle in cases:
+            with self.subTest(mode):
+                target = self.draft_copy("subtitle_" + mode)
+
+                def damage(content, mode=mode):
+                    material = content["materials"]["texts"][0]
+                    if mode == "unwrap":
+                        for candidate in content["materials"]["texts"]:
+                            data = json.loads(candidate["content"])
+                            if "\n" in data["text"]:
+                                material = candidate
+                                break
+                        data["text"] = data["text"].replace("\n", "")
+                        data["styles"][0]["range"] = [0, len(data["text"])]
+                        material["recognize_text"] = data["text"]
+                        material["content"] = json.dumps(
+                            data, ensure_ascii=False, separators=(",", ":"))
+                    elif mode == "width":
+                        material["background_width"] = 0.01
+                    elif mode == "box_overflow":
+                        material["background_width"] = 1.0
+                    elif mode == "height":
+                        material["background_height"] = 0.01
+                    else:
+                        material["line_max_width"] = 1.0
+                self.rewrite(target, damage)
+                self.assert_rejected(target, "字幕", needle)
+
     def test_speed_material_must_match_the_segment(self):
         target = self.draft_copy("speed")
 
