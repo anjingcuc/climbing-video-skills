@@ -97,6 +97,80 @@ def load(p):
     return json.loads(Path(p).read_text(encoding="utf-8"))
 
 
+def reveal_error(args, rule, json_path, hold_id=None, doc_anchor="references/real.md#explainer默认"):
+    """Fail through the public CLI with one machine-readable reveal-gate error."""
+    report = {"ok": False, "rule": rule, "json_path": json_path,
+              "hold_id": hold_id, "doc_anchor": doc_anchor}
+    compact = json.dumps(report, ensure_ascii=False, separators=(",", ":"))
+    if args.check_only:
+        print(compact)
+    else:
+        print(compact, file=sys.stderr)
+    raise SystemExit(2)
+
+
+def load_reveal_allowlist(args, route):
+    """Consume the producer reveal contract; R is display permission, not evidence."""
+    reveal = load(args.reveal)
+    script = Path(__file__).resolve()
+    candidates = [
+        script.parents[3] / "capabilities" / "climbing-grip-contact" / "contracts" / "reveal.schema.json",
+        script.parents[2] / "climbing-grip-contact" / "contracts" / "reveal.schema.json",
+    ]
+    schema_path = next((path for path in candidates if path.is_file()), None)
+    if schema_path is None:
+        reveal_error(args, "reveal_schema_unavailable", "$.reveal")
+    import jsonschema
+    errors = sorted(jsonschema.Draft202012Validator(load(schema_path)).iter_errors(reveal),
+                    key=lambda error: list(error.absolute_path))
+    if errors:
+        error = errors[0]
+        reveal_error(args, "reveal_schema", error.json_path,
+                     doc_anchor="references/real.md#boulder" if args.style == "boulder" else "references/real.md#explainer默认")
+    reveal_ids = set(reveal["reveal_hold_ids"])
+    if not reveal_ids:
+        reveal_error(args, "reveal_empty", "$.reveal_hold_ids")
+    if list(reveal["image_size"]) != list(route["image_size"]):
+        reveal_error(args, "reveal_dimensions", "$.image_size")
+    known = {h["id"] for h in route.get("holds", []) + route.get("candidate_holds", [])}
+    unknown = sorted(reveal_ids - known)
+    if unknown:
+        reveal_error(args, "reveal_unknown_hold_id", "$.reveal_hold_ids", unknown[0])
+    return reveal_ids
+
+
+def validate_real_reveal_references(args, beats, reveal_hold_ids):
+    """Static real-style gate: names in beats never acquire permission from geometry."""
+    style = args.style
+    doc_anchor = "references/real.md#boulder" if style == "boulder" else "references/real.md#explainer默认"
+    for role, beat in beats.get("beats", {}).items():
+        for index, entry in enumerate(beat.get("holds") or []):
+            hold_id = entry[0]
+            if hold_id not in reveal_hold_ids:
+                reveal_error(args, style + "_hold_outside_reveal",
+                             "$.beats.%s.holds[%d][0]" % (role, index), hold_id, doc_anchor)
+    for index, arrow in enumerate(beats.get("arrows") or []):
+        kind = arrow.get("kind") or ("motion" if arrow.get("motion") else "force")
+        if kind in ("force", "torque"):
+            for endpoint in ("from", "to"):
+                value = arrow.get(endpoint)
+                path = "$.arrows[%d].%s" % (index, endpoint)
+                if isinstance(value, str) and value.startswith("inf_"):
+                    reveal_error(args, style + "_inferred_force_forbidden", path, value, doc_anchor)
+                if isinstance(value, str) and value.startswith("hold:"):
+                    hold_id = int(value[5:])
+                    if hold_id not in reveal_hold_ids:
+                        reveal_error(args, style + "_arrow_endpoint_outside_reveal", path, hold_id, doc_anchor)
+        not_before = arrow.get("not_before") or {}
+        if "hold" in not_before:
+            hold_id = not_before["hold"]
+            path = "$.arrows[%d].not_before.hold" % index
+            if isinstance(hold_id, str) and hold_id.startswith("inf_"):
+                reveal_error(args, style + "_inferred_force_forbidden", path, hold_id, doc_anchor)
+            if hold_id not in reveal_hold_ids:
+                reveal_error(args, style + "_not_before_outside_reveal", path, hold_id, doc_anchor)
+
+
 def load_real_inputs(biomech_path, holds_path, contacts_path):
     """Adapt the three producer contracts to the copied overlay engine.
 
@@ -590,27 +664,37 @@ def build_boulder_overlay(a, payload, cues, beats, holds, anchors, principle, cr
     if beats.get("kind", "explainer") == "review":
         raise SystemExit("--style boulder 暂不支持教练点评片（beats.kind=review）；点评片用默认的 skeleton 风格")
     extra = boulder_style.load_extra_holds(a.holds_extra, image_size) if a.holds_extra else {}
+
+    def dynamic_reveal_error(index, hold_id):
+        reveal_error(a, "boulder_force_contact_outside_reveal",
+                     "$.arrows[%d].from" % index, hold_id, "references/real.md#boulder")
+
     try:
         B, audit = boulder_style.build(
             payload, cues, beats, holds, extra, anchors, principle, crop, (CANVAS_W, CANVAS_H),
             (ANCHOR_X, ANCHOR_Y), float(beats.get("arrow_scale", 1.0)), a.hud_top, FPS, frames_src, src_fps,
-            speed_pill=bool(beats.get("speed_pill", True)))
+            speed_pill=bool(beats.get("speed_pill", True)),
+            reveal_hold_ids=a.reveal_hold_ids, reveal_error=dynamic_reveal_error)
     except (TypeError, KeyError, ValueError, IndexError, AttributeError) as exc:
         B = None
         audit = {"ok": False, "style": "boulder", "hud_top": int(max(0, a.hud_top)),
                  "errors": ["boulder 叠加层无法计算：%s: %s" % (type(exc).__name__, exc)],
                  "warnings": [], "arrows": [], "highlights": 0, "contacts": [], "principle": None,
                  "layout": None}
-    (out / "boulder_audit.json").write_text(json.dumps(audit, ensure_ascii=False, indent=1), encoding="utf-8")
+    if not a.check_only:
+        (out / "boulder_audit.json").write_text(json.dumps(audit, ensure_ascii=False, indent=1), encoding="utf-8")
     if B is None or audit["errors"]:
+        if a.check_only:
+            reveal_error(a, "boulder_gate_failed", "$.beats", doc_anchor="references/real.md#boulder")
         raise SystemExit("boulder 门禁未通过（%d 项，详见 %s）：\n  - %s"
                          % (len(audit["errors"]), out / "boulder_audit.json",
                             "\n  - ".join(audit["errors"][:12])))
-    for w in audit["warnings"]:
-        print("  boulder warning:", w)
-    print("boulder style: %d highlights, %d arrows (%d labelled), gates ok -> boulder_audit.json"
-          % (len(B["highlights"]), len(B["arrows"]),
-             sum(1 for x in B["arrows"] if x["label"] and "home" in x)))
+    if not a.check_only:
+        for w in audit["warnings"]:
+            print("  boulder warning:", w)
+        print("boulder style: %d highlights, %d arrows (%d labelled), gates ok -> boulder_audit.json"
+              % (len(B["highlights"]), len(B["arrows"]),
+                 sum(1 for x in B["arrows"] if x["label"] and "home" in x)))
     return B
 
 
@@ -718,12 +802,20 @@ def main():
     ap.add_argument("--style", choices=STYLES, default=None)
     ap.add_argument("--hud-top", type=int, default=0)
     ap.add_argument("--holds-extra", default=None)
+    ap.add_argument("--reveal", default=None, help="climbing-grip-contact reveal.json; required for real explainer/boulder")
+    ap.add_argument("--check-only", action="store_true", help="validate reveal and overlay gates without decoding or writing the segment")
     a = ap.parse_args()
+    log = (lambda *args, **kwargs: None) if a.check_only else print
     timed = load(a.cues)
     if timed.get("schema") != "climbing_narration_timed_v1":
         raise SystemExit("--cues must be climbing_narration_timed_v1")
     beats, crux = load(a.beats), load(a.crux)
     style = a.style or beats.get("style") or "explainer"
+    if style in ("explainer", "boulder") and not a.reveal:
+        reveal_error(a, "reveal_required", "$.reveal",
+                     doc_anchor="references/real.md#boulder" if style == "boulder" else "references/real.md#explainer默认")
+    if a.check_only and style not in ("explainer", "boulder"):
+        reveal_error(a, "check_only_style_unsupported", "$.style")
     if a.style and beats.get("style") and a.style != beats["style"]:
         raise SystemExit("--style disagrees with beats.style")
     if style == "analysis" and not a.tech:
@@ -759,6 +851,16 @@ def main():
     if timed.get("kind") == "principle" and not principle_card["citation"]:
         raise SystemExit("narration_timed.citation is required for the principle source bar")
     an, route, anchors = load_real_inputs(a.biomech, a.holds, a.contacts)
+    reveal_hold_ids = load_reveal_allowlist(a, route) if style in ("explainer", "boulder") else set()
+    a.reveal_hold_ids = reveal_hold_ids
+    if style in ("explainer", "boulder"):
+        validate_real_reveal_references(a, beats, reveal_hold_ids)
+    if a.check_only and style == "explainer":
+        print(json.dumps({"ok": True, "rule": "reveal_gates_passed", "json_path": "$.reveal_hold_ids",
+                          "hold_id": None, "doc_anchor": "references/real.md#explainer默认",
+                          "reveal_hold_ids": sorted(reveal_hold_ids)},
+                         ensure_ascii=False, separators=(",", ":")))
+        return
     cues = [dict(c) for c in timed["cues"]]
     if a.duration is not None:
         main_end = a.duration - TAIL
@@ -780,8 +882,9 @@ def main():
     out = Path(a.out_dir)
     if out.name != crux["id"] or out.parent.name != "segments":
         raise SystemExit("--out-dir must be <project>/segments/<crux_id>")
-    out.mkdir(parents=True, exist_ok=True)
-    (out / "beats.json").write_text(json.dumps(beats, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    if not a.check_only:
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "beats.json").write_text(json.dumps(beats, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     timing = a.timing or beats.get("timing") or "flow"
     defaults = speed_defaults(a, beats)
 
@@ -793,22 +896,22 @@ def main():
         pieces, report = flow_solve(specs, last_limits, cues, window, limits, defaults)
         segs = flow_render_segments(pieces, tail=TAIL)
         rows = seg_frame_table(segs)
-        print("flow plan · window %.2f-%.2f (limits %.2f-%.2f) · cost %.2f"
+        log("flow plan · window %.2f-%.2f (limits %.2f-%.2f) · cost %.2f"
               % (report["window"][0], report["window"][1], limits[0], limits[1], report["cost"]))
         for p in pieces:
-            print("  piece %d → %-9s out %6.2f-%6.2f  src %.2f-%.2f  %.3fx%s%s"
+            log("  piece %d → %-9s out %6.2f-%6.2f  src %.2f-%.2f  %.3fx%s%s"
                   % (p["k"], p["beat"], p["o0"], p["o1"], p["s0"], p["s1"], p["speed"],
                      ("  hold %.2fs" % p["hold"]) if p["hold"] > 1e-6 else "",
                      ("  cut %.2fs (%s)" % (p["cut"], p["cut_mode"])) if p["cut"] > 1e-6 else ""))
         for an_ in report["anchors"]:
-            print("  anchor %-9s src %.2f → out %.2f (%.0f%% of cue, %s)"
+            log("  anchor %-9s src %.2f → out %.2f (%.0f%% of cue, %s)"
                   % (an_["role"], an_["src"], an_["out"], an_["at"] * 100, an_["moment_source"]))
     else:
         segs = build_segments(cues, beats, tail=TAIL)
         rows = frame_table(segs)
         pieces, report = [], {"window": None, "anchors": [], "cost": None}
     dur = len(rows) / FPS
-    print("timing: %s  segments: %d  frames: %d  duration: %.2fs" % (timing, len(segs), len(rows), dur))
+    log("timing: %s  segments: %d  frames: %d  duration: %.2fs" % (timing, len(segs), len(rows), dur))
 
     # relevant holds (GRIP bboxes) that must stay in frame with the climber
     hold_ids = set(crux["evidence"].get("route_hold_ids", []))
@@ -830,7 +933,7 @@ def main():
     x0 = min(max(0.0, cx - ww / 2 - CROP_PAD), fw - ww - 2 * CROP_PAD)
     y0 = min(max(0.0, cy - wh / 2 - CROP_PAD), fh - wh - 2 * CROP_PAD)
     crop = [even(x0), even(y0), even(x0 + ww + 2 * CROP_PAD), even(y0 + wh + 2 * CROP_PAD)]
-    print("scene:", None if scene is None else [round(v) for v in scene],
+    log("scene:", None if scene is None else [round(v) for v in scene],
           "| window %.0fx%.0f @ (%.0f,%.0f)" % (ww, wh, cx, cy),
           "| crop:", crop, "size", crop[2] - crop[0], "x", crop[3] - crop[1])
     cam = [(cx, cy, wh)] * len(rows)
@@ -865,6 +968,12 @@ def main():
     if a.style == "boulder":
         boulder = build_boulder_overlay(a, payload, cues, beats, holds, anchors, principle_card, crop,
                                         (fw, fh), frames_src, fps, out)
+    if a.check_only:
+        print(json.dumps({"ok": True, "rule": "reveal_gates_passed", "json_path": "$.reveal_hold_ids",
+                          "hold_id": None, "doc_anchor": "references/real.md#boulder",
+                          "reveal_hold_ids": sorted(reveal_hold_ids)},
+                         ensure_ascii=False, separators=(",", ":")))
+        return
 
     if not a.skip_ffmpeg:
         render_retimed(Path(a.video), segs, crop, out / "retimed.mp4",
@@ -877,6 +986,8 @@ def main():
         for v in p["c"].values():
             if isinstance(v["h"], int):
                 touched.add(v["h"])
+    if style in ("explainer", "boulder"):
+        touched &= reveal_hold_ids
     hold_geo = []
     for hid in sorted(touched):
         h = holds.get(hid)
@@ -887,13 +998,14 @@ def main():
             contact = h["contact_point"]
         hold_geo.append({"id": hid, "contour": h.get("contour"), "bbox": h["bbox"],
                          "contact": contact, "x": h.get("x"), "y": h.get("y"),
-                         "route": h.get("status") == "confirmed",
+                         "route": (hid in reveal_hold_ids) if style in ("explainer", "boulder") else h.get("status") == "confirmed",
                          "color": h.get("color_hex")})
     spans = ([(p["s0"], p["s1"]) for p in pieces] if pieces
              else [(s["src_t0"], s["src_t1"]) for s in segs])
     anc_geo = [{"id": z["id"], "x": z["x"], "y": z["y"], "r": z["r"],
                 "t0": z["t0"], "t1": z["t1"]} for z in anchors
-               if any(s0 - 0.5 <= z["t1"] and z["t0"] <= s1 + 0.5 for s0, s1 in spans)]
+               if (style not in ("explainer", "boulder") or z["id"] in reveal_hold_ids)
+               and any(s0 - 0.5 <= z["t1"] and z["t0"] <= s1 + 0.5 for s0, s1 in spans)]
 
     def piece_speed_at(t):
         for p in pieces:
@@ -1023,6 +1135,12 @@ def main():
                             "events": len(analysis_overlay["events"]),
                             "arrow_track": len(analysis_overlay["arrow_track"]),
                             "event_source": "per-limb debounced support stream"}
+    if a.style in ("explainer", "boulder"):
+        meta["reveal_gate"] = {
+            "status": "pass", "scope": "input_and_static_overlay",
+            "reveal_hold_ids": sorted(reveal_hold_ids),
+            "source_colour": "code_path_no_greyscale", "encoded_pixel_audit": "not_run",
+        }
     meta["style"] = a.style
     (out / "meta.draft.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
     print("wrote", out / "index.html", "data.js, meta.draft.json")

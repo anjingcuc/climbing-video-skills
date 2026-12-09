@@ -1,0 +1,1 @@
+{"schema":"climbing_contact_labels_v1","labels":[{"frame":10,"limb":"lh","hold_id":17,"status":"on","labeler":"reviewer","note":"directly reviewed contact","evidence":["frame 10 review"]},{"frame":20,"frame_end":22,"limb":"rf","hold_id":17,"status":"off","labeler":"reviewer","note":"visual overlap only"}]}

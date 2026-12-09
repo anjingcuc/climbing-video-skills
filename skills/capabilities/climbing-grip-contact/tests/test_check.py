@@ -9,7 +9,7 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
-from support import COLOURED, FIXTURES, SKILL, biomech, holds_doc, write_climb  # noqa: F401  (path setup)
+from support import COLOURED, FIXTURES, SKILL, biomech, holds_doc, write_climb, write_ledger  # noqa: F401
 
 import grip_common  # noqa: E402  (support put scripts/ on sys.path)
 import grip_contacts  # noqa: E402
@@ -91,11 +91,13 @@ class CheckContacts(unittest.TestCase):
     def product(self, spec, holds=None):
         """A contacts.jsonl written by the engine from a hand-made clip; (path, holds path)."""
         holds_path = write(self.tmp, holds or holds_doc())
-        biomech_path = write(self.tmp, biomech(spec), "biomech.json")
+        bio = biomech(spec)
+        biomech_path = write(self.tmp, bio, "biomech.json")
+        ledger = write_ledger(self.tmp, bio)
         out = self.tmp / "contacts.jsonl"
         buf_out, buf_err = io.StringIO(), io.StringIO()
         with redirect_stdout(buf_out), redirect_stderr(buf_err):
-            code = grip_contacts.main([str(holds_path), str(biomech_path), "-o", str(out)])
+            code = grip_contacts.main([str(holds_path), str(biomech_path), "-o", str(out), "--ledger", str(ledger)])
         self.assertEqual(code, 0, buf_out.getvalue() + buf_err.getvalue())
         return out, holds_path
 

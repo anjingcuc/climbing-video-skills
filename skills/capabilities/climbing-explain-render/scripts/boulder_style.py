@@ -536,11 +536,13 @@ def _hold_id(text):
 # ----------------------------------------------------------------------------- builder
 class Builder:
     def __init__(self, payload, cues, beats, book, principle, view, arrow_scale, hud_top,
-                 fps, frames_src, src_fps, speed_pill=True):
+                 fps, frames_src, src_fps, speed_pill=True, reveal_hold_ids=None, reveal_error=None):
         self.payload, self.cues, self.beats = payload, cues, beats or {}
         self.book, self.principle, self.view = book, principle, view
         self.fps, self.frames_src, self.src_fps = fps, frames_src, src_fps or fps
         self.speed_pill = bool(speed_pill)
+        self.reveal_hold_ids = reveal_hold_ids
+        self.reveal_error = reveal_error
         self.lp = label_placement()
         self.errors, self.warnings = [], []
         self.n = len(payload)
@@ -768,6 +770,8 @@ class Builder:
                 limb = a["from_limb"]
                 f_light = self._light_frame(a, limb, f0, f1)
                 hid = (self.payload[f_light]["c"].get(limb) or {}).get("h")
+                if self.reveal_hold_ids is not None and hid not in self.reveal_hold_ids:
+                    self.reveal_error(a["id"], hid)
                 if not self.book.known(hid):
                     raise _ArrowError("%.2fs（原片 %.2fs）%s 在 %r 上，没有可画的岩点轮廓" % (
                         f_light / self.fps, self.payload[f_light]["t"], LIMB_CN[limb], hid))
@@ -1191,7 +1195,8 @@ def render_html(template, B, dur, adur, hud_top):
 
 # ----------------------------------------------------------------------------- entry
 def build(payload, cues, beats, holds, extra_holds, anchors, principle, crop, canvas, anchor,
-          arrow_scale, hud_top, fps, frames_src, src_fps=None, speed_pill=True):
+          arrow_scale, hud_top, fps, frames_src, src_fps=None, speed_pill=True,
+          reveal_hold_ids=None, reveal_error=None):
     """-> (data["boulder"], audit). The audit lists every broken gate; the caller
     writes it to boulder_audit.json and exits non-zero when errors is not empty."""
     try:
@@ -1199,7 +1204,8 @@ def build(payload, cues, beats, holds, extra_holds, anchors, principle, crop, ca
     except GateError as exc:
         return None, _failed_audit(exc, hud_top)
     b = Builder(payload, cues, beats, HoldBook(holds, extra_holds, anchors, view), principle, view,
-                arrow_scale, hud_top, fps, frames_src, src_fps, speed_pill)
+                arrow_scale, hud_top, fps, frames_src, src_fps, speed_pill,
+                reveal_hold_ids, reveal_error)
     lay, cards = b.layout()
     highlights = b.highlights()
     arrows = b.labels(b.arrows(), lay)

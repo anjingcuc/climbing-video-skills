@@ -19,6 +19,7 @@ LIMBS = ("lh", "rh", "lf", "rf")          # left hand, right hand, left foot, ri
 HOLDS_SCHEMA = "climbing_holds_v1"
 CONTACTS_SCHEMA = "climbing_contacts_v1"
 REVEAL_SCHEMA = "climbing_reveal_v1"
+LABELS_SCHEMA = "climbing_contact_labels_v1"
 BIOMECH_SCHEMA = "climbing_biomech_v1"    # climbing-pose-tracking's product this skill reads
 CONTRACTS = Path(__file__).resolve().parent.parent / "contracts"
 

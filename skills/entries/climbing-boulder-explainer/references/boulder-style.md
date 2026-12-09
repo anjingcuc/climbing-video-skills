@@ -54,6 +54,7 @@
 4. 标注窗口映射成 chapter_plan_v1 的章与叠加图层片段。只有 role=main 切窗，hook/replay 不重复标注；out=null 保留到源尾。无标注的原始章节不拆。
 5. explains[].after 是原始章节 id；普通精讲 role=explain 且 meta.style 必须为 boulder。review 的先后顺序由 chapter_plan_v1 与装配审计把关。ready meta.video 的 sha256/duration/width/height/fps 原样内嵌，path 落到该目录 final.mp4。
 6. 当前 chapter_plan_v1 的叠加图层是静态 PNG，不含任意 Position/Rotation/ScaleX 箭头轨；因此主片用标注窗口静态图层，不冒充旧的逐帧原生箭头关键帧。需要那种能力时应另开契约变更，不在入口偷写字段。
+7. **主片静态 PNG 是第三路径**。本次 P0 的 R/E 白名单只覆盖真实 `segments/<crux_id>/` explainer/boulder：它们必须传 `--reveal`、原片保色，R 限制叠加，E 服务证据与取景。主片 PNG 不在本次覆盖范围；难点段通过 reveal 审计不代表主片 PNG 已受控，主片若要同约束须另行实现与验收。
 
 ## 排错
 

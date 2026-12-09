@@ -33,6 +33,32 @@
             "type": "array",
             "uniqueItems": true,
             "items": {"type": "integer", "minimum": 0}
+          },
+          "sample_frames": {
+            "type": "array", "minItems": 2,
+            "items": {
+              "type": "object", "additionalProperties": false,
+              "required": ["frame", "t", "after_event"],
+              "properties": {
+                "frame": {"type": "integer", "minimum": 0},
+                "t": {"type": "number", "minimum": 0},
+                "after_event": {"type": "boolean"}
+              }
+            }
+          },
+          "method": {"type": "string", "minLength": 1},
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object", "additionalProperties": false,
+              "required": ["frame", "hold_id"],
+              "properties": {
+                "frame": {"type": "integer", "minimum": 0},
+                "hold_id": {"type": "integer", "minimum": 0},
+                "mean_saturation": {"type": "number", "minimum": 0},
+                "median_abs_channel_error": {"type": "number", "minimum": 0}
+              }
+            }
           }
         }
       }

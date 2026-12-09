@@ -32,6 +32,8 @@ python scripts/readline.py \
 
 - `final.mp4`：灰度背景、线路本色与激光事件的读线段。
 - `final.meta.json`（`climbing_readline_meta_v1`）：源媒体描述、读线媒体描述、入出点、实际编码 `frames/fps/duration_s/size`、reveal 集合、基线集合与事件顺序。`reveal_hold_ids` 与 `baseline_hold_ids` 都对应输入的完整 reveal 集合；事件另列。
-- `final.audit.json`（`climbing_readline_audit_v1`）：`passed=true` 以及四门——基线等于 reveal、事件全在交集、编码帧数 / fps 实测、交集外岩点保持灰度；`off_route_hold_ids` 留作复核清单。
+- `final.audit.json`（`climbing_readline_audit_v1`）：`passed=true` 以及五门——基线等于 reveal、事件全在交集、编码帧数/fps 实测、旁线保持灰度、reveal 保持源色；`off_route_hold_ids` 留作复核清单。
+
+`off_route_kept_grey` 与 `reveal_kept_source_colour` 是真实像素检查，不是代码路径声明：重新解码输出 MP4 和源片，抽取首帧与首个事件后约 0.70 s 的帧，在腐蚀后的 GRIP mask 内测量，并排除当前激光圆盘。旁线平均 HSV 饱和度须 ≤36；reveal 相对源片的中位逐通道绝对误差须 ≤28。两项都在 audit 记录 `sample_frames`（帧号与源片秒）、`method`（抽样和阈值）及逐点 `results`。事件后帧不存在、mask 被叠加物覆盖或阈值失败均退出 2，不写新的 MP4/meta/audit。
 
 meta 的帧数、fps、时长从编码后的文件重新读取，不能把预期帧数冒充实测。难度讲解清单引用的是随后由 climbing-media-prep 探测出的媒体描述，不直接拿预期时长装 plan。

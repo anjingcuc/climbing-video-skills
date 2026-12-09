@@ -187,10 +187,12 @@ def write_climb(tmp, spec=CLIMB, **holds_kwargs):
     tmp = Path(tmp)
     holds_path, summary_path = tmp / "holds.json", tmp / "biomech.json"
     holds_path.write_text(json.dumps(holds_doc(**holds_kwargs)), encoding="utf-8")
-    summary_path.write_text(json.dumps(biomech(spec)), encoding="utf-8")
+    bio = biomech(spec)
+    summary_path.write_text(json.dumps(bio), encoding="utf-8")
+    ledger = write_ledger(tmp, bio)
     contacts = tmp / "contacts.jsonl"
     with open(os.devnull, "w", encoding="utf-8") as sink, contextlib.redirect_stdout(sink):
-        code = grip_contacts.main([str(holds_path), str(summary_path), "-o", str(contacts)])
+        code = grip_contacts.main([str(holds_path), str(summary_path), "-o", str(contacts), "--ledger", str(ledger)])
     assert code == 0, "the contacts engine did not write the hand-made climb"
     return holds_path, contacts
 
@@ -217,3 +219,25 @@ def biomech(spec, fps=B_FPS, torso=B_TORSO):
                        "climbing": limbs is not None and climbing, "support": support, "limbs": tips})
     return {"schema": "climbing_biomech_v1", "source": {"main_track_id": 1}, "fps": fps,
             "n_frames": len(frames), "torso_px": torso, "frames": frames}
+
+
+def write_ledger(tmp, bio, width=B_WIDTH, height=B_HEIGHT):
+    """A raw main-track ledger matching biomech(); available tips have conf 0.9."""
+    names = ["nose", "leye", "reye", "lear", "rear", "lsho", "rsho", "lel", "rel",
+             "lwr", "rwr", "lhip", "rhip", "lknee", "rknee", "lank", "rank"]
+    indices = {"lh": 9, "rh": 10, "lf": 15, "rf": 16}
+    records = [{"kind": "meta", "schema": "climbing_pose_ledger_v1", "fps": bio["fps"],
+                "n_frames": bio["n_frames"], "width": width, "height": height, "keypoints": names}]
+    for i, frame in enumerate(bio["frames"]):
+        people = []
+        if frame["state"] is not None:
+            kpts = [[0.0, 0.0, 0.9] for _ in names]
+            for limb, index in indices.items():
+                xy = frame["limbs"][limb]["xy"]
+                kpts[index] = [*(xy or [0.0, 0.0]), 0.9 if xy is not None else 0.0]
+            people.append({"track_id": bio["source"]["main_track_id"], "conf": 0.9,
+                           "bbox": [0, 0, width, height], "kpts": kpts})
+        records.append({"kind": "frame", "i": i, "t": frame["t"], "people": people})
+    path = Path(tmp) / "pose.jsonl"
+    path.write_text("".join(json.dumps(record) + "\n" for record in records), encoding="utf-8")
+    return path

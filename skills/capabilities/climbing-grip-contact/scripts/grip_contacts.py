@@ -2,7 +2,7 @@
 
 Behind `run.py contacts`:
 
-    python scripts/run.py contacts holds.json biomech.json -o contacts.jsonl [--ledger pose.jsonl] [--enter-hand 0.18] [--enter-foot 0.27]
+    python scripts/run.py contacts holds.json biomech.json -o contacts.jsonl --ledger pose.jsonl [--labels labels.json] [--audit audit.json]
 
 The tip of each limb (frames[].limbs of climbing-pose-tracking's biomech.json:
 wrist for a hand, ankle for a foot) is measured against the usable holds of
@@ -18,8 +18,10 @@ holds.json, frame by frame. The tri-state, the only definition of it:
   off      away         a localised tip out of reach of every usable hold
           pass_through  over a hold but too fast to be planted; a sweep of at
                         most PASS_FRAMES frames
-  unknown  no_pose / keypoint / no_holds
-                      nothing can be said. Unknown is never turned into off.
+  unknown  no_pose / keypoint / no_holds / contour_gap / ambiguous_motion
+                      nothing automatic can be said. Raw low-confidence or missing
+                      tips are keypoint; unknown is never bridged or reviewed off.
+  human_label          explicit frame x limb x hold truth is the only unknown override.
 
 The automatic steps that follow only ever remove a false off (bridging a short
 gap, the mat, an inferred foothold) or remove a brief false on (a sweep); none
@@ -90,10 +92,19 @@ def classify(limb, xy, speed, support, near_id, distance, enter, on_ground, tors
             "hold_id": None, "nearest_hold_id": near_id, "edge_d": round(distance, 1)}
 
 
-def measure(src_frames, usable, enter, floor_y, torso):
+def contour_distance(xy, contours):
+    """Signed pixel distance to the nearest outline; positive means inside a component."""
+    import cv2
+    import numpy as np
+    return max(float(cv2.pointPolygonTest(np.asarray(contour, dtype=np.float32),
+                                         (float(xy[0]), float(xy[1])), True)) for contour in contours)
+
+
+def measure(src_frames, usable, enter, floor_y, torso, raw_visible=None, outlines=None):
     """Frame-by-frame measurement before any temporal step."""
     n = len(src_frames)
     evidence, pos, speed, pose, climbing, times = [], {c: [None] * n for c in LIMBS}, {c: [None] * n for c in LIMBS}, [], [], []
+    targets = {c: [None] * n for c in LIMBS}
     for i, src in enumerate(src_frames):
         has_pose = src.get("state") is not None
         pose.append(has_pose)
@@ -109,13 +120,24 @@ def measure(src_frames, usable, enter, floor_y, torso):
             if xy is None:
                 row[limb] = unknown("keypoint")
                 continue
-            pos[limb][i], speed[limb][i] = xy, tip.get("speed")
             near_id, distance = nearest_hold(xy, usable)
+            targets[limb][i] = near_id
+            if raw_visible is not None and not raw_visible[limb][i]:
+                row[limb] = unknown("keypoint")
+                continue
+            pos[limb][i], speed[limb][i] = xy, tip.get("speed")
             support = bool((src.get("support") or {}).get(limb))
             on_ground = limb in FEET and (not climbing[i] or (near_id is not None and xy[1] >= floor_y))
             row[limb] = classify(limb, xy, speed[limb][i], support, near_id, distance, enter, on_ground, torso)
+            contours = (outlines or {}).get(near_id)
+            if contours and is_grip(row[limb]):
+                tolerance = enter[limb] if distance <= enter[limb] else ENTER_STILL * torso
+                reliable_support = support and src.get("state") != "no_support"
+                raw_high = raw_visible is not None and raw_visible[limb][i]
+                if contour_distance(xy, contours) < -tolerance and not (raw_high and reliable_support):
+                    row[limb] = unknown("contour_gap")
         evidence.append(row)
-    return evidence, pos, speed, pose, climbing, times
+    return evidence, pos, speed, pose, climbing, times, targets
 
 
 def bridge(evidence, pos, usable, max_gap=BRIDGE_FRAMES):
@@ -138,12 +160,14 @@ def bridge(evidence, pos, usable, max_gap=BRIDGE_FRAMES):
             last = i
 
 
-def remove_pass_throughs(evidence, speed):
-    """A foot's contact on a hold that lasted at most PASS_FRAMES frames while
-    the tip stayed faster than PASS_SPEED is a sweep, unless it is the hold the
-    foot came from or went to."""
+def remove_pass_throughs(evidence, speed, src_frames=None, review_unsupported=True):
+    """Review a brief contact without touching the arrival/departure hold.
+
+    The established foot sweep rule remains for supported balance states. A
+    globally unsupported, visible short run extends that review to every limb.
+    """
     n = len(evidence)
-    for limb in FEET:
+    for limb in LIMBS:
         i = 0
         while i < n:
             e = evidence[i][limb]
@@ -154,12 +178,19 @@ def remove_pass_throughs(evidence, speed):
             while j + 1 < n and is_grip(evidence[j + 1][limb]) and evidence[j + 1][limb]["hold_id"] == hid:
                 j += 1
             speeds = [speed[limb][k] for k in range(i, j + 1)]
-            if j - i + 1 <= PASS_FRAMES and all(s is not None and s > PASS_SPEED for s in speeds):
-                before = evidence[i - 1][limb]["hold_id"] if i > 0 else None
-                after = evidence[j + 1][limb]["hold_id"] if j + 1 < n else None
-                if hid not in (before, after):
-                    for k in range(i, j + 1):
-                        evidence[k][limb].update(status="off", reason="pass_through", hold_id=None)
+            unsupported = review_unsupported and src_frames is not None and all(src_frames[k].get("state") == "no_support"
+                                                                                for k in range(i, j + 1))
+            short = j - i + 1 <= PASS_FRAMES
+            before = evidence[i - 1][limb]["hold_id"] if i > 0 else None
+            after = evidence[j + 1][limb]["hold_id"] if j + 1 < n else None
+            protected = hid in (before, after)
+            fast = [s is not None and s > PASS_SPEED for s in speeds]
+            if short and not protected and (unsupported or limb in FEET) and all(fast):
+                for k in range(i, j + 1):
+                    evidence[k][limb].update(status="off", reason="pass_through", hold_id=None)
+            elif short and not protected and unsupported and any(fast):
+                for k in range(i, j + 1):
+                    evidence[k][limb] = unknown("ambiguous_motion")
             i = j + 1
 
 
@@ -228,10 +259,59 @@ def infer_footholds(evidence, pos, times, fps, torso):
     return merged
 
 
-def compute(holds_doc, biomech_doc, enter_hand=ENTER_HAND, enter_foot=ENTER_FOOT):
+def load_labels(path, n_frames, hold_ids):
+    """Validate and expand inclusive human-label spans into frame triples."""
+    doc = common.read_json(path)
+    errors = common.schema_errors(common.load_schema("labels.schema.json"), doc)
+    if errors:
+        raise common.InputError(f"{path}: invalid labels ({'; '.join(errors[:3])})")
+    expanded, seen = [], set()
+    for label in doc["labels"]:
+        end = label.get("frame_end", label["frame"])
+        if end < label["frame"] or end >= n_frames:
+            raise common.InputError(f"{path}: label span {label['frame']}..{end} is outside 0..{n_frames - 1}")
+        if label["hold_id"] not in hold_ids:
+            raise common.InputError(f"{path}: hold {label['hold_id']} is not listed by holds.json")
+        for i in range(label["frame"], end + 1):
+            key = (i, label["limb"], label["hold_id"])
+            if key in seen:
+                raise common.InputError(f"{path}: duplicate label for frame {i}, {label['limb']}, hold {label['hold_id']}")
+            seen.add(key)
+            expanded.append((i, label["limb"], label["hold_id"], label["status"]))
+    return expanded
+
+
+def apply_labels(evidence, labels, targets):
+    """Apply target-specific human truth without cancelling a contact on another hold."""
+    for i, limb, hid, status in labels:
+        current = evidence[i][limb]
+        if status == "on":
+            edge = current["edge_d"] if current.get("nearest_hold_id") == hid else None
+            evidence[i][limb] = {"status": "on", "reason": "human_label", "hold_id": hid,
+                                 "nearest_hold_id": hid, "edge_d": edge}
+            continue
+        if status == "unknown":
+            if current["status"] == "on" and current["hold_id"] != hid:
+                continue
+            if current["status"] == "on" or current.get("nearest_hold_id") == hid or targets[limb][i] == hid:
+                evidence[i][limb] = unknown("human_label")
+            continue
+        if current["status"] == "on" and current["hold_id"] != hid:
+            continue
+        if current["status"] == "on" or current.get("nearest_hold_id") == hid or targets[limb][i] == hid:
+            same_on = current["status"] == "on" and current["hold_id"] == hid
+            evidence[i][limb] = {"status": "off", "reason": "human_label", "hold_id": None,
+                                 "nearest_hold_id": current["nearest_hold_id"] if same_on else None,
+                                 "edge_d": current["edge_d"] if same_on else None}
+
+
+def compute(holds_doc, biomech_doc, enter_hand=ENTER_HAND, enter_foot=ENTER_FOOT, raw_visible=None, min_conf=0.30,
+            human_labels=None, use_contours=True, review_unsupported=True):
     """(meta record, frame records) of the contact product for one clip."""
     width, height = int(holds_doc["width"]), int(holds_doc["height"])
     usable = [(h["id"], h["bbox"]) for h in holds_doc["holds"] if h.get("usable")]
+    outlines = {h["id"]: h["contours"] for h in holds_doc["holds"]
+                if use_contours and h.get("usable") and h.get("outline_source") == "pixels" and h.get("contours")}
     fps, torso = float(biomech_doc["fps"]), float(biomech_doc["torso_px"])
     src_frames = biomech_doc["frames"]
     if not src_frames:
@@ -240,10 +320,11 @@ def compute(holds_doc, biomech_doc, enter_hand=ENTER_HAND, enter_foot=ENTER_FOOT
         raise common.InputError(f"biomech n_frames {biomech_doc.get('n_frames')} != {len(src_frames)} frames")
     floor_y = max((bbox[3] for _, bbox in usable), default=0)   # the lowest a hold reaches: the mat starts there
     enter = {"lh": enter_hand * torso, "rh": enter_hand * torso, "lf": enter_foot * torso, "rf": enter_foot * torso}
-    evidence, pos, speed, pose, climbing, times = measure(src_frames, usable, enter, floor_y, torso)
+    evidence, pos, speed, pose, climbing, times, targets = measure(src_frames, usable, enter, floor_y, torso, raw_visible, outlines)
     bridge(evidence, pos, usable)
-    remove_pass_throughs(evidence, speed)
+    remove_pass_throughs(evidence, speed, src_frames, review_unsupported)
     anchors = infer_footholds(evidence, pos, times, fps, torso)
+    apply_labels(evidence, human_labels or [], targets)
 
     stats = {"pose_frames": sum(pose), "ground_frames": {c: 0 for c in FEET}, "dwell_frames": {c: 0 for c in FEET},
              "limbs": {c: {"on": 0, "off": 0, UNKNOWN: 0} for c in LIMBS}}
@@ -257,7 +338,7 @@ def compute(holds_doc, biomech_doc, enter_hand=ENTER_HAND, enter_foot=ENTER_FOOT
                 stats["dwell_frames"][limb] += 1
         frames.append({"kind": "frame", "i": i, "t": times[i], "pose": pose[i], "climbing": climbing[i], **row})
     params = {"enter_hand": enter_hand, "enter_foot": enter_foot, "enter_still": ENTER_STILL, "max_on_speed": MAX_ON_SPEED,
-              "pass_speed": PASS_SPEED, "pass_frames": PASS_FRAMES, "bridge_frames": BRIDGE_FRAMES,
+              "min_conf": min_conf, "pass_speed": PASS_SPEED, "pass_frames": PASS_FRAMES, "bridge_frames": BRIDGE_FRAMES,
               "dwell_window_s": DWELL_WINDOW_S, "dwell_range": DWELL_RANGE}
     meta = {"kind": "meta", "schema": common.CONTACTS_SCHEMA, "source": None,
             "width": width, "height": height, "fps": fps, "n_frames": len(frames), "torso_px": torso,
@@ -283,7 +364,55 @@ def check_ledger(ledger, width, height, fps, n_frames):
         raise common.InputError(f"the pose ledger has {meta.get('n_frames')} frames, the summary {n_frames}")
 
 
-def run(holds_path, biomech_path, out, ledger=None, enter_hand=ENTER_HAND, enter_foot=ENTER_FOOT):
+def raw_visibility(ledger, main_track_id, min_conf):
+    """Frame-aligned raw visibility; missing frames/main-track tips stay invisible."""
+    records = common.read_jsonl(ledger)
+    if not records:
+        raise common.InputError(f"{ledger}: the ledger is empty")
+    meta = records[0]
+    names = meta.get("keypoints") or []
+    try:
+        n_frames = int(meta["n_frames"])
+        indices = {limb: names.index(name) for limb, name in
+                   (("lh", "lwr"), ("rh", "rwr"), ("lf", "lank"), ("rf", "rank"))}
+    except (KeyError, TypeError, ValueError) as exc:
+        raise common.InputError(f"{ledger}: the ledger does not name every wrist/ankle and frame count") from exc
+    visible = {limb: [False] * n_frames for limb in LIMBS}
+    seen = set()
+    for frame in records[1:]:
+        i = frame.get("i")
+        if not isinstance(i, int) or not 0 <= i < n_frames or i in seen:
+            raise common.InputError(f"{ledger}: invalid or duplicate frame index {i!r}")
+        seen.add(i)
+        person = next((p for p in frame.get("people") or [] if p.get("track_id") == main_track_id), None)
+        for limb, index in indices.items():
+            try:
+                visible[limb][i] = person["kpts"][index][2] >= min_conf
+            except (TypeError, IndexError, KeyError):
+                visible[limb][i] = False
+    return visible
+
+
+def audit_counts(baseline, result):
+    """Compact transition counts against the in-memory old bbox baseline."""
+    total = len(result) * len(LIMBS)
+    on_to_unknown = on_to_off = baseline_on = retained_on = unknown = 0
+    for base_frame, result_frame in zip(baseline, result):
+        for limb in LIMBS:
+            base, current = base_frame[limb], result_frame[limb]
+            unknown += current["status"] == UNKNOWN
+            if base["status"] == "on":
+                baseline_on += 1
+                on_to_unknown += current["status"] == UNKNOWN
+                on_to_off += current["status"] == "off"
+                retained_on += current["status"] == "on" and current["hold_id"] == base["hold_id"]
+    return {"on_to_unknown": on_to_unknown, "on_to_off": on_to_off, "unknown": unknown,
+            "unknown_ratio": round(unknown / total, 4) if total else 0.0,
+            "baseline_on": baseline_on, "retained_on": retained_on}
+
+
+def run(holds_path, biomech_path, out, ledger=None, enter_hand=ENTER_HAND, enter_foot=ENTER_FOOT, labels=None,
+        audit=None):
     """Read the inputs, write contacts.jsonl, return (meta, frames)."""
     holds_doc, biomech_doc = common.read_json(holds_path), common.read_json(biomech_path)
     if holds_doc.get("schema") != common.HOLDS_SCHEMA:
@@ -292,12 +421,35 @@ def run(holds_path, biomech_path, out, ledger=None, enter_hand=ENTER_HAND, enter
         raise common.InputError(f"{biomech_path} is not a {common.BIOMECH_SCHEMA} product")
     if enter_hand <= 0 or enter_foot <= 0:
         raise common.InputError("enter radii must be positive")
-    meta, frames = compute(holds_doc, biomech_doc, enter_hand, enter_foot)
-    if ledger:
-        check_ledger(ledger, meta["width"], meta["height"], meta["fps"], meta["n_frames"])
+    if not ledger:
+        raise common.InputError("contacts requires --ledger with the raw main-track wrist/ankle confidence")
+    min_conf = float((biomech_doc.get("params") or {}).get("min_conf", 0.30))
+    if not 0 <= min_conf <= 1:
+        raise common.InputError("biomech params.min_conf must be between 0 and 1")
+    check_ledger(ledger, int(holds_doc["width"]), int(holds_doc["height"]),
+                 float(biomech_doc["fps"]), biomech_doc["n_frames"])
+    visible = raw_visibility(ledger, (biomech_doc.get("source") or {}).get("main_track_id"), min_conf)
+    human_labels = load_labels(labels, biomech_doc["n_frames"], {h["id"] for h in holds_doc["holds"]}) if labels else []
+    audit_doc = None
+    if audit:
+        meta, automatic_frames = compute(holds_doc, biomech_doc, enter_hand, enter_foot, visible, min_conf, [])
+        if human_labels:
+            meta, frames = compute(holds_doc, biomech_doc, enter_hand, enter_foot, visible, min_conf, human_labels)
+        else:
+            frames = automatic_frames
+        _, baseline_frames = compute(holds_doc, biomech_doc, enter_hand, enter_foot, None, min_conf, [],
+                                     use_contours=False, review_unsupported=False)
+        audit_doc = {"baseline": "bbox_rules", "automatic": audit_counts(baseline_frames, automatic_frames),
+                     "human_label_assisted": audit_counts(baseline_frames, frames)}
+    else:
+        meta, frames = compute(holds_doc, biomech_doc, enter_hand, enter_foot, visible, min_conf, human_labels)
     meta["source"] = {"holds": str(holds_path), "biomech": str(biomech_path),
                       "ledger": str(ledger) if ledger else None}
+    if labels:
+        meta["source"]["labels"] = str(labels)
     common.write_jsonl(out, [meta, *frames])
+    if audit_doc is not None:
+        common.write_json(audit, audit_doc)
     return meta, frames
 
 
@@ -312,12 +464,15 @@ def main(argv=None):
     parser.add_argument("biomech", help="biomech.json（climbing-pose-tracking 的生物力学摘要）")
     parser.add_argument("-o", "--out", required=True, help="contacts.jsonl 的路径")
     parser.add_argument("--ledger", default=None,
-                        help="pose.jsonl：核对姿态账本与岩点帧是同一画面尺寸、同一帧率（建议总是给）")
+                        help="pose.jsonl：生产必填；读取主 track 原始腕/踝 conf 并核对画面、帧率")
+    parser.add_argument("--labels", default=None, help="可选 climbing_contact_labels_v1 人工真值 JSON")
+    parser.add_argument("--audit", default=None, help="可选紧凑 audit.json：自动/人工辅助分别相对 bbox 基线的转换统计")
     parser.add_argument("--enter-hand", type=float, default=ENTER_HAND, help=f"手腕离岩点框多少身位内算接触（默认 {ENTER_HAND}）")
     parser.add_argument("--enter-foot", type=float, default=ENTER_FOOT, help=f"脚踝离岩点框多少身位内算接触（默认 {ENTER_FOOT}）")
     args = parser.parse_args(argv)
     try:
-        meta, _ = run(args.holds, args.biomech, args.out, args.ledger, args.enter_hand, args.enter_foot)
+        meta, _ = run(args.holds, args.biomech, args.out, args.ledger, args.enter_hand, args.enter_foot,
+                      args.labels, args.audit)
     except common.InputError as exc:
         print(f"run.py contacts: {exc}", file=sys.stderr)
         return 2

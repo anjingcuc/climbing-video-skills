@@ -216,10 +216,10 @@
             stroke: "#ff9a3c", "stroke-width": 3, "stroke-dasharray": "12 8" }, grp);
         }
         const b = h.bbox;
-        const tx = el("text", { x: b[0], y: b[1] - 10, fill: h.route ? "#ffd35c" : "#e8eef4", "font-size": 30,
+        const tx = el("text", { x: b[0], y: b[1] - 10, fill: "#ffd35c", "font-size": 30,
           "font-weight": 700, "font-family": "Consolas, monospace", stroke: "rgba(0,0,0,0.6)", "stroke-width": 6,
           "paint-order": "stroke" }, grp);
-        tx.textContent = h.route ? String(h.id) : (String(h.id) + "·非橙");
+        tx.textContent = String(h.id);
         holdEls[h.id] = grp;
       }
       const anchorEls = {};

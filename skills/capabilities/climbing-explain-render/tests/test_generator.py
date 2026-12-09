@@ -50,6 +50,16 @@ def make_project(root, style="explainer"):
              "holds": [{"id": 7, "x": 730, "y": 1330, "bbox": [700, 1300, 760, 1360],
                         "contours": [[[700, 1300], [760, 1300], [760, 1360], [700, 1360]]],
                         "usable": True, "color_hex": "#222222"}]}
+    reveal = {"schema": "climbing_reveal_v1", "selection": {"by": "all", "value": None},
+              "clusters": [{"id": 3, "name": "测试色", "n_holds": 1}],
+              "source": {"holds": "holds.json", "contacts": "contacts.jsonl"},
+              "image_size": [1080, 1920], "params": {"min_frames": 1},
+              "counts": {"candidates": 1, "contacted": 1, "reveal": 1},
+              "reveal_hold_ids": [7],
+              "events": [{"order": 1, "hold_id": 7, "t": 0.2, "t_end": 0.3,
+                          "limbs": ["lf"], "n_frames": 3, "x": 730, "y": 1330,
+                          "bbox": [700, 1300, 760, 1360], "color_hex": "#222222"}],
+              "unconfirmed_hold_ids": [], "contacted_other_color": []}
     timed = json.loads((CAPS / "climbing-narration" / "tests" / "fixtures" / "narration_timed.valid.json").read_text(encoding="utf-8"))
     beats = {"schema": "climbing_explain_beats_v1", "crux_id": "drop_knee", "style": style,
              "timing": "flow", "window": [1.0, 2.0], "window_limits": [0.8, 2.2],
@@ -59,7 +69,7 @@ def make_project(root, style="explainer"):
                                  "holds": [[7, "support"]]},
                        "principle": {"label": "转髋贴墙"}},
              "arrows": [{"beat": "step1", "from": "lf", "to": "hips", "kind": "force"}]}
-    for name, doc in (("biomech.json", biomech), ("holds.json", holds),
+    for name, doc in (("biomech.json", biomech), ("holds.json", holds), ("reveal.json", reveal),
                       ("narration_timed.json", timed), ("beats.json", beats)):
         (root / name).write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
     (root / "contacts.jsonl").write_text("\n".join(contact_lines) + "\n", encoding="utf-8")
@@ -75,6 +85,7 @@ def run_generator(root, style="explainer", duration=None):
     out = root / "segments" / "drop_knee"
     argv = ["gen_explainer.py", "--video", str(root / "video.mp4"),
             "--biomech", str(root / "biomech.json"), "--holds", str(root / "holds.json"),
+            "--reveal", str(root / "reveal.json"),
             "--contacts", str(root / "contacts.jsonl"), "--cues", str(root / "narration_timed.json"),
             "--beats", str(root / "beats.json"), "--crux", str(root / "crux.json"),
             "--out-dir", str(out), "--style", style, "--skip-ffmpeg"]

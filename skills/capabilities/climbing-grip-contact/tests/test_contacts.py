@@ -19,7 +19,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 from support import B_FPS, B_HEIGHT, B_TORSO, B_WIDTH, FIXTURES, HOLD_A, HOLD_B, HOLD_TINY, SKILL, \
-    biomech, holds_doc  # noqa: F401  (some names document the arithmetic)
+    biomech, holds_doc, write_ledger  # noqa: F401  (some names document the arithmetic)
 
 try:
     import jsonschema
@@ -57,8 +57,10 @@ class Contacts(unittest.TestCase):
     def compute(self, spec, holds=None, *flags):
         """(meta, frames) of the written product for a hand-made clip."""
         out = self.tmp / "contacts.jsonl"
+        bio = biomech(spec)
+        ledger = write_ledger(self.tmp, bio)
         code, text = run([self.write("holds.json", holds or holds_doc()),
-                          self.write("biomech.json", biomech(spec)), "-o", out, *flags])
+                          self.write("biomech.json", bio), "-o", out, "--ledger", ledger, *flags])
         self.assertEqual(code, 0, text)
         lines = [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines()]
         return lines[0], lines[1:]
@@ -261,8 +263,10 @@ class Contacts(unittest.TestCase):
         """The pose-tracking contract fixture (1080x1920, 70 frames): its limbs land where they are."""
         source = SKILL.parent / "climbing-pose-tracking" / "tests" / "fixtures" / "biomech.good.json"
         out = self.tmp / "contacts.jsonl"
+        bio = json.loads(source.read_text(encoding="utf-8"))
+        ledger = write_ledger(self.tmp, bio, 1080, 1920)
         code, text = run([self.write("holds.json", holds_doc([(9, [490, 910, 515, 930])], 1080, 1920)),
-                          source, "-o", out])
+                          source, "-o", out, "--ledger", ledger])
         self.assertEqual(code, 0, text)
         lines = [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines()]
         self.assertEqual((lines[0]["n_frames"], len(lines) - 1, lines[0]["width"], lines[0]["height"]),
@@ -274,8 +278,10 @@ class Contacts(unittest.TestCase):
         self.assertEqual([x["lf"]["reason"] for x in lines[1:][24:27]], ["pass_through"] * 3)
 
     def test_written_product_passes_the_check_gate(self):
+        bio = biomech([{"lh": (110, 110, 0.0)}])
+        ledger = write_ledger(self.tmp, bio)
         code, text = run([self.write("holds.json", holds_doc()),
-                          self.write("biomech.json", biomech([{"lh": (110, 110, 0.0)}])),
+                          self.write("biomech.json", bio), "--ledger", ledger,
                           "-o", self.tmp / "contacts.jsonl"])
         self.assertEqual(code, 0, text)
         import grip_validate

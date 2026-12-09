@@ -6,7 +6,7 @@
 forwarded to the engine script unchanged, including `--help`:
 
   holds     grip_analyze.py    one frame -> holds.json (calls GRIP)
-  contacts  grip_contacts.py   holds + biomech -> contacts.jsonl
+  contacts  grip_contacts.py   holds + biomech + raw ledger -> contacts.jsonl
   reveal    grip_reveal.py     colour candidates ∩ contacts -> reveal.json
   check     grip_validate.py   quality gates: check holds|contacts|reveal <path>
 
@@ -32,7 +32,7 @@ HELP = """岩点与接触引擎启动器
 
 命令：
   holds     一帧岩壁 -> holds.json：GRIP 岩点与颜色候选（--grip-cli 或 CLIMBING_GRIP_CLI）
-  contacts  holds.json + biomech.json -> contacts.jsonl：逐肢接触三态
+  contacts  holds.json + biomech.json + pose.jsonl -> contacts.jsonl：遮挡感知逐肢接触三态
   reveal    holds.json + contacts.jsonl -> reveal.json：颜色候选 ∩ 接触确认线路
   check     产物质量门禁：check holds|contacts|reveal <路径>
 

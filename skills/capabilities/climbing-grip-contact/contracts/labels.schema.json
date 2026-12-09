@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:climbing-grip-contact:labels",
+  "title": "contact labels",
+  "description": "Explicit human truth for frame x limb x hold. frame_end is an optional inclusive end, so one entry can cover a continuous span. hold_id names the GRIP hold being judged even for an off label; the contacts output itself still writes off.hold_id=null.",
+  "type": "object",
+  "properties": {
+    "schema": { "const": "climbing_contact_labels_v1" },
+    "labels": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/label" }
+    }
+  },
+  "required": [ "schema", "labels" ],
+  "additionalProperties": false,
+  "$defs": {
+    "label": {
+      "type": "object",
+      "properties": {
+        "frame": { "type": "integer", "minimum": 0 },
+        "frame_end": { "type": "integer", "minimum": 0 },
+        "limb": { "enum": [ "lh", "rh", "lf", "rf" ] },
+        "hold_id": { "type": "integer", "minimum": 0 },
+        "status": { "enum": [ "on", "off", "unknown" ] },
+        "labeler": { "type": "string", "minLength": 1 },
+        "note": { "type": "string" },
+        "evidence": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+      },
+      "required": [ "frame", "limb", "hold_id", "status", "labeler" ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": { "required": [ "frame_end" ] },
+          "then": { "$comment": "The CLI checks frame_end >= frame and both ends against the clip." }
+        }
+      ]
+    }
+  }
+}

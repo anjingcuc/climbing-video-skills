@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:climbing-grip-contact:contacts",
   "title": "contacts",
-  "description": "The contact tri-state of each limb in every frame of a clip, as JSON Lines: the first line is the meta record, every following line is one frame (frame i is line i+1). Each line validates against this schema on its own; the order of the lines is the job of `check contacts`. The tri-state: on = the limb's tip is on a hold (grip), on the mat (ground), or parked where no hold was found (dwell); off = a localised tip is out of reach of every usable hold (away) or passing one too fast to be planted (pass_through); unknown = nothing can be said (no_pose, keypoint, no_holds). Unknown is never off: it counts for nothing when deciding whether a limb left the wall.",
+  "description": "The contact tri-state of each limb in every frame, as JSON Lines (meta then one frame per line). on = grip/ground/dwell or explicit human_label; off = away/pass_through or human_label; unknown = no_pose/keypoint/no_holds/contour_gap/ambiguous_motion or human_label. Automatic unknown is never bridged or converted to on/off; only an explicit human label may override it. Unknown never confirms a reveal contact.",
   "oneOf": [ { "$ref": "#/$defs/meta" }, { "$ref": "#/$defs/frame" } ],
   "$defs": {
     "size": { "type": "integer", "minimum": 1 },
@@ -27,8 +27,8 @@
       "properties": {
         "status": { "enum": [ "on", "off", "unknown" ] },
         "reason": {
-          "description": "on: grip = tip on a GRIP hold; ground = foot below every usable hold, or off every hold while the climber is not climbing; dwell = foot parked off every hold. off: away = localised tip out of reach of every usable hold; pass_through = over a hold but too fast to be planted. unknown: no_pose = the frame has no pose; keypoint = that joint was not localised; no_holds = no usable hold to measure against",
-          "enum": [ "grip", "ground", "dwell", "away", "pass_through", "no_pose", "keypoint", "no_holds" ]
+          "description": "on: grip/ground/dwell or human_label. off: away/pass_through or human_label. unknown: no_pose; keypoint (raw main-track wrist/ankle missing or below min_conf); no_holds; contour_gap; ambiguous_motion; or human_label. Human label is the only automatic-unknown override.",
+          "enum": [ "grip", "ground", "dwell", "away", "pass_through", "no_pose", "keypoint", "no_holds", "contour_gap", "ambiguous_motion", "human_label" ]
         },
         "hold_id": {
           "description": "What the limb is on when status is on; null otherwise. An integer is a GRIP hold id (holds.json); \"ground\" is the mat; inf_<limb>_<frame> is an inferred foothold listed in the meta record's anchors",
@@ -55,20 +55,20 @@
       "allOf": [
         {
           "if": { "properties": { "status": { "const": "on" } }, "required": [ "status" ] },
-          "then": { "properties": { "hold_id": { "not": { "type": "null" } }, "reason": { "enum": [ "grip", "ground", "dwell" ] } } },
+          "then": { "properties": { "hold_id": { "not": { "type": "null" } }, "reason": { "enum": [ "grip", "ground", "dwell", "human_label" ] } } },
           "else": { "properties": { "hold_id": { "type": "null" } } }
         },
         {
           "if": { "properties": { "status": { "const": "off" } }, "required": [ "status" ] },
-          "then": { "properties": { "reason": { "enum": [ "away", "pass_through" ] } } }
+          "then": { "properties": { "reason": { "enum": [ "away", "pass_through", "human_label" ] } } }
         },
         {
           "if": { "properties": { "status": { "const": "unknown" } }, "required": [ "status" ] },
-          "then": { "properties": { "reason": { "enum": [ "no_pose", "keypoint", "no_holds" ] }, "nearest_hold_id": { "type": "null" }, "edge_d": { "type": "null" } } }
+          "then": { "properties": { "reason": { "enum": [ "no_pose", "keypoint", "no_holds", "contour_gap", "ambiguous_motion", "human_label" ] }, "nearest_hold_id": { "type": "null" }, "edge_d": { "type": "null" } } }
         },
         {
           "if": { "properties": { "hold_id": { "type": "integer" } }, "required": [ "hold_id" ] },
-          "then": { "properties": { "reason": { "const": "grip" } } }
+          "then": { "properties": { "reason": { "enum": [ "grip", "human_label" ] } } }
         },
         {
           "if": { "properties": { "hold_id": { "const": "ground" } }, "required": [ "hold_id" ] },
@@ -81,15 +81,25 @@
       ]
     },
     "noPose": {
-      "description": "Without a pose every limb is unknown for that reason and nothing else is claimed",
-      "type": "object",
-      "properties": {
-        "status": { "const": "unknown" },
-        "reason": { "const": "no_pose" },
-        "hold_id": { "type": "null" },
-        "nearest_hold_id": { "type": "null" },
-        "edge_d": { "type": "null" }
-      }
+      "description": "Without a pose every limb is unknown/no_pose unless an explicit human label supplies independent truth",
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "status": { "const": "unknown" },
+            "reason": { "const": "no_pose" },
+            "hold_id": { "type": "null" },
+            "nearest_hold_id": { "type": "null" },
+            "edge_d": { "type": "null" }
+          },
+          "required": [ "status", "reason", "hold_id", "nearest_hold_id", "edge_d" ]
+        },
+        {
+          "type": "object",
+          "properties": { "reason": { "const": "human_label" } },
+          "required": [ "reason" ]
+        }
+      ]
     },
     "limbs": {
       "type": "object",
@@ -166,7 +176,8 @@
           "properties": {
             "holds": { "type": "string", "minLength": 1 },
             "biomech": { "type": "string", "minLength": 1 },
-            "ledger": { "description": "The pose ledger whose frame size and rate were checked against the holds frame; null when none was given", "type": [ "string", "null" ] }
+            "ledger": { "description": "The required pose ledger supplying raw main-track wrist/ankle confidence; frame size and rate are checked against the holds frame", "type": "string", "minLength": 1 },
+            "labels": { "description": "Optional climbing_contact_labels_v1 human truth applied after automatic review", "type": "string", "minLength": 1 }
           },
           "required": [ "holds", "biomech", "ledger" ],
           "additionalProperties": false
@@ -183,6 +194,7 @@
             "enter_hand": { "description": "How far in torso lengths a wrist may be from a hold's box and still be on it", "type": "number", "exclusiveMinimum": 0 },
             "enter_foot": { "description": "The same for an ankle", "type": "number", "exclusiveMinimum": 0 },
             "max_on_speed": { "description": "Fastest a tip may move (torso lengths / s) and still count as on, unless the support proxy is latched", "type": "number", "exclusiveMinimum": 0 },
+            "min_conf": { "description": "Raw main-track wrist/ankle confidence floor; missing or lower-confidence interpolated tips are unknown/keypoint", "type": "number", "minimum": 0, "maximum": 1 },
             "enter_still": { "description": "A latched-stationary tip (the pose skill's support) reaches up to this many torso lengths from a hold's box: a hanging hand's wrist is 0.2-0.28 torso below its palm", "type": "number", "exclusiveMinimum": 0 },
             "pass_speed": { "description": "A foot's touch on a hold that lasts at most pass_frames frames with the tip faster than this on every frame is a pass-through", "type": "number", "minimum": 0 },
             "pass_frames": { "type": "integer", "minimum": 1 },
@@ -190,7 +202,7 @@
             "dwell_window_s": { "description": "A foot off every hold that stays within dwell_range for every window of this length is parked on an inferred foothold", "type": "number", "exclusiveMinimum": 0 },
             "dwell_range": { "description": "Excursion allowed per axis inside a dwell window, in torso lengths", "type": "number", "exclusiveMinimum": 0 }
           },
-          "required": [ "enter_hand", "enter_foot", "enter_still", "max_on_speed", "pass_speed", "pass_frames", "bridge_frames", "dwell_window_s", "dwell_range" ],
+          "required": [ "enter_hand", "enter_foot", "enter_still", "max_on_speed", "min_conf", "pass_speed", "pass_frames", "bridge_frames", "dwell_window_s", "dwell_range" ],
           "additionalProperties": false
         },
         "anchors": { "description": "Inferred footholds, by limb then time", "type": "array", "items": { "$ref": "#/$defs/anchor" } },

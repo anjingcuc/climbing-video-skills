@@ -19,6 +19,18 @@
 
 窗口为 9:16，场景 margin 1.30，至少三个身位高；中心由身体均值 0.6 与场景中心 0.4 合成，再夹进画幅。落点画布 `(54%,47%)`，整段不推不拉、不随 focus 改相机。素材只裁这个固定窗口外加 24 px，并按画布分辨率渲染。
 
+## 线路叠加白名单 R 与证据集合 E
+
+`style=explainer|boulder` 的 real 分支必须传 `--reveal <holds/reveal.json>`。生成器按 climbing-grip-contact 的 reveal schema 校验，并要求 `reveal_hold_ids` 非空、reveal/holds/contacts 显示尺寸一致、R 中 id 都在 holds 中；缺失或校验失败在解码前退出 2，不写 ready meta。
+
+- **R 是线路叠加白名单，E 只是证据/取景。** `R=reveal_hold_ids`；`E=crux.evidence.route_hold_ids`。`E-R` 合法，真实旁线接触也可保留在接触账本中，但不得产生岩点叠加。
+- explainer 的 `D.holds/hold_geo` 只含 `(E ∪ 使用帧 on contacts) ∩ R`；`route` 只由 R 决定，不输出非线路 id 或“·非橙”标签。`anc_geo` 仅在其 id 属于 R 时绘制，推断锚点不会借接触证据进入画面。
+- R 中而 E 中没有的目标点可以在 boulder 高亮；这不把全部识别岩点提升为线路，也不要求它进入 explainer 的 `D.holds`。
+- 两种 real 的 `beats.<role>.holds`、`from/to hold:N`、`not_before.hold` 都必须属于 R；模板是否消费该字段不放宽门禁。`holds-extra` 只补几何，不能扩大 R，推断 `inf_*` 不开放 force。
+- `--check-only` 在真实渲染前执行同一 reveal 输入门禁、两种 real 的静态门禁和 boulder 动态门禁；JSON 形状、退出码与无输出承诺见 [contract.md](contract.md)。
+
+两种 real 样式都保留原片颜色，绝不套用 readline 灰度。`meta.draft.json.reveal_gate` 只声明已执行的输入/叠加门禁：`source_colour=code_path_no_greyscale`、`encoded_pixel_audit=not_run`；它不是 final.mp4 的独立像素证明，最终仍须抽帧人检。
+
 ## explainer（默认）
 
 画骨架、关节、接触圈、岩点真实轮廓、重心与 2.5 s 轨迹、明确 on 接触构成的支撑区、力/运动/旋转趋势箭头、步骤卡、速度药丸、支撑瓦片与原理来源条。
@@ -33,8 +45,8 @@
 沿用完全相同的 flow、frames/camera/holds。`boulder_style.py` 预先计算并门禁，模板只画：
 
 - 不画骨架、关节、接触圈、支撑三角和重心轨迹；画岩点高亮、force/motion 箭头、深底标签、技术卡、N 点支撑药丸和原理条。
-- from 为肢体的 force 必须从当时实际接触岩点的轮廓边缘出发；稳定接触不足 0.1 s、离点或没有轮廓都拒绝。
-- 箭头离点即收起；motion 是本句开始到当前的真实位移，小于阈值自动收起。
+- from 为肢体的 force 必须从亮起时实际接触岩点的轮廓边缘出发，且该接触 id 必须属于 R；旁线接触即使有几何也拒绝，稳定接触不足 0.1 s、离点或没有轮廓同样拒绝。可靠 R 接触上的 force 允许，箭头离点即收起。所有违反都在渲染前按具体 JSON 路径失败。
+- motion 不受 R 限制：它是本句开始到当前的真实位移，小于阈值自动收起，不借白名单推断运动。
 - `label_placement.py` 是本技能复制来的本地模块：标签避开人物、所说明岩点、顶部面板、字幕带与其它标签；人物移入后才重放。
 - `boulder_audit.json` 有 errors 时在 ffmpeg 前失败，不出 index.html/data.js。通用生物力学不要求虚构页码。
 

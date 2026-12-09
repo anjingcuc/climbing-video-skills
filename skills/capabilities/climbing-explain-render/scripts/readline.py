@@ -189,6 +189,76 @@ def highlight(frame, source, asset, event, dt, output_size):
                     0.43, (240, 248, 250), 1, cv2.LINE_AA)
 
 
+def audit_encoded_pixels(encoded_path, source_path, start, start_frame, frame_count, fps,
+                         output_size, hold_map, allowed, assets, events):
+    """Actually decode encoded/source frames and measure colour inside hold masks."""
+    first_event_t = float(events[0]["t"])
+    after_event = int(math.ceil((first_event_t - start + 0.70) * fps))
+    if after_event >= frame_count:
+        raise RuntimeError("编码后像素审计需要至少一个激光事件后帧")
+    sample_indices = [0, after_event]
+    samples = [{"frame": index, "t": round(start + index / fps, 6), "after_event": bool(index)}
+               for index in sample_indices]
+    encoded = cv2.VideoCapture(str(encoded_path))
+    source = cv2.VideoCapture(str(source_path))
+    off_route_results, reveal_results = [], []
+    try:
+        for index in sample_indices:
+            encoded.set(cv2.CAP_PROP_POS_FRAMES, index)
+            source.set(cv2.CAP_PROP_POS_FRAMES, start_frame + index)
+            ok_encoded, encoded_frame = encoded.read()
+            ok_source, source_frame = source.read()
+            if not (ok_encoded and ok_source):
+                raise RuntimeError("编码后像素审计抽帧失败: %s" % index)
+            source_size = (source_frame.shape[1], source_frame.shape[0])
+            laser = laser_position(start + index / fps, events)
+
+            def core_for(asset, x0, y0):
+                core = cv2.erode(asset["mask"], np.ones((3, 3), dtype=np.uint8))
+                if not np.any(core):
+                    core = asset["mask"].copy()
+                if laser is not None:
+                    lx = laser[0] * output_size[0] / source_size[0] - x0
+                    ly = laser[1] * output_size[1] / source_size[1] - y0
+                    yy, xx = np.indices(core.shape)
+                    core[(xx - lx) ** 2 + (yy - ly) ** 2 <= 12.0 ** 2] = 0
+                if not np.any(core):
+                    raise RuntimeError("编码后像素审计的岩点 mask 被叠加物完全覆盖")
+                return core
+
+            source_frame = cv2.resize(source_frame, output_size, interpolation=cv2.INTER_AREA)
+            for hold_id in sorted(set(hold_map) - allowed):
+                asset = hold_asset(hold_map[hold_id], source_size, output_size)
+                x0, y0, x1, y1 = asset["bbox"]
+                core = core_for(asset, x0, y0)
+                pixels = cv2.cvtColor(encoded_frame[y0:y1, x0:x1], cv2.COLOR_BGR2HSV)[..., 1]
+                saturation = float(np.mean(pixels[core > 0]))
+                off_route_results.append({"frame": index, "hold_id": hold_id,
+                                          "mean_saturation": round(saturation, 3)})
+            for hold_id in sorted(allowed):
+                asset = assets[hold_id]
+                x0, y0, x1, y1 = asset["bbox"]
+                core = core_for(asset, x0, y0)
+                encoded_pixels = encoded_frame[y0:y1, x0:x1][core > 0].astype(np.float32)
+                source_pixels = source_frame[y0:y1, x0:x1][core > 0].astype(np.float32)
+                error = float(np.max(np.median(np.abs(encoded_pixels - source_pixels), axis=0)))
+                reveal_results.append({"frame": index, "hold_id": hold_id,
+                                       "median_abs_channel_error": round(error, 3)})
+    finally:
+        encoded.release()
+        source.release()
+    bad_grey = [row for row in off_route_results if row["mean_saturation"] > 36.0]
+    bad_colour = [row for row in reveal_results if row["median_abs_channel_error"] > 28.0]
+    if bad_grey or bad_colour:
+        raise RuntimeError("编码后像素审计失败: 旁线灰度=%s, reveal保色=%s" % (
+            bad_grey[:3], bad_colour[:3]))
+    method = ("encoded MP4 decode + source decode; first frame and first-event +0.70s frame; "
+              "eroded GRIP masks excluding the active laser disk; off-route mean HSV saturation <= 36; "
+              "reveal median per-channel absolute error <= 28")
+    return {"sample_frames": samples, "method": method,
+            "off_route_results": off_route_results, "reveal_results": reveal_results}
+
+
 def render(args):
     media = load_json(args.media)
     holds = load_json(args.holds)
@@ -292,6 +362,9 @@ def render(args):
         if actual_frames != frame_count or not math.isclose(
                 actual_fps, fps, rel_tol=0.0, abs_tol=0.01):
             raise RuntimeError("编码帧数或帧率与实测渲染不一致: %s/%s" % (actual_frames, actual_fps))
+        pixel_audit = audit_encoded_pixels(
+            temp_video, source_path, args.start, start_frame, actual_frames, actual_fps,
+            output_size, hold_map, allowed, assets, events)
         duration = actual_frames / actual_fps
         output_media = {
             "path": str(out), "sha256": sha256_file(temp_video),
@@ -321,7 +394,11 @@ def render(args):
                 {"gate": "encoded_frames_and_fps_measured", "status": "pass",
                  "frames": actual_frames, "fps": actual_fps},
                 {"gate": "off_route_kept_grey", "status": "pass",
-                 "hold_ids": off_route},
+                 "hold_ids": off_route, "sample_frames": pixel_audit["sample_frames"],
+                 "method": pixel_audit["method"], "results": pixel_audit["off_route_results"]},
+                {"gate": "reveal_kept_source_colour", "status": "pass",
+                 "hold_ids": sorted(allowed), "sample_frames": pixel_audit["sample_frames"],
+                 "method": pixel_audit["method"], "results": pixel_audit["reveal_results"]},
             ],
         }
         temp_meta = out.with_suffix(".meta.json.tmp")

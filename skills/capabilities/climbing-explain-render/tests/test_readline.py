@@ -3,6 +3,7 @@
 import hashlib
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -61,7 +62,7 @@ class ReadlineCliTests(unittest.TestCase):
         self.assertTrue(writer.isOpened())
         for _ in range(10):
             frame = np.full((240, 160, 3), 40, dtype=np.uint8)
-            cv2.rectangle(frame, (38, 68), (62, 92), (230, 230, 230), -1)
+            cv2.rectangle(frame, (38, 68), (62, 92), (30, 140, 240), -1)
             cv2.rectangle(frame, (98, 148), (122, 172), (40, 220, 40), -1)
             writer.write(frame)
         writer.release()
@@ -176,13 +177,56 @@ class ReadlineCliTests(unittest.TestCase):
         self.assertEqual(audit["off_route_hold_ids"], [2])
 
         capture = cv2.VideoCapture(str(self.out))
-        ok, first = capture.read()
+        frames = []
+        while True:
+            ok, frame = capture.read()
+            if not ok:
+                break
+            frames.append(frame)
         capture.release()
-        self.assertTrue(ok)
-        # First frame, before the laser event: the confirmed route is already
-        # original-colour; the untouched colour candidate is grey like the wall.
-        self.assertGreater(int(first[70, 40].min()), 180)
-        self.assertLess(int(first[160, 110].max()) - int(first[160, 110].min()), 12)
+        self.assertEqual(len(frames), 10)
+        # Before and after the laser event, the route keeps its orange source
+        # colour and the off-route green hold remains low-saturation grey.
+        for index in (0, 2, 4):
+            route = frames[index][74, 46].astype(int)
+            off_route = frames[index][160, 110].astype(int)
+            self.assertGreater(int(route.max()) - int(route.min()), 100)
+            self.assertGreater(int(route[2]) - int(route[0]), 80)
+            self.assertLess(int(off_route.max()) - int(off_route.min()), 24)
+        off_route_check = next(check for check in audit["checks"]
+                               if check["gate"] == "off_route_kept_grey")
+        self.assertEqual({row["frame"] for row in off_route_check["sample_frames"]}, {0, 5})
+        self.assertIn("encoded", off_route_check["method"])
+        self.assertTrue(off_route_check["results"])
+        reveal_check = next(check for check in audit["checks"]
+                            if check["gate"] == "reveal_kept_source_colour")
+        self.assertEqual({row["frame"] for row in reveal_check["sample_frames"]}, {0, 5})
+        self.assertTrue(reveal_check["results"])
+
+    def test_encoded_all_grey_output_is_rejected_instead_of_claiming_pixel_pass(self):
+        ffmpeg = shutil.which("ffmpeg")
+        self.assertTrue(ffmpeg)
+        script = self.root / "grey_ffmpeg.py"
+        script.write_text(
+            "import subprocess, sys\n"
+            "args = sys.argv[1:]\n"
+            "raise SystemExit(subprocess.call([%r, *args[:-1], '-vf', 'hue=s=0', args[-1]]))\n" % ffmpeg,
+            encoding="utf-8")
+        if sys.platform == "win32":
+            wrapper = self.root / "grey_ffmpeg.cmd"
+            wrapper.write_text('@echo off\r\n"%s" "%s" %%*\r\n' % (sys.executable, script),
+                               encoding="utf-8")
+        else:
+            wrapper = script
+            wrapper.chmod(0o755)
+
+        result = self.run_cli("--width", "160", "--ffmpeg", str(wrapper))
+
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("像素", result.stderr)
+        self.assertFalse(self.out.exists())
+        self.assertFalse(self.out.with_suffix(".meta.json").exists())
+        self.assertFalse(self.out.with_suffix(".audit.json").exists())
 
     def test_meta_reuses_the_producer_media_description(self):
         schema = json.loads((SKILL / "contracts" / "readline_meta.schema.json").read_text(encoding="utf-8"))

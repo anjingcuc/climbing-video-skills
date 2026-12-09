@@ -116,12 +116,35 @@ class ContactsContract(unittest.TestCase):
         self.assertTrue(self.changed(0, lambda m: m["stats"]["limbs"].pop("rf")))
         self.assertTrue(self.changed(0, lambda m: m.update(reviewed=[])))                          # no field nobody defined
 
+    def test_review_and_human_reasons_keep_the_tri_state_invariants(self):
+        self.assertEqual(self.changed(2, lambda f: f["lh"].update(reason="human_label")), [])
+        self.assertEqual(self.changed(3, lambda f: f["lh"].update(reason="human_label")), [])
+        self.assertEqual(self.changed(3, lambda f: f["rf"].update(reason="human_label")), [])
+        for reason in ("contour_gap", "ambiguous_motion"):
+            self.assertEqual(self.changed(3, lambda f: f["lf"].update(
+                status="unknown", reason=reason, hold_id=None, nearest_hold_id=None, edge_d=None)), [])
+
     def test_good_sample_passes_the_gate(self):
         meta, *frames = self.lines
         self.assertEqual(grip_validate.validate_contacts(meta, frames), [])
         frames[2]["lh"] = {"status": "on", "reason": "ground", "hold_id": "ground",
                            "nearest_hold_id": 96, "edge_d": 10.0}                                   # a hand has no ground: the gate's job
         self.assertTrue(any("lh has no ground" in err for err in grip_validate.validate_contacts(meta, frames)))
+
+
+@unittest.skipUnless(jsonschema, "needs jsonschema (base interpreter)")
+class LabelsContract(unittest.TestCase):
+    def setUp(self):
+        self.validator = jsonschema.Draft202012Validator(schema("labels.schema.json"))
+
+    def errors(self, doc):
+        return [e.message for e in self.validator.iter_errors(doc)]
+
+    def test_good_sample_passes(self):
+        self.assertEqual(self.errors(fixture("labels.valid.json")), [])
+
+    def test_on_without_a_hold_is_rejected(self):
+        self.assertTrue(self.errors(fixture("labels.invalid.json")))
 
 
 @unittest.skipUnless(jsonschema, "needs jsonschema (base interpreter)")

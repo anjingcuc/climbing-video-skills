@@ -2,6 +2,8 @@
 
 何时读：编排难度讲解的默认首章，或把读线段接入 `draft/difficulty.json` 时。真实灰度保色、激光叠加与编码实现归 climbing-explain-render；本入口不持有渲染脚本或其输出契约。
 
+**路径边界**：只有读线把非 reveal 岩点转为灰度，R 中岩点保持源片本色。真实难点 explainer/boulder 是另一路径：必须传当前线路 `--reveal`，但原片颜色不变，R 只限制叠加；不得把读线的 `gray`、meta 或 audit 当成 crux 要求。R/E 与箭头规则见 climbing-crux-breakdown 的 references/direction.md。
+
 ## 调用与产物
 
 1. 按名调用 climbing-explain-render 的读线段渲染；`readline.py` 的参数、reveal 规则和失败边界见该技能的 references/readline.md。
