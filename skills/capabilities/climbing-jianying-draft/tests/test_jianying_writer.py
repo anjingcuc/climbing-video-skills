@@ -235,17 +235,36 @@ class WriterTest(unittest.TestCase):
                 fallback = jianying_writer._cue_text_width(char, None, 108)
                 self.assertGreaterEqual(fallback, font.getlength(char))
 
-    def test_overlong_token_hard_split_does_not_leave_a_tiny_last_line(self):
+    def test_protected_atoms_stay_whole_when_the_token_itself_fits(self):
         class FixedWidth:
             def getlength(self, text):
-                return len(text) * 70
+                return len(text) * 10
 
-        text = "A" * 16
-        wrapped, widths = jianying_writer.wrap_caption(
-            text, FixedWidth(), 500, font_px=108)
-        self.assertEqual(wrapped.replace("\n", ""), text)
-        self.assertGreaterEqual(len(wrapped.split("\n")[-1]), 3)
-        self.assertLessEqual(max(widths), 500)
+        for token in ("10c", "5.10c", "3.14159", "Campus",
+                      "foo@example.com", "https://example.com/a?b=c"):
+            with self.subTest(token):
+                self.assertIn(token, jianying_writer.caption_units(token))
+                wrapped, widths = jianying_writer.wrap_caption(
+                    "看" + token, FixedWidth(), len(token) * 10, font_px=108)
+                self.assertEqual(wrapped.split("\n"), ["看", token])
+                self.assertLessEqual(max(widths), len(token) * 10)
+
+    def test_overlong_protected_atoms_raise_instead_of_being_split(self):
+        class FixedWidth:
+            def getlength(self, text):
+                return len(text) * 50
+
+        for token in ("10c", "5.10c", "3.14159", "Campus",
+                      "foo@example.com", "https://example.com/a?b=c"):
+            with self.subTest(token):
+                with self.assertRaises(ValueError) as caught:
+                    jianying_writer.wrap_caption(
+                        token, FixedWidth(), 100, font_px=108)
+                message = str(caught.exception)
+                self.assertIn(token, message)
+                self.assertIn("超宽", message)
+                self.assertIn("不按字截断", message)
+                self.assertIn("producer", message)
 
     def test_short_caption_is_not_wrapped(self):
         wrapped, widths = jianying_writer.wrap_caption(
@@ -265,13 +284,10 @@ class WriterTest(unittest.TestCase):
                 self.assertTrue(any(unit in line for line in wrapped.split("\n")),
                                 (unit, wrapped))
 
-    def test_an_unbreakable_overlong_token_is_split_as_a_last_resort(self):
+    def test_an_overlong_url_is_never_silently_hard_split(self):
         text = "https://example.com/" + "A" * 80
-        wrapped, widths = jianying_writer.wrap_caption(
-            text, None, 500, font_px=108)
-        self.assertIn("\n", wrapped)
-        self.assertEqual(wrapped.replace("\n", ""), text)
-        self.assertLessEqual(max(widths), 500)
+        with self.assertRaisesRegex(ValueError, "不按字截断"):
+            jianying_writer.wrap_caption(text, None, 500, font_px=108)
 
     def test_existing_line_breaks_survive_without_changing_the_text(self):
         wrapped, _ = jianying_writer.wrap_caption(

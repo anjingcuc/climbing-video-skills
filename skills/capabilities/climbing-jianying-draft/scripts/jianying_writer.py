@@ -11,7 +11,7 @@ fork 日期 2026-12-07，源文件 sha256
   2. 字幕恢复旧抱石草稿的默认样式：新青年体、字号 10；字体声明与文本
      测量共用 CLIMBING_SUBTITLE_FONT 指向的文件，未设时找剪映字体缓存。
   3. 字幕条内按标点与 jieba 词组写入真实换行，底框直接消费逐行测量结果；
-     宽度不超过画布，短末行只回搬完整词组，超长不可分单元最后兜底硬切。
+     宽度不超过画布，短末行只回搬完整词组，超长不可分单元明确报错、不截断。
 
 零转码：媒体按绝对路径链接，裁剪只落在片段的入出点上；字幕进原生文本轨。
 """
@@ -141,15 +141,17 @@ def _cue_text_width(text, font, font_px):
     return width
 
 
+PROTECTED_ATOM_RE = re.compile(
+    r"(?:[A-Za-z][A-Za-z0-9+.-]*://[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]+"
+    r"|[A-Za-z0-9]+(?:[:@/._+\-#?=&%~]+[A-Za-z0-9]+)*)")
+
+
 def caption_units(text):
     """无损切出词组；URL/邮箱/连续 ASCII 词组不按内部标点拆开。"""
     marks = "，。！？；、,.!?;"
-    protected = re.compile(
-        r"(?:[A-Za-z][A-Za-z0-9+.-]*://[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]+"
-        r"|[A-Za-z0-9]+(?:[:@/._+\-#?=&%~]+[A-Za-z0-9]+)*)")
     raw = []
     cursor = 0
-    for match in protected.finditer(text):
+    for match in PROTECTED_ATOM_RE.finditer(text):
         raw.extend(_clause_caption_units(text[cursor:match.start()]))
         raw.append(match.group(0))
         cursor = match.end()
@@ -180,38 +182,21 @@ def _clause_caption_units(text):
     return units
 
 
-def _split_overlong_unit(unit, max_width, width_of, min_last=3):
-    """只有单个词组自身超宽时才按字硬切；尾行在 token 内尽量均衡。"""
-    if width_of(unit) <= max_width:
-        return [unit]
-    pieces, current = [], ""
-    for char in unit:
-        if width_of(char) > max_width:
-            raise ValueError("字幕单个字符 %r 超过可用宽度 %.1fpx" % (char, max_width))
-        if current and width_of(current + char) > max_width:
-            pieces.append(current)
-            current = char
-        else:
-            current += char
-    if current:
-        pieces.append(current)
-    while len(pieces) >= 2 and len(pieces[-1]) < min_last \
-            and len(pieces[-2]) > min_last:
-        # 这里只能移动同一不可分 token 的硬切字符，不影响正常词组边界。
-        candidate = pieces[-2][-1] + pieces[-1]
-        if width_of(candidate) > max_width:
-            break
-        pieces[-2] = pieces[-2][:-1]
-        pieces[-1] = candidate
-    return pieces
-
-
 def _wrap_paragraph(text, max_width, width_of, min_last):
-    """按完整词组装行；短末行只回搬完整词组，不为凑字数切词。"""
+    """按完整词组装行；短末行只回搬完整词组，不为凑字数切词。
+
+    单个词组或保护原子自身超宽时明确失败。writer 只折行，不能靠按字截断
+    或拆条来掩盖输入问题；需要缩短文案或拆条时交回 producer。
+    """
     units = []
     for unit in caption_units(text):
-        units.extend(_split_overlong_unit(
-            unit, max_width, width_of, min_last=min_last))
+        width = width_of(unit)
+        if width > max_width:
+            raise ValueError(
+                "字幕不可分 token 超宽（%.1fpx > %.1fpx）：%r；"
+                "writer 不按字截断，请由 producer 缩短文案或拆条"
+                % (width, max_width, unit))
+        units.append(unit)
     lines, current = [], []
     for unit in units:
         candidate = "".join(current) + unit
@@ -236,28 +221,64 @@ def _wrap_paragraph(text, max_width, width_of, min_last):
     return ["".join(line) for line in lines]
 
 
-def wrap_caption(text, measure, max_width, font_px=108.0, min_last=3):
+def _explicit_caption_layout(text, lines, max_width, width_of):
+    """producer 显式 lines 原样保留，但仍过文本、行数、宽度和原子硬门。"""
+    if not isinstance(lines, list) or not lines \
+            or any(not isinstance(line, str) or not line
+                   or "\n" in line or "\r" in line for line in lines):
+        raise ValueError("producer lines 必须是非空单行字符串数组")
+    if len(lines) > 2:
+        raise ValueError("producer lines 单条最多 2 行，实际 %d 行" % len(lines))
+    if "".join(lines) != text:
+        raise ValueError("producer lines 拼接后与 cue.text 不一致")
+
+    wrapped = "\n".join(lines)
+    widths = [width_of(line) for line in lines]
+    for index, (line, width) in enumerate(zip(lines, widths), 1):
+        if width > max_width + 0.5:
+            raise ValueError(
+                "producer lines 第 %d 行超宽（%.1fpx > %.1fpx）：%r"
+                % (index, width, max_width, line))
+
+    breaks = []
+    offset = 0
+    for line in lines[:-1]:
+        offset += len(line)
+        breaks.append(offset)
+    for match in PROTECTED_ATOM_RE.finditer(text):
+        if any(match.start() < offset < match.end() for offset in breaks):
+            raise ValueError(
+                "producer lines 把保护原子跨行截断：%r；文本=%r"
+                % (match.group(0), wrapped))
+    return wrapped, widths
+
+
+def wrap_caption(text, measure, max_width, font_px=108.0, min_last=3, lines=None):
     """写入剪映可识别的真实换行，返回 (换行文本, 各文本行像素宽)。
 
-    优先级：不溢出 > 不打断正常词组 > 避免一两字孤行。已有换行作为人工
-    分段保留；只有 URL/连续字符等单个不可分单元自身超宽时才兜底硬切。
+    producer 给出 lines 时优先原样保留并验收；没有 lines 才自动折行。
+    自动路径优先级：不溢出 > 不打断正常词组 > 避免一两字孤行。已有换行
+    作为人工分段保留；URL/连续字符等单个不可分单元超宽时明确报错。
     """
     def width_of(value):
         return _cue_text_width(value, measure, font_px)
 
+    if lines is not None:
+        return _explicit_caption_layout(text, lines, max_width, width_of)
     paragraphs = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
-    lines = []
+    wrapped_lines = []
     for paragraph in paragraphs:
-        lines.extend(_wrap_paragraph(paragraph, max_width, width_of, min_last))
-    return "\n".join(lines), [width_of(line) for line in lines]
+        wrapped_lines.extend(_wrap_paragraph(paragraph, max_width, width_of, min_last))
+    return "\n".join(wrapped_lines), [width_of(line) for line in wrapped_lines]
 
 
-def subtitle_layout(text, canvas_width, canvas_height):
+def subtitle_layout(text, canvas_width, canvas_height, lines=None):
     """一次算出换行文本与底框几何，避免文本和底框各自模拟折行。"""
     font_px = subtitle_font_px(canvas_height)
     font = _measure_font(font_px)
     wrapped, widths = wrap_caption(
-        text, font, subtitle_content_width_px(canvas_width), font_px=font_px)
+        text, font, subtitle_content_width_px(canvas_width), font_px=font_px,
+        lines=lines)
     max_w = subtitle_max_width_px(canvas_width)
     box_w = min(max_w, max(widths, default=0.0)
                 + 2 * SUBTITLE_CSS["padding_x"])
@@ -541,7 +562,8 @@ def jianying_draft(timeline, name, folder, root, now=None):
         for cue in texts:
             raw_text = cue["text"].strip()
             text, box_w, box_h = subtitle_layout(
-                raw_text, timeline["width"], timeline["height"])
+                raw_text, timeline["width"], timeline["height"],
+                lines=cue.get("lines"))
             offset = cue.get("transform") or {}
             offset_x = offset.get("x", 0.0) / (timeline["width"] / 2)
             offset_y = offset.get("y", 0.0) / (timeline["height"] / 2)

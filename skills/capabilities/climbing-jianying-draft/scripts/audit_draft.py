@@ -30,6 +30,7 @@ WIDTH, HEIGHT = 1080, 1920
 # 讲解段口播在 88% 线；默认底位在距画布顶 1728 px 处。
 SUBTITLE_BASE_PX = 1728.0
 SUBTITLE_LINE = {"source": 345.6, "explain": 38.4}
+SUBTITLE_MAX_LINES = 2
 # 一段时间线段在源片上至少这么长（12 帧）。
 MIN_SEGMENT_SECONDS = 0.4
 
@@ -452,7 +453,8 @@ def audit_draft(draft_dir, plan=None, project=None, check_media=True):
     content = documents.get("draft_content.json")
     if not isinstance(content, dict):
         return errors, {}
-    summary = {"tracks": [], "keyframes": {}, "media": 0}
+    summary = {"tracks": [], "keyframes": {}, "media": 0,
+               "protected_atoms": "not_verified", "protected_atom_segments": 0}
     errors.extend(document_errors(documents))
     materials = content.get("materials")
     if not isinstance(materials, dict):
@@ -467,6 +469,8 @@ def audit_draft(draft_dir, plan=None, project=None, check_media=True):
         errors.extend(plan_errors)
         if not plan_errors:
             errors.extend(plan_cross_errors(plan, project, content))
+            errors.extend(protected_atom_source_errors(
+                plan, project, content, summary))
     return errors, summary
 
 
@@ -662,6 +666,11 @@ def subtitle_errors(segment, material, where, canvas_width=WIDTH,
         if not isinstance(data, dict):
             data = {}
         text = str(data.get("text", ""))
+        lines = text.split("\n")
+        if len(lines) > SUBTITLE_MAX_LINES:
+            errors.append(
+                "%s: 原生字幕单条最多 %d 行，实际 %d 行；文本=%r"
+                % (where, SUBTITLE_MAX_LINES, len(lines), text))
         styles = data.get("styles") if isinstance(data.get("styles"), list) else []
         if not text.strip():
             errors.append("%s: 字幕文案为空" % where)
@@ -695,7 +704,6 @@ def subtitle_errors(segment, material, where, canvas_width=WIDTH,
             font_px = jianying_writer.subtitle_font_px(canvas_height)
             measure = jianying_writer._measure_font(font_px, font_path)
             content_max = jianying_writer.subtitle_content_width_px(canvas_width)
-            lines = text.split("\n")
             widths = [jianying_writer._cue_text_width(line, measure, font_px)
                       for line in lines]
             for index, (line, width) in enumerate(zip(lines, widths)):
@@ -798,6 +806,107 @@ def plan_cross_errors(plan, project, content):
     return errors
 
 
+def _newline_offsets(text):
+    """每个换行在「去掉全部换行后的文本」中的字符偏移。"""
+    offsets = []
+    position = 0
+    for line in text.split("\n")[:-1]:
+        position += len(line)
+        offsets.append(position)
+    return offsets
+
+
+def protected_atom_source_errors(plan, project, content, summary):
+    """用 plan 的真实装配映射回源 cue，查 writer 新增换行是否截断保护原子。
+
+    不能只在草稿里删掉换行再匹配：源 cue 本来就可能写成 ``5.10c\n10c``，
+    那两个相邻原子都合法。这里复用 build_draft.assemble 的源时间→成片时间
+    映射，并排除源 cue 已有的换行，只检查实际新增的布局断点。
+    """
+    try:
+        # 延迟导入避免模块初始化环；assemble 是纯装配，不写草稿或媒体。
+        from build_draft import BuildInputError, assemble
+        timeline, _report = assemble(plan, project)
+    except (BuildInputError, OSError, ValueError, TypeError, KeyError) as exc:
+        return ["保护原子审计 not_verified：无法按 plan 回源字幕（%s）" % exc]
+
+    expected = [cue for cue in timeline["texts"] if cue["text"].strip()]
+    tracks = [(index, track) for index, track in enumerate(content.get("tracks") or [])
+              if isinstance(track, dict) and track.get("type") == "text"
+              and track.get("name") == "Subtitles"]
+    if not expected and not tracks:
+        summary["protected_atoms"] = "verified"
+        return []
+    if len(tracks) != 1:
+        return ["保护原子审计 not_verified：需要且只能有一条 Subtitles 原生文本轨，"
+                "现在 %d 条" % len(tracks)]
+
+    track_index, track = tracks[0]
+    segments = track.get("segments")
+    if not isinstance(segments, list) or len(segments) != len(expected):
+        count = len(segments) if isinstance(segments, list) else "非法"
+        return ["保护原子审计 not_verified：Subtitles 有 %s 段，plan 回源得到 %d 段"
+                % (count, len(expected))]
+
+    materials = {item.get("id"): item
+                 for item in (content.get("materials") or {}).get("texts") or []
+                 if isinstance(item, dict)}
+    errors = []
+    complete = True
+    checked = 0
+    for position, (cue, segment) in enumerate(zip(expected, segments)):
+        where = "tracks[%d] (Subtitles).segments[%d]" % (track_index, position)
+        if not isinstance(segment, dict):
+            complete = False
+            continue
+        span = segment.get("target_timerange") or {}
+        expected_start = round(cue["start"] * 1_000_000 / FPS)
+        expected_duration = round(cue["end"] * 1_000_000 / FPS) - expected_start
+        if span.get("start") != expected_start \
+                or span.get("duration") != expected_duration:
+            errors.append(
+                "%s: 保护原子审计 not_verified：字幕时间与 plan 源 cue 对不上"
+                % where)
+            complete = False
+            continue
+        material = materials.get(segment.get("material_id"))
+        try:
+            data = json.loads(material.get("content") or "{}")
+            actual = str(data["text"])
+        except (AttributeError, TypeError, ValueError, KeyError):
+            complete = False
+            continue
+
+        # writer 先 strip，再统一 CRLF/CR；除此之外只允许布局换行差异。
+        source = cue["text"].strip().replace("\r\n", "\n").replace("\r", "\n")
+        if actual.replace("\n", "") != source.replace("\n", ""):
+            errors.append("%s: 字幕文本与 plan 源 cue 不一致，只允许布局换行差异；"
+                          "源 cue=%r，草稿=%r" % (where, source, actual))
+            complete = False
+            continue
+
+        source_breaks = set(_newline_offsets(source))
+        actual_breaks = _newline_offsets(actual)
+        added_breaks = set(actual_breaks) - source_breaks
+        compact = source.replace("\n", "")
+        for match in jianying_writer.PROTECTED_ATOM_RE.finditer(compact):
+            crossed = sorted(offset for offset in added_breaks
+                             if match.start() < offset < match.end())
+            if crossed:
+                lines = [actual_breaks.index(offset) + 1 for offset in crossed]
+                errors.append(
+                    "%s: 保护原子被布局换行截断：%r（在第 %s 行后；源 cue=%r）"
+                    % (where, match.group(0),
+                       "、".join(str(line) for line in lines), source))
+        checked += 1
+
+    summary["protected_atom_segments"] = checked
+    if complete:
+        # verified 表示每个字幕段都已回源检查；是否有违规仍看 errors。
+        summary["protected_atoms"] = "verified"
+    return errors
+
+
 def _report(errors, label, as_json, summary=None):
     if as_json:
         print(json.dumps({"ok": not errors, "errors": errors,
@@ -812,6 +921,9 @@ def _report(errors, label, as_json, summary=None):
                                  sorted(summary.get("keyframes", {}).items()))
             print("keyframes: %s" % (keyframes or "无"))
             print("media: %d 个素材" % summary.get("media", 0))
+            print("protected_atoms: %s（source_segments=%d）"
+                  % (summary.get("protected_atoms", "not_verified"),
+                     summary.get("protected_atom_segments", 0)))
         print("%s：%s" % (label, "通过" if not errors
                           else "%d 处不合规" % len(errors)))
     return 1 if errors else 0

@@ -153,6 +153,41 @@ class BuildDraftCliTest(unittest.TestCase):
         _support.write_json(self.root / "subs" / "cues.json",
                             _support.CUES + extra)
 
+    def test_producer_two_line_layout_survives_real_assembly_verbatim(self):
+        text = "左往这边往这边这里有一个难点啊"
+        lines = ["左往这边往这边", "这里有一个难点啊"]
+        cues = _support.read_json(self.root / "subs" / "cues.json")
+        cues[0].update({"text": text, "lines": lines, "line_count": 2})
+        _support.write_json(self.root / "subs" / "cues.json", cues)
+
+        result = self.build()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        expected = "左往这边往这边\n这里有一个难点啊"
+        self.assertIn(expected, [item[0] for item in self.texts(self.content())])
+        timeline = _support.read_json(self.staging / "timeline.json")
+        placed = next(item for item in timeline["texts"] if item["text"] == text)
+        self.assertEqual(placed["lines"], lines)
+
+    def test_invalid_producer_lines_fail_real_assembly(self):
+        long_line = "超" * 20
+        cases = (
+            ("mismatched_text", "甲乙", ["甲", "丙"], 2, "不一致"),
+            ("mismatched_count", "甲乙", ["甲", "乙"], 1, "line_count"),
+            ("three_lines", "甲乙丙", ["甲", "乙", "丙"], 3, "最多 2 行"),
+            ("overwide", long_line, [long_line], 1, "超宽"),
+            ("split_atom", "5.10c", ["5.", "10c"], 2, "保护原子"),
+        )
+        for label, text, lines, line_count, needle in cases:
+            with self.subTest(label):
+                cues = _support.read_json(self.root / "subs" / "cues.json")
+                cues[0].update({"text": text, "lines": lines,
+                                "line_count": line_count})
+                _support.write_json(self.root / "subs" / "cues.json", cues)
+                result = self.build()
+                self.assertNotEqual(result.returncode, 0,
+                                    result.stdout + result.stderr)
+                self.assertIn(needle, result.stdout + result.stderr)
+
     def test_a_caption_cut_by_a_segment_ends_exactly_at_the_cut(self):
         """跨过切点的半句裁到段边界：正好结束在这一段的最后一帧，
         不会压到下一段的字幕上（实测：真实字幕条曾压后一条一帧）。"""

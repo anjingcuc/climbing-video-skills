@@ -102,6 +102,8 @@ class InstallDraftCliTest(unittest.TestCase):
         self.assertIsNone(record["plan"])
         self.assertTrue(record["installed_at"])
         self.assertTrue(record["audit"]["ok"])
+        self.assertEqual(record["audit"]["protected_atoms"], "not_verified")
+        self.assertIn("protected_atoms: not_verified", result.stdout)
         self.assertIn("footage(video,8)", record["tracks"])
 
     def test_without_a_name_the_staging_draft_keeps_its_own(self):
@@ -233,6 +235,7 @@ class InstallDraftCliTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         record = _support.read_json(self.root / "draft" / "install.json")
         self.assertEqual(Path(record["plan"]), self.plan_path.resolve())
+        self.assertEqual(record["audit"]["protected_atoms"], "verified")
 
         _support.make_file(self.root / "assets" / "source.mp4",
                            "换过的源片".encode("utf-8"))

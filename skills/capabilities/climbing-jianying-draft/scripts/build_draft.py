@@ -54,7 +54,11 @@ def read_json_file(path, what):
 
 
 def load_cues(path, what):
-    """字幕文件 → [{start, end, text}]：顶层数组，或带 cues 数组的对象。"""
+    """字幕文件 → [{start, end, text, lines?}]：顶层数组或带 cues 的对象。
+
+    producer 给出 lines 时，它是必须保留的显式布局；这里校验文本与行数契约，
+    宽度、两行上限和保护原子由 writer 用实际字体继续验收。
+    """
     document = read_json_file(path, what)
     cues = document.get("cues") if isinstance(document, dict) else document
     if not isinstance(cues, list):
@@ -68,7 +72,27 @@ def load_cues(path, what):
         except (KeyError, TypeError, ValueError):
             raise BuildInputError("%s第 %d 条缺 start / end / text，或不是数：%s"
                                   % (what, index, path))
-        parsed.append({"start": start, "end": end, "text": text})
+        item = {"start": start, "end": end, "text": text}
+        if "lines" in cue:
+            lines = cue["lines"]
+            if not isinstance(lines, list) or not lines \
+                    or any(not isinstance(line, str) or not line
+                           or "\n" in line or "\r" in line for line in lines):
+                raise BuildInputError(
+                    "%s第 %d 条 lines 必须是非空单行字符串数组：%s"
+                    % (what, index, path))
+            if "".join(lines) != text:
+                raise BuildInputError(
+                    "%s第 %d 条 lines 拼接后与 text 不一致：%s"
+                    % (what, index, path))
+            line_count = cue.get("line_count", len(lines))
+            if not isinstance(line_count, int) or isinstance(line_count, bool) \
+                    or line_count != len(lines):
+                raise BuildInputError(
+                    "%s第 %d 条 line_count 必须等于 len(lines)：%s"
+                    % (what, index, path))
+            item["lines"] = list(lines)
+        parsed.append(item)
     return parsed
 
 
@@ -372,9 +396,12 @@ def place_captions(plan, project, clips, source_of):
                 film_end = clip["start"] + frames((end - source_in) / speed)
                 # 被切点裁断的半句正好结束在这一段的最后一帧，不压到下一段上
                 film_end = min(max(film_end, film_start + 1), clip["end"])
-                placed.append(({"text": cue["text"], "start": film_start,
-                                "end": film_end,
-                                "transform": {"x": 0.0, "y": y}}, cue, what))
+                placed_text = {"text": cue["text"], "start": film_start,
+                               "end": film_end,
+                               "transform": {"x": 0.0, "y": y}}
+                if "lines" in cue:
+                    placed_text["lines"] = list(cue["lines"])
+                placed.append((placed_text, cue, what))
     placed.sort(key=lambda item: (item[0]["start"], item[0]["end"]))
     for (earlier, earlier_cue, what), (text, later_cue, _) in zip(
             placed, placed[1:]):
@@ -440,8 +467,10 @@ def main(argv=None):
         json.dumps(timeline, ensure_ascii=False, indent=1) + "\n",
         encoding="utf-8")
 
-    # 建完就审：审计不过的草稿不交付
-    audit_errors, _summary = audit_draft.audit_draft(staging)
+    # 建完就审：带 plan 回源 cue，保护原子跨行也不能交付。
+    # 媒体存在性已在装配前查过，这里不重复打开媒体或核对哈希。
+    audit_errors, _summary = audit_draft.audit_draft(
+        staging, plan, project, check_media=False)
     if audit_errors:
         for error in audit_errors:
             print(error)

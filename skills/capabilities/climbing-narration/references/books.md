@@ -14,7 +14,7 @@
 
 - 同一主题两卷都命中时，先读主卷，再用练习卷补「怎么练」。
 - 其它书源都要显式 `--include <书 id>`。`climbing-bible-managing-injuries`（伤病管理）默认排除，不进技术口播检索。
-- 查不到合法书源时走「通用生物力学」兜底（见 `knowledge-schema.md` 的 `basis`），不虚构书页。
+- 查不到合法书源时走「通用生物力学」兜底（见 `knowledge-schema.md` 的 `basis`），不虚构书页。无命中既不否定明确用户更正的项目显示名，也不授权把该名称登记成书源术语、英文同义词或全局技术 id；名称来源见 `knowledge-schema.md`。
 
 ## 登记（license）
 

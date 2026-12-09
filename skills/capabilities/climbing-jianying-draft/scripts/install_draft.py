@@ -249,6 +249,7 @@ def install(args, library):
     if upsert_index(library, target, timestamp):
         print("index: 已更新首页索引 %s" % INDEX_NAME)
     print("tracks: %s" % " ".join(summary.get("tracks", [])))
+    print("protected_atoms: %s" % summary.get("protected_atoms", "not_verified"))
 
     staging = Path(args.staging).absolute()
     record_path = (Path(args.record) if args.record is not None
@@ -261,7 +262,9 @@ def install(args, library):
         "plan": str(Path(args.plan).resolve()) if args.plan is not None else None,
         "installed_at": datetime.now().astimezone().isoformat(timespec="seconds"),
         "tracks": summary.get("tracks", []),
-        "audit": {"ok": True, "errors": []},
+        "audit": {"ok": True, "errors": [],
+                  "protected_atoms": summary.get(
+                      "protected_atoms", "not_verified")},
     }
     record_path.parent.mkdir(parents=True, exist_ok=True)
     record_path.write_text(json.dumps(record, ensure_ascii=False, indent=1) + "\n",

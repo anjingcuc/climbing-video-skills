@@ -62,6 +62,36 @@ class AuditDraftCliTest(unittest.TestCase):
     def track(self, content, name):
         return next(item for item in content["tracks"] if item["name"] == name)
 
+    def replace_subtitle(self, content, text, position=0):
+        """只改指定原生字幕的换行文本，并同步其样式与底框容量。"""
+        segment = self.track(content, "Subtitles")["segments"][position]
+        material = next(item for item in content["materials"]["texts"]
+                        if item["id"] == segment["material_id"])
+        data = json.loads(material["content"])
+        data["text"] = text
+        data["styles"][0]["range"] = [0, len(text)]
+        material["content"] = json.dumps(
+            data, ensure_ascii=False, separators=(",", ":"))
+        material["recognize_text"] = text
+        material["background_width"] = 0.8
+        material["background_height"] = 0.4
+
+    def rebuild_with_cue_text(self, text):
+        """让第一条源 cue 含指定文本，再用真实 writer 重建临时草稿。"""
+        cues = _support.read_json(self.root / "subs" / "cues.json")
+        cues[0]["text"] = text
+        _support.write_json(self.root / "subs" / "cues.json", cues)
+        result = _support.run_cli("build_draft.py", "--plan", self.plan_path,
+                                  "--out", self.staging)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def subtitle_position(self, content, text):
+        materials = {item["id"]: item for item in content["materials"]["texts"]}
+        for position, segment in enumerate(self.track(content, "Subtitles")["segments"]):
+            if materials[segment["material_id"]]["recognize_text"] == text:
+                return position
+        self.fail("找不到字幕：%r" % text)
+
     def test_a_freshly_built_draft_passes(self):
         result = self.audit(self.staging)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -229,6 +259,73 @@ class AuditDraftCliTest(unittest.TestCase):
                         material["line_max_width"] = 1.0
                 self.rewrite(target, damage)
                 self.assert_rejected(target, "字幕", needle)
+
+    def test_a_compliant_two_line_temporary_draft_passes(self):
+        target = self.draft_copy("subtitle_two_lines")
+        self.rewrite(target, lambda content: self.replace_subtitle(
+            content, "5.10c\n10c"))
+        result = self.audit(target)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("通过", result.stdout)
+
+    def test_a_native_subtitle_with_more_than_two_lines_is_named(self):
+        target = self.draft_copy("subtitle_three_lines")
+        text = "第一行\n第二行\n第三行"
+        self.rewrite(target, lambda content: self.replace_subtitle(content, text))
+        result = self.assert_rejected(
+            target, "Subtitles).segments[0]", "原生字幕单条最多 2 行",
+            "实际 3 行", repr(text))
+        self.assertEqual(result.stdout.count("原生字幕单条最多 2 行"), 1)
+
+    def test_atom_verification_is_explicitly_not_verified_without_a_plan(self):
+        result = self.audit(self.staging, "--json")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["summary"]["protected_atoms"], "not_verified")
+        self.assertIn("not_verified", self.audit(self.staging).stdout)
+
+    def test_plan_audit_rejects_newlines_inside_every_protected_atom_kind(self):
+        cases = (("10c", "1\n0c"), ("5.10c", "5.\n10c"),
+                 ("3.14", "3.\n14"), ("Campus", "Cam\npus"),
+                 ("a@b.c", "a@\nb.c"), ("x://a.b", "x:\n//a.b"))
+        for index, (source, damaged) in enumerate(cases):
+            with self.subTest(source):
+                self.rebuild_with_cue_text(source)
+                target = self.draft_copy("source_atom_%d" % index)
+                position = self.subtitle_position(
+                    _support.read_json(target / "draft_content.json"), source)
+                self.rewrite(target, lambda content: self.replace_subtitle(
+                    content, damaged, position))
+                result = self.audit(
+                    target, "--plan", self.plan_path, "--json")
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                report = json.loads(result.stdout)
+                atom_errors = [error for error in report["errors"]
+                               if "保护原子" in error]
+                self.assertEqual(len(atom_errors), 1, report["errors"])
+                self.assertIn(repr(source), atom_errors[0])
+                self.assertIn("segments[%d]" % position, atom_errors[0])
+                self.assertEqual(report["summary"]["protected_atoms"], "verified")
+
+    def test_plan_audit_allows_source_and_layout_breaks_between_atoms(self):
+        # 源 cue 已有的换行不是 writer 新增断行，不能把相邻合法原子拼起来误报。
+        self.rebuild_with_cue_text("5.10c\n10c")
+        result = self.audit(self.staging, "--plan", self.plan_path, "--json")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(json.loads(result.stdout)["summary"]["protected_atoms"],
+                         "verified")
+
+        # writer 在两个独立原子之间新增换行同样合法。
+        self.rebuild_with_cue_text("5.10c 10c")
+        target = self.draft_copy("between_atoms")
+        position = self.subtitle_position(
+            _support.read_json(target / "draft_content.json"), "5.10c 10c")
+        self.rewrite(target, lambda content: self.replace_subtitle(
+            content, "5.10c\n 10c", position))
+        result = self.audit(target, "--plan", self.plan_path, "--json")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(json.loads(result.stdout)["summary"]["protected_atoms"],
+                         "verified")
 
     def test_speed_material_must_match_the_segment(self):
         target = self.draft_copy("speed")

@@ -82,6 +82,8 @@ plan 里没列出的字段一律不许有（schema `additionalProperties: false`
 
 字幕线：源片口播放在 72% 线；讲解段口播放在 `explain_subtitle_y`，默认 38.4（88% 线）。换算：字幕行中心 ≈ 1728 − Y（距画布顶的像素）。讲解段的 HUD 在底部预留了别的字幕带才改它，例如字幕要放 1790 px 处就写 −62。
 
+字幕条由 climbing-transcribe 拆好再交给 plan；writer 只在条内折行，不用多行弥补长 cue。单条最多 2 行、保护原子与文本保真由草稿 audit 验收，完整门禁见 `references/draft-gates.md`。plan 形状合规不等于这些视觉门已通过。
+
 ## 6. 叠加图层
 
 `overlays[]` 每项是一条静帧轨：`name`（轨名，互不相同，不占用 `footage` 与 `Subtitles`）和 `clips[]`。每个片段：

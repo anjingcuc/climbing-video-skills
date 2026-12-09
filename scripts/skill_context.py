@@ -11,6 +11,14 @@ import sys
 DESIGN_ONLY = [
     "GLOSSARY.md",
     "docs/adr/0004-contact-evidence-and-route-overlays.md",
+    "docs/adr/0005-caption-segmentation-and-terminology.md",
+]
+SUBTITLE_RECUT = [
+    "skills/capabilities/climbing-transcribe/SKILL.md",
+    "skills/capabilities/climbing-transcribe/references/contract.md",
+    "skills/capabilities/climbing-transcribe/references/recut.md",
+    "skills/capabilities/climbing-jianying-draft/SKILL.md",
+    "skills/capabilities/climbing-jianying-draft/references/draft-gates.md",
 ]
 CRUX_COMMON = [
     "skills/capabilities/climbing-crux-breakdown/SKILL.md",
@@ -47,6 +55,7 @@ TASKS = {
         "skills/capabilities/climbing-explain-render/SKILL.md",
         "skills/capabilities/climbing-explain-render/references/readline.md",
     ],
+    "subtitle-recut": SUBTITLE_RECUT,
 }
 
 

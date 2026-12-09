@@ -12,6 +12,14 @@ SCRIPT = REPO_ROOT / "scripts" / "skill_context.py"
 DESIGN_ONLY = [
     "GLOSSARY.md",
     "docs/adr/0004-contact-evidence-and-route-overlays.md",
+    "docs/adr/0005-caption-segmentation-and-terminology.md",
+]
+SUBTITLE_RECUT = [
+    "skills/capabilities/climbing-transcribe/SKILL.md",
+    "skills/capabilities/climbing-transcribe/references/contract.md",
+    "skills/capabilities/climbing-transcribe/references/recut.md",
+    "skills/capabilities/climbing-jianying-draft/SKILL.md",
+    "skills/capabilities/climbing-jianying-draft/references/draft-gates.md",
 ]
 EXPLAIN_CRUX = [
     "skills/capabilities/climbing-explain-render/SKILL.md",
@@ -135,6 +143,26 @@ class SkillContextCliTest(unittest.TestCase):
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assert_operational_paths(json.loads(result.stdout), expected_paths)
 
+    def test_subtitle_recut_loads_producer_contract_and_draft_gate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for relative in SUBTITLE_RECUT + DESIGN_ONLY:
+                self.write(root, relative)
+
+            result = self.run_cli(root, "subtitle-recut")
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            report = json.loads(result.stdout)
+            self.assertEqual(report["task"], "subtitle-recut")
+            self.assert_operational_paths(report, SUBTITLE_RECUT)
+            self.assertEqual(
+                report["suggested_cli"], "python scripts/skill_context.py subtitle-recut"
+            )
+            self.assertNotIn(
+                "skills/capabilities/climbing-narration/SKILL.md",
+                [item["path"] for item in report["documents"]],
+            )
+
     def test_missing_operational_document_fails_without_partial_json(self):
         with tempfile.TemporaryDirectory() as directory:
             result = self.run_cli(Path(directory), "contact-review")
@@ -151,6 +179,18 @@ class SkillContextCliTest(unittest.TestCase):
         report = json.loads(result.stdout)
         self.assertLessEqual(report["totals"]["bytes"], 51361)
         self.assertNotIn("GLOSSARY.md", [item["path"] for item in report["documents"]])
+
+    def test_subtitle_recut_operational_context_stays_within_byte_budget(self):
+        result = self.run_cli(REPO_ROOT, "subtitle-recut")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assert_operational_paths(report, SUBTITLE_RECUT)
+        self.assertLessEqual(report["totals"]["bytes"], 36000)
+        for relative in DESIGN_ONLY:
+            self.assertNotIn(
+                relative, [item["path"] for item in report["documents"]]
+            )
 
 
 if __name__ == "__main__":

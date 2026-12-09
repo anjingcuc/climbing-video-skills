@@ -35,14 +35,13 @@ transcript 与 cues 是外部引擎 whisperx-subtitles 的产物。schema 只约
 
 ### cues：字幕条
 
-- **顶层是数组**，每条是一条字幕：`id`（从 1 起）、`start`、`end`、`text`、`words`、`reason`。
-- 只要整条文本，读 `text`。要逐词渲染（卡拉OK），读 `words`：每个词的 `text` 接 `punct_after`，
-  依序拼起来恰好等于 `text`。
-- 时间一律从账本词派生：`end` 等于末词的 `end`；`start` 等于首词的 `start`，除非有 `preroll`——
-  首词不到 1 秒时从 0 秒起显，`preroll` 记提前量，此时 `start` 为 0。
-- `reason` 是本条起点的切点原因：`start`、`cut_punct`（标点）、`cut_pause`（停顿）、`cut_long_silence`（长静音）、
-  `cut_deleted`（删词处）、`cut_overflow`（超限强切）。
-- `subtitles.srt` 与本文件同源，给人工核对和直接交付用，没有 schema。
+- **顶层是数组**，每条是一条字幕：`id`（从 1 起）、`start`、`end`、`text`、`words`、`reason`。本技能是 producer；剪映 writer 只消费并重排条内视觉行，不改变这些条。
+- 每条 `words` 是 transcript 保留词的连续片段。把所有 cue 的 `words[].gid` 按顺序摊平，必须与 transcript 的 kept gid 序列逐项相等：丢词、重复、乱序或跳过保留词都不是合规拆条。
+- 只要整条文本，读 `text`。要逐词渲染（卡拉OK），读 `words`：每个词的 `text` 接 `punct_after`，依序拼起来恰好等于 `text`；writer 后来在草稿里加布局 `\n`，不得回写成另一份 cue 文本。
+- 时间一律从账本词派生：`end` 等于末词的 `end`；`start` 等于首词的 `start`，除非有 `preroll`——首词不到 1 秒时从 0 秒起显，`preroll` 记提前量，此时 `start` 为 0。
+- `reason` 是本条起点的切点原因：`start`、`cut_punct`（标点）、`cut_pause`（停顿）、`cut_long_silence`（长静音）、`cut_deleted`（删词处）、`cut_overflow`（超限强切）。长静音是优先而非必需；非静音降级必须留在原因与报告里。
+- 真实静音候选必须有词级对齐边界落入对应间隙，并同时通过词组/保护原子与切后布局检查；VAD 检出间隙本身不是有效切点。recut 的两行约束、失败报告与指标口径见 `references/recut.md`。
+- `subtitles.srt` 必须与本次 cues 同版生成，给人工核对和直接交付用，没有 schema。recut 改变 cue id 后必须重跑 highlight 生成 terms.json，旧高亮不得沿用。
 
 ### terms：术语高亮
 
@@ -109,7 +108,8 @@ LLM 配置是含 `endpoint`、`api_key`、`model` 的 JSON，键名是 `endpoint
   改了纠错只重算后面的层，改了热词要删掉它才会按新提示词重新转写。
 - `text_audit.json`：确定性文本层做了什么——`fixes` 里每条修字记着词的 gid、用的规则、改前改后；`unsure` 是文稿对齐时不敢定的。
 - `polish_audit.json`：LLM 校对的分组、门禁拦截与回写明细。`--llm never` 时没有。
-- `cue_quality.json`：切点原因分布、低于阅读地板的条数。
+- `cue_quality.json`：切点原因分布、低于阅读地板的条数。`quiet_cut_ratio` 之类软统计只描述词间 gap 命中，不等于真实长静音准确率；后者必须另报有效切点的分子、分母与证据类型。
+- recut 的逐条布局、文本、原子与不可拆报告：文件名、命令与严格/降级语义见 `references/recut.md`。这些审计不能证明 ASR 语义正确率。
 
 ## 旧格式对照
 
