@@ -138,6 +138,12 @@ def hold_asset(hold, source_size, output_size):
     return {"bbox": (ox0, oy0, ox1, oy1), "mask": mask, "soft": soft, "glow": glow}
 
 
+def grey_base(source, lut):
+    """Return neutral grey: reserve the audit saturation budget for encoding noise."""
+    gray = cv2.LUT(cv2.cvtColor(source, cv2.COLOR_BGR2GRAY), lut)
+    return cv2.merge([gray, gray, gray])
+
+
 def laser_position(t, events):
     """Follow the confirmed reveal sequence; never visit an off-route hold."""
     first_t = float(events[0]["t"])
@@ -327,12 +333,7 @@ def render(args):
             if not ok:
                 raise RuntimeError("源片在第 %d/%d 帧解码结束" % (index + 1, frame_count))
             source = cv2.resize(decoded, output_size, interpolation=cv2.INTER_AREA)
-            gray = cv2.LUT(cv2.cvtColor(source, cv2.COLOR_BGR2GRAY), lut)
-            frame = cv2.merge([
-                np.clip(gray.astype(np.float32) * 1.035, 0, 255).astype(np.uint8),
-                gray,
-                np.clip(gray.astype(np.float32) * 0.965, 0, 255).astype(np.uint8),
-            ])
+            frame = grey_base(source, lut)
             for hold_id in sorted(allowed):
                 restore_colour(frame, source, assets[hold_id])
             t = args.start + index / fps
