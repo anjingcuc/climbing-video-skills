@@ -138,6 +138,12 @@ def hold_asset(hold, source_size, output_size):
     return {"bbox": (ox0, oy0, ox1, oy1), "mask": mask, "soft": soft, "glow": glow}
 
 
+def grey_lut():
+    """Lift near-black neutral grey so a few code values cannot saturate dark masks."""
+    gamma = 24.0 + np.power(np.arange(256, dtype=np.float32) / 255.0, 1.16) * 201.0
+    return np.clip(gamma, 0, 255).astype(np.uint8)
+
+
 def grey_base(source, lut):
     """Return neutral grey: reserve the audit saturation budget for encoding noise."""
     gray = cv2.LUT(cv2.cvtColor(source, cv2.COLOR_BGR2GRAY), lut)
@@ -326,8 +332,7 @@ def render(args):
             command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE)
         temporary.append(temp_video)
-        gamma = np.power(np.arange(256, dtype=np.float32) / 255.0, 1.16) * 225.0
-        lut = np.clip(gamma, 0, 255).astype(np.uint8)
+        lut = grey_lut()
         for index in range(frame_count):
             ok, decoded = capture.read()
             if not ok:

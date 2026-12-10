@@ -30,7 +30,7 @@ python scripts/readline.py \
 
 ## 输出与审计
 
-- `final.mp4`：灰度背景、线路本色与激光事件的读线段。灰度底图使用中性灰（BGR 三通道相同），不再叠加偏色 tint；把饱和度预算留给 H.264 编码噪声，避免深色小旁线因人为偏色超过像素门。
+- `final.mp4`：灰度背景、线路本色与激光事件的读线段。灰度底图使用中性灰（BGR 三通道相同），不再叠加偏色 tint；黑位从 0 提升到 24，避免接近黑色时少量通道舍入差被 HSV 相对饱和度放大。这样既保留编码噪声预算，也不通过删除真实深色旁线来过门。
 - `final.meta.json`（`climbing_readline_meta_v1`）：源媒体描述、读线媒体描述、入出点、实际编码 `frames/fps/duration_s/size`、reveal 集合、基线集合与事件顺序。`reveal_hold_ids` 与 `baseline_hold_ids` 都对应输入的完整 reveal 集合；事件另列。
 - `final.audit.json`（`climbing_readline_audit_v1`）：`passed=true` 以及五门——基线等于 reveal、事件全在交集、编码帧数/fps 实测、旁线保持灰度、reveal 保持源色；`off_route_hold_ids` 留作复核清单。
 

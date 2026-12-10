@@ -29,6 +29,15 @@ class NeutralGreyTests(unittest.TestCase):
         np.testing.assert_array_equal(grey[..., 0], grey[..., 1])
         np.testing.assert_array_equal(grey[..., 1], grey[..., 2])
 
+    def test_grey_lut_lifts_black_to_keep_dark_chroma_noise_below_gate(self):
+        lut = READLINE.grey_lut()
+
+        self.assertEqual(lut.dtype, np.uint8)
+        self.assertEqual(lut.shape, (256,))
+        self.assertGreaterEqual(int(lut[0]), 20)
+        self.assertLessEqual(int(lut[-1]), 235)
+        self.assertTrue(np.all(np.diff(lut.astype(int)) >= 0))
+
 
 if __name__ == "__main__":
     unittest.main()
