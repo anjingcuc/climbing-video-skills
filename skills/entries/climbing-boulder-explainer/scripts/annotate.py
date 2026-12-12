@@ -445,12 +445,17 @@ def draw_flow(draw, spec, biomech, view, mid):
             points.append(scaled_point(frame["com"], view))
     if len(points) < 2:
         raise AnnotationError("flow %s 在窗口里没有重心轨迹" % spec["id"])
-    total = len(points) - 1
+    total = max(1, len(points) - 1)
     for i, (p0, p1) in enumerate(zip(points, points[1:])):
-        width = max(3, int(round(44 * (1 - .7 * i / total))))
-        draw.line((p0, p1), fill=HALO + (150,), width=width + 5)
-        draw.line((p0, p1), fill=CYAN + (180,), width=width)
-    draw_arrow(draw, points[-2], points[-1], CYAN, width=7)
+        width = max(3, int(round(4 + 5 * (i / total))))
+        draw.line((p0, p1), fill=HALO + (170,), width=width + 3)
+        draw.line((p0, p1), fill=CYAN + (230,), width=width)
+    tail = points[0]
+    for candidate in reversed(points[:-1]):
+        if math.hypot(points[-1][0] - candidate[0], points[-1][1] - candidate[1]) >= 16:
+            tail = candidate
+            break
+    draw_arrow(draw, tail, points[-1], CYAN, width=6)
 
 
 def draw_legend(draw, active, preferred_font):
