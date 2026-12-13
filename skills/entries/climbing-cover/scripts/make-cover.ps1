@@ -1,4 +1,4 @@
-# 出底图：上传 3:4 源图 -> libtv 图生图（Lib Image 2.5 Pro · max · 4K · 3:4）-> 读回节点 -> 下载校验。
+# 出底图：上传 3:4 源图 -> libtv 图生图（Lib Image 2.6 Pro · max · 4K · 3:4）-> 读回节点 -> 下载校验。
 #
 # 这是计费调用（4K 极致画质约 1–2 分钟）：阻塞等进程退出再读 stdout，不要另加轮询或超时。
 # 失败不自动重试——重试就是再付一次钱；先看 failed.json 与 run.log。
@@ -16,7 +16,7 @@ param(
   [string]$Name = '封面',                           # 画布名后缀
   [string]$Plate,                                   # 已有底图：给了就复制过去，不调 libtv
   [string]$Libtv = 'libtv',                         # libtv 可执行文件；不在 PATH 上时给全路径
-  [string]$Model = 'Lib Image 2.5 Pro'              # -s model 只认展示名，不认 modelKey
+  [string]$Model = 'Lib Image 2.6 Pro'              # -s model 只认展示名，不认 modelKey
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'

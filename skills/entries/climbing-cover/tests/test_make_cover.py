@@ -29,7 +29,7 @@ UUID = "11111111-1111-1111-1111-111111111111"
 
 STUB = r"""
 $mode = $env:COVER_STUB_MODE
-# 每次调用记一行 JSON 数组：含空格的参数（如 "model=Lib Image 2.5 Pro"）仍是一个参数
+# 每次调用记一行 JSON 数组：含空格的参数（如 "model=Lib Image 2.6 Pro"）仍是一个参数
 Add-Content -LiteralPath $env:COVER_STUB_LOG -Value (ConvertTo-Json -InputObject @($args) -Compress) -Encoding utf8
 $url = $env:COVER_STUB_URL
 if ($args[0] -eq 'project' -and $args[1] -eq 'create') {
@@ -116,7 +116,7 @@ class MakeCoverCase(unittest.TestCase):
         self.assertEqual(calls[2][:4], ["upload", "源图", "-t", "image"])
         create = calls[3]
         self.assertEqual(create[:7], ["node", "--x", "520", "--y", "60", "create", "封面"])  # 坐标写在 create 前
-        for setting in ("-t", "image", "-s", "model=Lib Image 2.5 Pro", "-s", "modeType=image2image", "-s", "ratio=3:4", "-s", "quality=max", "-s", "resolution=4K", "--left", "源图"):
+        for setting in ("-t", "image", "-s", "model=Lib Image 2.6 Pro", "-s", "modeType=image2image", "-s", "ratio=3:4", "-s", "quality=max", "-s", "resolution=4K", "--left", "源图"):
             self.assertIn(setting, create, setting)
         self.assertEqual(create[create.index("--prompt") + 1], "描边突出攀岩者")
         runs = [call for call in calls if "--run" in call]
