@@ -1,64 +1,55 @@
 ---
 name: climbing-cover
-description: 用 libtv 图生图把攀岩照片或难点视频取帧做成小红书封面（描边突出攀岩者与线路岩点），文字由本地中文排版叠加，并起草小红书/抖音/视频号文案。触发：攀岩封面、视频封面图、封面重做、发布文案。不负责发布。
+description: 用 libtv 图生图把攀岩照片或难点视频取帧直接做成 3:4 小红书封面（描边突出攀岩者与线路岩点并由 libtv 整版排版），严禁本地自画封面，并起草小红书/抖音/视频号文案。触发：攀岩封面、视频封面图、封面重做、发布文案。不负责发布。
 ---
 
-# 封面 · 照片或难点取帧 → 3:4 封面图 + 三平台文案
+# 封面 · 照片或难点取帧 → libtv 3:4 封面图 + 三平台文案
 
-交付形态：**封面图**（3:4，文字逐字可验），附三平台文案。模型只出不含文字的底图，主文案、副标题由本地排版叠上去。
+交付形态：**封面图**（3:4，**一律由 `libtv` 图生图整版生成**）与三平台完整社媒文案。**硬规则：用 `libtv` 出图，严禁智能体自己用 Pillow/SVG/HTML 临时脚本手画封面或本地压字替代 `libtv`。**
 
 ## 前置
 
-- 能力技能 **climbing-media-prep**：没有照片时取帧（它的 `frames`）。源片一律先由它 `copy` 出项目 `assets/` 的本地副本，取帧也只对本地副本。
-- libtv CLI 已登录（位置见运行工作区 AGENTS.md 依赖表）；4K 图生图是**计费调用**，失败不自动重试。
-- Python 3.8+ 与 Pillow（`cover_manifest.py check` 另需 `jsonschema`）；出底图那步要 pwsh。脚本参数一律显式给出，本技能不需要环境变量。
-- 项目目录按运行工作区的项目目录契约：本技能只写 `work/cover/`（源图、底图、画布、封面清单、排版报告）与 `dist/`（成图、文案）。
+- 能力技能 **climbing-media-prep**：没有照片时取帧（它的 `frames`）。源片一律先由它 `copy` 出项目 `assets/` 的本地副本，取帧只对本地副本。
+- `libtv` CLI 已登录（`libtv status` 确认未过期，位置见运行工作区 AGENTS.md 依赖表）；4K 图生图是**计费调用**，失败不自动重试。
+- Python 3.8+、Pillow 与 `jsonschema`（裁剪与清单校验），出图步要 `pwsh`。脚本参数显式给出，不依赖环境变量。
+- 项目目录按运行工作区契约：本技能只写 `work/cover/`（源图、提示词、画布、封面清单）与 `dist/`（成图、文案）。
 
 ## 步骤
 
 1. **定源图**（3:4）：
-   `python scripts/crop.py <帧或照片> --out <项目目录>/work/cover/source.png [--center x,y] [--height <比例或像素>] [--width <像素>]`
-   完成判据：退出码 0；stdout 的 `crop` 框记下来（原样进封面清单的 `source.crop`）；打开源图，攀岩者完整在框里且够大（人高约占画面一半）。整帧直接喂图生图会被迫裁切、把人推到边缘，所以先裁。
-2. **定文案**：焦点词（关键技术动作，2–5 字）、引导语（一行技术要点，可省）、副标题（地点 + 月份 + 等级 + 颜色）、系列名（可省）。用户没给时起草备选并标推荐。完成判据：用户选定了文案。
-3. **出底图**（计费）：按 references/prompt-template.md 组装提示词，让用户看过源图、文案与完整提示词后再跑
-   `pwsh scripts/make-cover.ps1 -Image <源图> -Prompt "<完整提示词>" -OutDir <项目目录>/work/cover/canvas -Name "<焦点词>"`
-   已有同源图、同提示词的底图 → 加 `-Plate <已有底图>` 复用，不调 libtv；要保留原表情 / 原动作 → 跳过这一步，源图就是底图。
-   完成判据：stdout JSON `ok=true`；`plates[0].file` 是 3:4 且不含任何文字的图，作为 `work/cover/plate.png`。
-4. **本地排版**：
-   `python scripts/compose.py --plate <底图> --out <项目目录>/dist/<名>.png --focus <焦点词> [--lead <引导语>] [--subtitle <副标题>] [--series <系列名>] [--accent <线路色>] [--title-y <0–1>]`
-   完成判据：退出码 0；成图 3:4（默认 2448×3264）；同名的 `.layout.json` 里每段文字与要写的逐字一致。打开成图看一眼：文字没遮住攀岩者的头、手、腿和脚下踩的岩点，遮了就调 `--title-y` 重排。
-5. **三平台文案**：按 references/copy.md 给小红书 / 抖音 / 视频号各写一版，主题词就是焦点词；只说片子里量得出来的动作，每条记下出处。
-   完成判据：三版都有了，每个平台的标题或正文里都有焦点词。
-6. **封面清单**：写 `<项目目录>/work/cover/cover_manifest.json`（字段见下），跑 `cover_manifest.py check --project`，再 `render` 出 `dist/文案-三平台.md`。
-   完成判据：check 退出码 0；`dist/` 里有成图与 `文案-三平台.md`。
+   `python scripts/crop.py <帧或照片> --out <项目目录>/work/cover/source.png [--center x,y] [--height <比例或像素>]`
+   完成判据：退出码 0；stdout 的 `crop` 框记进封面清单 `source.crop`；目检源图，攀岩者完整在框内且留出干净文案区。
+2. **定文案与版式要求**：焦点词（关键技术动作，2–5 字）、引导语/首行文案（含特殊语义如删除线或强调色）、副标题（地点+月份+区域+等级+颜色，无空格）、系列名与风格（默认简约风）。用户没给时起草备选并标推荐。完成判据：用户确认文案与构图方向。
+3. **组装提示词并用 `libtv` 整版出图**（计费，唯一默认路径）：按 [references/prompt-template.md](references/prompt-template.md) 组装含完整主文案、分行大小层级、正体黑体字形与描边要求的提示词，确认后执行：
+   `pwsh scripts/make-cover.ps1 -Image <源图> -Prompt "<完整提示词>" -OutDir <项目目录>/work/cover/canvas -Name "<焦点词>" -Libtv <libtv路径>`
+   已有同源图、同提示词成图时加 `-Plate <已有图>` 复用，不重复计费；微调或改错字在**同一画布同一节点**迭代（`libtv node "封面" --prompt ... --run`）。
+   完成判据：stdout JSON `ok=true`；成图 3:4，存为 `work/cover/plate.png` 并复制至 `dist/封面-<焦点词>.png`。
+4. **逐字目检与事实核对**：打开 `dist/封面-<焦点词>.png` 逐字检查主文案、副标题、系列名、删除线/强调色、无错别字或缺笔画、不遮挡攀岩者头与手脚、攀岩者动作与岩点未被篡改。完成判据：目检全部通过；有错字或遮挡则在原画布迭代，绝不改用本地 Pillow 重画替代。
+5. **三平台完整文案**：按 [references/copy.md](references/copy.md) 给小红书 / 抖音 / 视频号各写一版**完整社媒文案**（非一句话敷衍），主题词即焦点词，动作说法全部有证据出处。完成判据：三版齐全，每平台均含焦点词与完整结构。
+6. **封面清单与导出**：写 `<项目目录>/work/cover/cover_manifest.json`（`plate.origin="libtv"`，记录 `canvas_url`、`prompt`、`cover.layout="libtv-simple-v1"`），跑 `cover_manifest.py check --project`，再 `render` 出 `dist/文案-三平台.md`。完成判据：check 与 render 均退出码 0，`dist/` 成图与文案齐备。
 
 ## 契约
 
-封面清单（项目 `work/cover/cover_manifest.json`）记录一次封面交付：所用帧或照片、底图、成图、封面文字、三平台文案与有出处的动作说法。路径一律相对项目目录。schema 是 `contracts/cover_manifest.schema.json`（何时读：写清单或改契约时）。
-
-- 校验：`python scripts/cover_manifest.py check <项目目录>/work/cover/cover_manifest.json --project <项目目录>`
-  查契约、清单规则与文件：焦点词出现在每个平台的文案里；动作说法有出处且出现在文案里；底图与成图 3:4；路径都在项目内；文件在且尺寸与清单一致。完成判据：退出码 0。
-- 出文案：`python scripts/cover_manifest.py render <同上> --out <项目目录>/dist/文案-三平台.md`
-  清单过了检查才写，顺序小红书 → 抖音 → 视频号。完成判据：退出码 0 且文件存在。
+- 清单 schema：`contracts/cover_manifest.schema.json`，路径均相对项目目录。
+- `python scripts/cover_manifest.py check <清单> --project <项目目录>`：校验 schema、三平台焦点词、动作出处、3:4 尺寸与文件存在。
+- `python scripts/cover_manifest.py render <清单> --out <项目目录>/dist/文案-三平台.md --project <项目目录>`：固定顺序输出小红书 → 抖音 → 视频号。
 
 ## 分支
 
-- 没有照片、只有一条攀岩视频（取哪一帧、怎么裁、出图前确认、目检事实）：读 references/crux-cover.md
-- 组装出底图的提示词，或出图后在同一画布迭代：读 references/prompt-template.md
-- 定版式、配色、字体层级，或用户点名要别的版本（源图直排、爆款大字报风、灰调杂志风）：读 references/design-system.md
-- 起草焦点词备选、副标题，或写三平台文案：读 references/copy.md
+- 从视频取帧与预裁：读 [references/crux-cover.md](references/crux-cover.md)。
+- 组装 `libtv` 简约风 / 爆款风提示词、防错字写法与同画布迭代读回：读 [references/prompt-template.md](references/prompt-template.md)。
+- 视觉规范、配色与（仅用户显式要求本地压字时才用的）`scripts/compose.py` 边界：读 [references/design-system.md](references/design-system.md)。
+- 焦点词与三平台完整社媒文案规则：读 [references/copy.md](references/copy.md)。
 
 ## 核对
 
-- [ ] 成图 3:4；文字逐字与定稿一致（看图与 `.layout.json`），没有方框缺字，不遮攀岩者。
-- [ ] 底图里没有模型自加的文字与标注；攀岩者动作与岩点位置未被改动。
-- [ ] 付费调用前用户已确认源图、文案与完整提示词；只出了一次图（迭代在同一画布）。
-- [ ] 封面清单过 `cover_manifest.py check --project`。
+- [ ] 封面由 `libtv` 整版生成（非本地自画），3:4 比例，`plate.origin="libtv"` 且含 `canvas_url` 与 `prompt`。
+- [ ] 已逐字目检成图：汉字/标点/删除线/强调色 100% 准确，无错字变形，攀岩者动作与岩点未被改动且未被文字遮挡。
+- [ ] 三平台均为完整社媒文案且含焦点词与有出处动作说法；`cover_manifest.py check --project` 退出码 0。
 
 ## 排错
 
-- `出底图失败` / `下载失败`：脚本不会重试——先看画布目录的 `failed.json` 与 `run.log`；`run.log` 里出现过 `status=2` 说明图已生成，按 URL 手动下载，别重跑。
-- `校验失败：图片生成节点须为图生图模式` → 建节点漏了 `-s modeType=image2image`（脚本已固定带上；手敲命令时注意）。
-- `文字放不进安全边距`：文案太长或 `--title-y` 把标题块顶到了底部文字上——缩短文案，或把 `--title-y` 挪到留白处。
-- `字体 … 画不出「…」`：字体没有这个字形，换一个带中文字形的 `--font`。
-- `cover_manifest.py` 退出码：2 清单读不到或不是 JSON；3 不合规（stdout 的 `violations` 逐条列出）；4 缺 `jsonschema` 或 Pillow。以 `schema:` 开头的违规先修：字段不齐时后面的规则不查。
+- `project.log` 报 `10001: 用户未授权`：登录态已过期（约 30 天）→ 请用户运行 `libtv login web` 重新登录后再执行 `make-cover.ps1`。
+- `出底图失败` / `下载失败`：脚本不自动重试；先查 `failed.json` 与 `run.log`，若已有 `status=2` 则在画布目录 `libtv node "封面"` 读 `data.url` 手动下载。
+- 成图出现个别错字或偏位：在 `work/cover/canvas` 原画布用 `libtv node "封面" --prompt "<拆解该字笔画或微调位置的完整提示词>" --run` 迭代，不新建画布，也不退回本地手画。
+- `cover_manifest.py` 退出码 2/3/4：分别对应输入错误、校验违规（看 `violations`）与缺 `jsonschema`/Pillow。
