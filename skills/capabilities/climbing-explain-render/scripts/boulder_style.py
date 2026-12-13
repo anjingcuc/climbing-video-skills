@@ -536,13 +536,15 @@ def _hold_id(text):
 # ----------------------------------------------------------------------------- builder
 class Builder:
     def __init__(self, payload, cues, beats, book, principle, view, arrow_scale, hud_top,
-                 fps, frames_src, src_fps, speed_pill=True, reveal_hold_ids=None, reveal_error=None):
+                 fps, frames_src, src_fps, speed_pill=True, reveal_hold_ids=None, reveal_error=None,
+                 cam_dx=None):
         self.payload, self.cues, self.beats = payload, cues, beats or {}
         self.book, self.principle, self.view = book, principle, view
         self.fps, self.frames_src, self.src_fps = fps, frames_src, src_fps or fps
         self.speed_pill = bool(speed_pill)
         self.reveal_hold_ids = reveal_hold_ids
         self.reveal_error = reveal_error
+        self.cam_dx = list(cam_dx) if cam_dx is not None else None
         self.lp = label_placement()
         self.errors, self.warnings = [], []
         self.n = len(payload)
@@ -552,6 +554,11 @@ class Builder:
         for c in cues:
             self.by_role.setdefault(c["role"], c)
         self._kpts = {}
+
+    def dx_at(self, fi):
+        if self.cam_dx and 0 <= fi < len(self.cam_dx):
+            return float(self.cam_dx[fi])
+        return 0.0
 
     def err(self, msg):
         self.errors.append(msg)
@@ -577,9 +584,13 @@ class Builder:
         return (sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts))
 
     def body_rects(self, fi):
-        # keypoints are already in canvas px, so k = 1; the face keypoints follow the
-        # rope in this footage and are not part of the climber (joints=False)
-        return self.lp.body_rectangles({"kpts": self.kpts(fi)}, 1.0, joints=False)
+        # keypoints are in world canvas px; shift by horizontal tracking pan dx_at(fi)
+        # into actual viewport screen px so HUD/labels avoid where the climber really is
+        rects = self.lp.body_rectangles({"kpts": self.kpts(fi)}, 1.0, joints=False)
+        dx = self.dx_at(fi)
+        if dx:
+            return [(r[0] + dx, r[1], r[2] + dx, r[3]) for r in rects]
+        return rects
 
     # -- top panel stack -------------------------------------------------------
     def layout(self):
@@ -610,8 +621,9 @@ class Builder:
             if not (cite and has_page_number(cite)):
                 self.err("principle 的 citation 必须带书源页码（形如 p.123 或 第89页），现在是 %r" % cite)
             inner_pr = STACK_W - PR_PAD_L - PR_ACCENT - PR_PAD_R - 4
+            cite_display = cite if "核心原理" in cite else ("核心原理 · " + cite)
             t_lines = wrap_plain(short, PR_TITLE_PX, inner_pr)
-            c_lines = wrap_plain(cite, PR_CITE_PX, inner_pr)
+            c_lines = wrap_plain(cite_display, PR_CITE_PX, inner_pr)
             w = int(math.ceil(max([text_width(x, PR_TITLE_PX) for x in t_lines] +
                                   [text_width(x, PR_CITE_PX) for x in c_lines] + [0]) +
                               PR_PAD_L + PR_ACCENT + PR_PAD_R + 14))
@@ -620,19 +632,43 @@ class Builder:
             if t0 is None:
                 self.err("boulder 风格的口播需要有 principle 这一句（原理条从这句起出现）")
                 t0 = self.cues[-1]["end"] if self.cues else 0.0
-            w_pr = max(320, min(STACK_W, w))            # centred, like the boulder draft's source bar
+            w_pr = max(320, min(STACK_W, w))            # centred by default, or bottom clear slot if climber occupies top
+            default_x = (CANVAS_W - w_pr) // 2
+            default_y = row_y + ROW_H + PANEL_GAP
+            pr_x, pr_y = default_x, default_y
+            f_pr = max(0, min(self.n - 1, int(round(t0 * self.fps))))
+            pr_body = []
+            for fi in range(f_pr, self.n, max(1, self.fps // 5)):
+                pr_body.extend(self.body_rects(fi))
+            if pr_body:
+                def pr_overlap(cx0, cy0):
+                    box = (cx0, self.hud_top + cy0, cx0 + w_pr, self.hud_top + cy0 + h)
+                    return sum(_overlap(box, r) for r in pr_body)
+                if pr_overlap(default_x, default_y) > 0.0:
+                    bot_y = max(default_y, SUBTITLE_Y - h - 20 - self.hud_top)
+                    slots = [
+                        (default_x, default_y),
+                        (default_x, bot_y),
+                        (MARGIN_X, bot_y),
+                        (CANVAS_W - MARGIN_X - w_pr, bot_y),
+                        (MARGIN_X, default_y),
+                    ]
+                    pr_x, pr_y = min(slots, key=lambda s: pr_overlap(s[0], s[1]))
             pr = {"short": short, "citation": cite, "t": t_lines, "c": c_lines,
-                  "x": (CANVAS_W - w_pr) // 2, "y": row_y + ROW_H + PANEL_GAP,
-                  "w": w_pr, "h": h, "t0": t0}
+                  "x": pr_x, "y": pr_y, "w": w_pr, "h": h, "t0": t0}
             lay.update({"principle_y": pr["y"], "principle_h": h})
-            bottom = self.hud_top + pr["y"] + h + 12
+            top_bottom = self.hud_top + (pr["y"] + h + 12 if pr["y"] == default_y else row_y + ROW_H + 12)
         else:
             self.err("boulder 风格需要 --principle（principle_short + 带页码的 citation）")
-            bottom = self.hud_top + row_y + ROW_H + 12
+            top_bottom = self.hud_top + row_y + ROW_H + 12
         lay["principle"] = pr
         # canvas px: the whole top stack labels must stay off (chapter band included via
         # top_offset) and the band the native subtitles own
-        lay["reserved"] = [[0, 0, CANVAS_W, bottom], [0, SUBTITLE_Y, CANVAS_W, CANVAS_H]]
+        reserved = [[0, 0, CANVAS_W, top_bottom], [0, SUBTITLE_Y, CANVAS_W, CANVAS_H]]
+        if pr and pr["y"] != row_y + ROW_H + PANEL_GAP:
+            reserved.append([pr["x"] - 8, self.hud_top + pr["y"] - 8,
+                             pr["x"] + pr["w"] + 8, self.hud_top + pr["y"] + pr["h"] + 8])
+        lay["reserved"] = reserved
         return lay, cards
 
     # -- highlights ------------------------------------------------------------
@@ -863,13 +899,14 @@ class Builder:
         return f_light
 
     # -- labels ----------------------------------------------------------------
-    def own_holds(self, a):
-        """Rectangles (canvas px) of the holds this arrow is about."""
+    def own_holds(self, a, fi=None):
+        """Rectangles (viewport canvas px) of the holds this arrow is about."""
+        dx = self.dx_at(fi) if fi is not None else 0.0
         own = []
         for hid in (a.get("hold"), a.get("to_hold")):
             r = self.book.rect(hid) if hid is not None else None
             if r:
-                own.append([r[0] - 6, r[1] - 6, r[2] + 6, r[3] + 6])
+                own.append([r[0] - 6 + dx, r[1] - 6, r[2] + 6 + dx, r[3] + 6])
         return own
 
     @staticmethod
@@ -982,8 +1019,10 @@ class Builder:
             # the frame nearest the middle of the visible span on which the arrow is drawn
             mid_f = next(i for i in list(range(mid, vb + 1)) + list(range(mid - 1, va - 1, -1))
                          if a["_anchor"][i - a["f0"]])
-            p0, p1 = a["s"][mid_f - a["f0"]]
-            avoid = self.body_rects(mid_f) + a["_own"] + reserved + claims.obstacles(mid_f / self.fps)
+            dx = self.dx_at(mid_f)
+            raw_p0, raw_p1 = a["s"][mid_f - a["f0"]]
+            p0, p1 = (raw_p0[0] + dx, raw_p0[1]), (raw_p1[0] + dx, raw_p1[1])
+            avoid = self.body_rects(mid_f) + self.own_holds(a, mid_f) + reserved + claims.obstacles(mid_f / self.fps)
             centre, a["_far"] = self._home(a, p0, p1, avoid)
             a["home"] = [int(round(centre[0])), int(round(centre[1]))]
             claims.add(a["t0"], a["t1"], self.box(a, a["home"]), "ar%d" % a["id"])
@@ -997,28 +1036,31 @@ class Builder:
                 cur = [None] * len(labels)
                 continue
             body = self.body_rects(fi)
+            dx = self.dx_at(fi)
             for i in live:
                 a = labels[i]
+                own = self.own_holds(a, fi)
                 others = [self.box(labels[j], cur[j]) for j in range(len(labels))
                           if j != i and cur[j] is not None]
                 away = cur[i] is not None and cur[i] != a["home"]
                 # hysteresis: a displaced label only returns home when home is clearly clear
-                if self.why_blocked(self.box(a, a["home"]), body, a["_own"], reserved, others, a,
+                if self.why_blocked(self.box(a, a["home"]), body, own, reserved, others, a,
                                     0.5 if away else 1.0) is None:
                     pos = a["home"]
-                elif away and self.why_blocked(self.box(a, cur[i]), body, a["_own"], reserved, others, a) is None:
+                elif away and self.why_blocked(self.box(a, cur[i]), body, own, reserved, others, a) is None:
                     pos = cur[i]
                 else:
                     # back along the arrow, towards its tail, so it never jumps to a far corner
                     i0 = fi - a["f0"]
-                    anc = a["_anchor"][i0] or a["home"]
+                    raw_anc = a["_anchor"][i0]
+                    anc = (raw_anc[0] + dx, raw_anc[1]) if raw_anc else a["home"]
                     s = a["s"][i0]
-                    pts = [anc] + ([((s[0][0] + s[1][0]) / 2, (s[0][1] + s[1][1]) / 2)] if s else [])
+                    s_scr = ((s[0][0] + dx, s[0][1]), (s[1][0] + dx, s[1][1])) if s else None
+                    pts = [anc] + ([((s_scr[0][0] + s_scr[1][0]) / 2, (s_scr[0][1] + s_scr[1][1]) / 2)] if s_scr else [])
                     centre, _box, blocked = self._place(
-                        pts, (a["label_w"], a["label_h"]), body + a["_own"] + reserved + others)
-                    if blocked > 0.0 and s:               # every probed slot is taken: scan for free wall
-                        hit = self._scan((a["label_w"], a["label_h"]), body + a["_own"] + reserved + others,
-                                         (tuple(s[0]), tuple(s[1])))
+                        pts, (a["label_w"], a["label_h"]), body + own + reserved + others)
+                    if blocked > 0.0 and s_scr:               # every probed slot is taken: scan for free wall
+                        hit = self._scan((a["label_w"], a["label_h"]), body + own + reserved + others, s_scr)
                         if hit:
                             centre = hit
                     pos = [int(round(centre[0])), int(round(centre[1]))]
@@ -1081,7 +1123,7 @@ class Builder:
                 if cover > stat[a["id"]]["max_cover"]:
                     stat[a["id"]] = {"max_cover": cover, "cover_t": round(fi / self.fps, 2)}
                 others = [boxes[b["id"]] for b in live if b["id"] != a["id"]]
-                why = self.why_blocked(box, body, self.own_holds(a), reserved, others, a)
+                why = self.why_blocked(box, body, self.own_holds(a, fi), reserved, others, a)
                 if why and (a["id"], why) not in seen:      # one report per label and rule
                     seen.add((a["id"], why))
                     errors.append("arrows[%d] 标签「%s」在 %.2fs 压到了%s" % (
@@ -1196,7 +1238,7 @@ def render_html(template, B, dur, adur, hud_top):
 # ----------------------------------------------------------------------------- entry
 def build(payload, cues, beats, holds, extra_holds, anchors, principle, crop, canvas, anchor,
           arrow_scale, hud_top, fps, frames_src, src_fps=None, speed_pill=True,
-          reveal_hold_ids=None, reveal_error=None):
+          reveal_hold_ids=None, reveal_error=None, cam_dx=None):
     """-> (data["boulder"], audit). The audit lists every broken gate; the caller
     writes it to boulder_audit.json and exits non-zero when errors is not empty."""
     try:
@@ -1205,7 +1247,7 @@ def build(payload, cues, beats, holds, extra_holds, anchors, principle, crop, ca
         return None, _failed_audit(exc, hud_top)
     b = Builder(payload, cues, beats, HoldBook(holds, extra_holds, anchors, view), principle, view,
                 arrow_scale, hud_top, fps, frames_src, src_fps, speed_pill,
-                reveal_hold_ids, reveal_error)
+                reveal_hold_ids, reveal_error, cam_dx=cam_dx)
     lay, cards = b.layout()
     highlights = b.highlights()
     arrows = b.labels(b.arrows(), lay)
@@ -1220,8 +1262,9 @@ def build(payload, cues, beats, holds, extra_holds, anchors, principle, crop, ca
     if errors:
         return None, audit
     B = {"v": 1, "style": "boulder", "canvas": [CANVAS_W, CANVAS_H],
-         # where the re-timed footage sits on the canvas (the locked-off camera)
+         # where the re-timed footage sits on the canvas (base coords; cam_dx pans it when tracking)
          "film": [round(v, 2) for v in view.film(crop)],
+         "cam_dx": list(b.cam_dx) if b.cam_dx is not None else None,
          "grow_s": GROW_S, "fade_out_s": FADE_OUT_S, "hl_fade_s": HL_FADE_S,
          "label_fade_in_s": LABEL_FADE_IN_S,
          # 抱石技能的箭头几何，arrow_scale 整体放大

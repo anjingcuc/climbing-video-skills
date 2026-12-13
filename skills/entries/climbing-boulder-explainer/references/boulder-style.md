@@ -8,7 +8,8 @@
 2. 标注规则
 3. 视觉与版面
 4. 草稿拼装
-5. 排错
+5. 追踪与防遮挡
+6. 排错
 
 ## 时间与坐标
 
@@ -30,9 +31,9 @@
 | highlights | id、t0/t1、holds=[[id,target/origin/support]] | 岩点必须存在；与箭头同窗不重复写说明标签 |
 | arrows.force | from_hold；to_hold、horizontal_to 或 vector 选一种（缺省 vector=[120,0]） | 从真实岩点轮廓边缘出发，不从手腕/脚踝起画 |
 | arrows.motion | motion=hips/shoulders/com/lh/rh/lf/rf | 从窗口起点到当前的真实位移；不足 40 px 收起 |
-| flow.facing | hold、angle、mode=pull/push/opposed，可选 limb/against | 亮起时手必须 on 此点，标签写明哪只手；对抗脚在整个窗口 ≥1/3 时间 on |
+| flow.facing | hold、angle、mode=pull/push/opposed，可选 limb/against | 亮起时手必须 on 此点，标签写明哪只手；**必须局部放大手型帧核对岩点真实开口朝向与垂直拉力方向**（如开口朝左、左手垂直拉住则力向右 `angle≈0°–15°`）；对抗脚在整个窗口 ≥1/3 时间 on |
 | flow.tension | limbs=[两肢] | 两端同时 on 才画，off/unknown 都收起；从没有同时接触则失败 |
-| flow.flow | id、起止锚点 | 沿真实重心轨迹渐细；没有轨迹失败；必须有图例 |
+| flow.flow | id、起止锚点 | 沿真实重心轨迹画细箭头线（4–9 px，不盖人物）；没有轨迹失败；必须有图例 |
 | flow.contact | t0/t1，可选 id | N 点只数 on；off 与 unknown 分开显示，unknown 不算离开 |
 | flow.principle | id、t0/t1、text、citation | citation 必须带页码；无书源覆盖只能写「通用生物力学」 |
 
@@ -55,6 +56,12 @@
 5. explains[].after 是原始章节 id；普通精讲 role=explain 且 meta.style 必须为 boulder。review 的先后顺序由 chapter_plan_v1 与装配审计把关。ready meta.video 的 sha256/duration/width/height/fps 原样内嵌，path 落到该目录 final.mp4。
 6. 当前 chapter_plan_v1 的叠加图层是静态 PNG，不含任意 Position/Rotation/ScaleX 箭头轨；因此主片用标注窗口静态图层，不冒充旧的逐帧原生箭头关键帧。需要那种能力时应另开契约变更，不在入口偷写字段。
 7. **主片静态 PNG 是第三路径**。本次 P0 的 R/E 白名单只覆盖真实 `segments/<crux_id>/` explainer/boulder：它们必须传 `--reveal`、原片保色，R 限制叠加，E 服务证据与取景。主片 PNG 不在本次覆盖范围；难点段通过 reveal 审计不代表主片 PNG 已受控，主片若要同约束须另行实现与验收。
+
+## 追踪与防遮挡
+
+- **横屏 4K 转 9:16 追踪**：源片为横屏时，先脱旋按平滑解析轨道（三脚架锁定区 + C² 余弦横移过渡）生成 1080×1920 竖屏母带，验证全片攀岩者左右边距为正，再以 `scale=1` 零关键帧接入剪映；勿对带 `-180°` 旋转的横屏原片单写 `KFTypePositionX`。
+- **攀岩者零遮挡（Climber Occlusion Guard）**：墙面叠加（岩点高亮、箭头、张力、细重心轨迹）与屏幕 HUD/标签分层处理——墙面层经 `climbing-explain-render` 的 `climber_occlusion.py`（YOLO-seg + 空墙净板 30 fps 前景抠像与箭头净空侧偏移）合成到攀岩者身后；屏幕 HUD、图例与标签按窗口联合掩码避让至 `overlap_px == 0`。
+- **原理条排版**：大字正文写实际原理句（`principle_short`），「核心原理」与书页出处作小字副标，避免主次倒置。
 
 ## 排错
 

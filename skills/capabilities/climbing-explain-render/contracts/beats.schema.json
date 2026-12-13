@@ -19,6 +19,7 @@
     "hold_labels": {"enum": ["all", "narration", "none"], "default": "narration"},
     "spotlight": {"type": "boolean", "default": true},
     "speed_pill": {"type": "boolean", "default": true},
+    "camera": {"enum": ["auto", "static", "track"], "default": "auto"},
     "beats": {
       "type": "object",
       "minProperties": 1,

@@ -116,6 +116,8 @@
       // 章节带让位：顶部面板整体下移（标签的避让矩形在 Python 里按同一位移预留）
       $("top").style.top = (Number(D.top_offset) || 0) + "px";
       const ov = $("ov");
+      const filmEl = $("film");
+      const gHl = $("g-hl"), gAr = $("g-ar");
       ov.style.setProperty("--aw", B.arrow_w + "px");
       ov.style.setProperty("--hw", B.halo_w + "px");
       if (!B.speed_pill) $("speed").classList.add("hidden");
@@ -169,6 +171,12 @@
         const t = Math.max(0, Math.min(DUR - 1e-3, proxy.t));
         // hyperframes renders at exact 1/FPS timestamps: frame n <-> t = n/FPS
         const fi = Math.min(N - 1, Math.round(t * FPS));
+        if (B.cam_dx && B.cam_dx.length > fi) {
+          const dx = B.cam_dx[fi];
+          filmEl.style.transform = "translate3d(" + dx + "px,0,0)";
+          gHl.setAttribute("transform", "translate(" + dx + ",0)");
+          gAr.setAttribute("transform", "translate(" + dx + ",0)");
+        }
         for (let i = 0; i < B.highlights.length; i++) {
           const h = B.highlights[i];
           hlEls[i].setAttribute("opacity", (clamp01((t - h.t0) / HL_FADE) * clamp01((h.t1 - t) / HL_FADE)).toFixed(3));

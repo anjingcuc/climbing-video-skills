@@ -32,7 +32,7 @@ description: 把教练口播的抱石线路视频剪成零转码剪映草稿：�
 
 ## 分支
 
-- 力、motion、流动、接触与原理条：读 references/boulder-style.md 的「标注规则」。
+- 力、motion、流动、接触与原理条：读 references/boulder-style.md 的「标注规则」；横屏 9:16 追踪与攀岩者零遮挡见该文「追踪与防遮挡」。
 - 主片静态 PNG 与难点逐帧渲染的分工及 P0 边界：读该文「草稿拼装」和 crux-breakdown 的 direction。
 - 封面与三平台文案另调 climbing-cover。
 

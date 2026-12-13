@@ -613,6 +613,99 @@ def static_camera(frames_src, rows, scene_holds, torso, fw, fh):
     return (cx, cy, wh), S
 
 
+def _gaussian_smooth(values, sigma):
+    """Pure-stdlib 1D Gaussian smoothing with edge-clamp padding."""
+    n = len(values)
+    if n <= 1 or sigma <= 0.0:
+        return list(values)
+    radius = max(1, int(math.ceil(3.0 * sigma)))
+    weights = [math.exp(-0.5 * (k / sigma) ** 2) for k in range(-radius, radius + 1)]
+    wsum = sum(weights)
+    weights = [w / wsum for w in weights]
+    out = []
+    for i in range(n):
+        acc = 0.0
+        for offset, w in enumerate(weights, -radius):
+            idx = 0 if i + offset < 0 else (n - 1 if i + offset >= n else i + offset)
+            acc += values[idx] * w
+        out.append(acc)
+    return out
+
+
+def tracking_camera(frames_src, rows, scene_holds, torso, fw, fh, mode="auto"):
+    """Select static vs smooth horizontal tracking camera from first principles.
+
+    - Compact / vertical crux (Sw <= 0.96 * ww) or mode='static': locked-off camera,
+      identical to static_camera() with cam_dx=None.
+    - Wide horizontal traverse / run-and-jump (Sw > 0.96 * ww) or mode='track':
+      keep full 9:16 portrait height (wh), crop the full horizontal scene span,
+      and compute a C2 smooth per-frame canvas pan cam_dx[n] that keeps the climber
+      centred inside [0, CANVAS_W] with zero black side bars.
+    Returns ((cx_ref, cy, wh), scene, crop, cam_dx, camera_mode).
+    """
+    (cx0, cy, wh), scene = static_camera(frames_src, rows, scene_holds, torso, fw, fh)
+    ww = wh * CANVAS_W / CANVAS_H
+    x0 = min(max(0.0, cx0 - ww / 2 - CROP_PAD), fw - ww - 2 * CROP_PAD)
+    y0 = min(max(0.0, cy - wh / 2 - CROP_PAD), fh - wh - 2 * CROP_PAD)
+    static_crop = [even(x0), even(y0), even(x0 + ww + 2 * CROP_PAD), even(y0 + wh + 2 * CROP_PAD)]
+    sw = 0.0 if scene is None else max(1.0, scene[2] - scene[0])
+    if mode == "static" or (mode == "auto" and (scene is None or sw <= ww * 0.96)) or fw <= ww + 2 * CROP_PAD:
+        return (cx0, cy, wh), scene, static_crop, None, "static"
+
+    # Wide crop covering the entire horizontal span of climber + crux holds
+    pad_x = max(float(CROP_PAD), 0.10 * ww)
+    crop_x0 = max(0.0, scene[0] - pad_x)
+    crop_x1 = min(float(fw), scene[2] + pad_x)
+    if crop_x1 - crop_x0 < ww + 2 * CROP_PAD:
+        mid = (crop_x0 + crop_x1) / 2.0
+        crop_x0 = max(0.0, min(mid - ww / 2 - CROP_PAD, fw - ww - 2 * CROP_PAD))
+        crop_x1 = min(float(fw), crop_x0 + ww + 2 * CROP_PAD)
+    crop = [even(crop_x0), even(y0), even(crop_x1), even(y0 + wh + 2 * CROP_PAD)]
+    crop[0] = max(0, min(crop[0], fw - 2))
+    crop[2] = max(crop[0] + 2, min(crop[2], fw))
+
+    # Extract per-output-frame climber body horizontal span & centre
+    n = len(rows)
+    b_mid, b_lo, b_hi = [None] * n, [None] * n, [None] * n
+    src_fps = len(frames_src) and FPS
+    for i, (_, src_t) in enumerate(rows):
+        fi = min(max(0, int(round(src_t * src_fps))), len(frames_src) - 1)
+        pts = body_points(frames_src[fi].get("kpts"))
+        b = bbox(pts)
+        if b:
+            b_lo[i], b_hi[i], b_mid[i] = float(b[0]), float(b[2]), (b[0] + b[2]) / 2.0
+    valid = [i for i, v in enumerate(b_mid) if v is not None]
+    if not valid:
+        return (cx0, cy, wh), scene, static_crop, None, "static"
+    for i in range(n):
+        if b_mid[i] is None:
+            near = min(valid, key=lambda j: abs(j - i))
+            b_mid[i], b_lo[i], b_hi[i] = b_mid[near], b_lo[near], b_hi[near]
+
+    min_cx = crop[0] + ww / 2.0
+    max_cx = crop[2] - ww / 2.0
+    if max_cx <= min_cx + 1.0:
+        return (cx0, cy, wh), scene, static_crop, None, "static"
+
+    smooth = _gaussian_smooth(b_mid, sigma=max(8.0, 0.55 * FPS))
+    clamped = []
+    for i, cxt in enumerate(smooth):
+        bw = b_hi[i] - b_lo[i]
+        pad_b = min(0.08 * ww, max(0.0, (ww - bw) / 2.0))
+        lo_need = b_hi[i] - ww / 2.0 + pad_b
+        hi_need = b_lo[i] + ww / 2.0 - pad_b
+        if lo_need <= hi_need:
+            cxt = min(max(cxt, lo_need), hi_need)
+        else:
+            cxt = b_mid[i]
+        clamped.append(min(max(cxt, min_cx), max_cx))
+    final_cx = [min(max(v, min_cx), max_cx) for v in _gaussian_smooth(clamped, sigma=max(4.0, 0.20 * FPS))]
+
+    k = CANVAS_H / wh
+    cam_dx = [round((0.5 - ANCHOR_X) * CANVAS_W + (cx0 - cxt) * k, 2) for cxt in final_cx]
+    return (cx0, cy, wh), scene, crop, cam_dx, "track"
+
+
 def skeleton_html(a, crux, fw, fh, crop, dur, cue_meta, cues):
     """explainer_template.html filled in: step cards (one .clip per cue, text written in
     markup) + tweens. The historical (default) composition, unchanged."""
@@ -653,7 +746,7 @@ def skeleton_html(a, crux, fw, fh, crop, dur, cue_meta, cues):
 
 # ----------------------------------------------------------------------------- boulder overlay
 def build_boulder_overlay(a, payload, cues, beats, holds, anchors, principle, crop, image_size,
-                          frames_src, src_fps, out):
+                          frames_src, src_fps, out, cam_dx=None):
     """Precompute and gate the boulder-style overlay (scripts/boulder_style.py).
 
     Called BEFORE the footage is rendered, so a broken piece of evidence fails in
@@ -674,7 +767,7 @@ def build_boulder_overlay(a, payload, cues, beats, holds, anchors, principle, cr
             payload, cues, beats, holds, extra, anchors, principle, crop, (CANVAS_W, CANVAS_H),
             (ANCHOR_X, ANCHOR_Y), float(beats.get("arrow_scale", 1.0)), a.hud_top, FPS, frames_src, src_fps,
             speed_pill=bool(beats.get("speed_pill", True)),
-            reveal_hold_ids=a.reveal_hold_ids, reveal_error=dynamic_reveal_error)
+            reveal_hold_ids=a.reveal_hold_ids, reveal_error=dynamic_reveal_error, cam_dx=cam_dx)
     except (TypeError, KeyError, ValueError, IndexError, AttributeError) as exc:
         B = None
         audit = {"ok": False, "style": "boulder", "hud_top": int(max(0, a.hud_top)),
@@ -800,6 +893,8 @@ def main():
     ap.add_argument("--min-speed", type=float, default=None)
     ap.add_argument("--max-speed", type=float, default=None)
     ap.add_argument("--style", choices=STYLES, default=None)
+    ap.add_argument("--camera", choices=("auto", "static", "track"), default=None,
+                    help="机位模式：auto（横向跨度超竖屏画幅时自动平滑追踪，否则锁定）/ static / track")
     ap.add_argument("--hud-top", type=int, default=0)
     ap.add_argument("--holds-extra", default=None)
     ap.add_argument("--reveal", default=None, help="climbing-grip-contact reveal.json; required for real explainer/boulder")
@@ -927,14 +1022,15 @@ def main():
     BODY_TORSO[0] = torso
     BONE_MED[0] = bone_medians(frames_src, rows)
 
-    # fixed camera first, then the footage crop = its window (+ pad)
-    (cx, cy, wh), scene = static_camera(frames_src, rows, scene_holds, torso, fw, fh)
+    # camera selection: static for compact/vertical cruxes, smooth horizontal track for wide traverses
+    cam_opt = a.camera or beats.get("camera") or "auto"
+    if style != "boulder" and cam_opt == "auto":
+        cam_opt = "static"
+    (cx, cy, wh), scene, crop, cam_dx, cam_mode = tracking_camera(
+        frames_src, rows, scene_holds, torso, fw, fh, mode=cam_opt)
     ww = wh * CANVAS_W / CANVAS_H
-    x0 = min(max(0.0, cx - ww / 2 - CROP_PAD), fw - ww - 2 * CROP_PAD)
-    y0 = min(max(0.0, cy - wh / 2 - CROP_PAD), fh - wh - 2 * CROP_PAD)
-    crop = [even(x0), even(y0), even(x0 + ww + 2 * CROP_PAD), even(y0 + wh + 2 * CROP_PAD)]
     log("scene:", None if scene is None else [round(v) for v in scene],
-          "| window %.0fx%.0f @ (%.0f,%.0f)" % (ww, wh, cx, cy),
+          "| camera=%s window %.0fx%.0f @ (%.0f,%.0f)" % (cam_mode, ww, wh, cx, cy),
           "| crop:", crop, "size", crop[2] - crop[0], "x", crop[3] - crop[1])
     cam = [(cx, cy, wh)] * len(rows)
 
@@ -967,7 +1063,7 @@ def main():
     boulder = None
     if a.style == "boulder":
         boulder = build_boulder_overlay(a, payload, cues, beats, holds, anchors, principle_card, crop,
-                                        (fw, fh), frames_src, fps, out)
+                                        (fw, fh), frames_src, fps, out, cam_dx=cam_dx)
     if a.check_only:
         print(json.dumps({"ok": True, "rule": "reveal_gates_passed", "json_path": "$.reveal_hold_ids",
                           "hold_id": None, "doc_anchor": "references/real.md#boulder",
@@ -1096,7 +1192,7 @@ def main():
     meta = {"kind": "pose_overlay_explainer_2d", "crux": data["crux"], "label": data["label"],
             "timing": timing,
             "duration_s": data["dur"], "n_frames": len(payload), "fps": FPS,
-            "canvas": [CANVAS_W, CANVAS_H], "crop_source_px": crop, "segments": data["seg"],
+            "canvas": [CANVAS_W, CANVAS_H], "crop_source_px": crop, "camera_mode": cam_mode, "segments": data["seg"],
             "pieces": data["pieces"], "flow_anchors": data["flow_anchors"],
             "cues": cue_meta, "holds_source": "GRIP (route.json) + inferred anchors",
             "speed_range": [round(min(speeds), 3), round(max(speeds), 3)] if speeds else [0.0, 0.0],
