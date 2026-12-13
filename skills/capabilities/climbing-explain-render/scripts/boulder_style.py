@@ -620,40 +620,53 @@ class Builder:
             short = str(self.principle.get("short") or self.principle.get("principle_short") or "").strip()
             if not (cite and has_page_number(cite)):
                 self.err("principle 的 citation 必须带书源页码（形如 p.123 或 第89页），现在是 %r" % cite)
-            inner_pr = STACK_W - PR_PAD_L - PR_ACCENT - PR_PAD_R - 4
             cite_display = cite if "核心原理" in cite else ("核心原理 · " + cite)
-            t_lines = wrap_plain(short, PR_TITLE_PX, inner_pr)
-            c_lines = wrap_plain(cite_display, PR_CITE_PX, inner_pr)
-            w = int(math.ceil(max([text_width(x, PR_TITLE_PX) for x in t_lines] +
-                                  [text_width(x, PR_CITE_PX) for x in c_lines] + [0]) +
-                              PR_PAD_L + PR_ACCENT + PR_PAD_R + 14))
-            h = 2 * PR_PAD_Y + 2 * PR_BORDER + PR_TITLE_LH * len(t_lines) + PR_CITE_LH * len(c_lines)
             t0 = next((c["start"] for c in self.cues if c["role"] == "principle"), None)
             if t0 is None:
                 self.err("boulder 风格的口播需要有 principle 这一句（原理条从这句起出现）")
                 t0 = self.cues[-1]["end"] if self.cues else 0.0
-            w_pr = max(320, min(STACK_W, w))            # centred by default, or bottom clear slot if climber occupies top
+            # Expand body rects slightly for head (+90px above shoulders) & shoes (+90px below ankles)
+            pr_body = []
+            f_pr = max(0, min(self.n - 1, int(round(t0 * self.fps))))
+            for fi in range(f_pr, self.n, max(1, self.fps // 5)):
+                for r in self.body_rects(fi):
+                    pr_body.append((r[0] - 18, r[1] - 90, r[2] + 18, r[3] + 90))
+
+            def make_pr_layout(max_w):
+                inner_w = max(240, max_w - PR_PAD_L - PR_ACCENT - PR_PAD_R - 4)
+                tl = wrap_plain(short, PR_TITLE_PX, inner_w)
+                cl = wrap_plain(cite_display, PR_CITE_PX, inner_w)
+                bw = int(math.ceil(max([text_width(x, PR_TITLE_PX) for x in tl] +
+                                       [text_width(x, PR_CITE_PX) for x in cl] + [0]) +
+                                   PR_PAD_L + PR_ACCENT + PR_PAD_R + 14))
+                bw = max(320, min(max_w, bw))
+                bh = 2 * PR_PAD_Y + 2 * PR_BORDER + PR_TITLE_LH * len(tl) + PR_CITE_LH * len(cl)
+                return tl, cl, bw, bh
+
+            t_lines, c_lines, w_pr, h = make_pr_layout(STACK_W)
             default_x = (CANVAS_W - w_pr) // 2
             default_y = row_y + ROW_H + PANEL_GAP
             pr_x, pr_y = default_x, default_y
-            f_pr = max(0, min(self.n - 1, int(round(t0 * self.fps))))
-            pr_body = []
-            for fi in range(f_pr, self.n, max(1, self.fps // 5)):
-                pr_body.extend(self.body_rects(fi))
             if pr_body:
-                def pr_overlap(cx0, cy0):
-                    box = (cx0, self.hud_top + cy0, cx0 + w_pr, self.hud_top + cy0 + h)
+                def pr_overlap(cx0, cy0, bw, bh):
+                    box = (cx0, self.hud_top + cy0, cx0 + bw, self.hud_top + cy0 + bh)
                     return sum(_overlap(box, r) for r in pr_body)
-                if pr_overlap(default_x, default_y) > 0.0:
-                    bot_y = max(default_y, SUBTITLE_Y - h - 20 - self.hud_top)
-                    slots = [
-                        (default_x, default_y),
-                        (default_x, bot_y),
-                        (MARGIN_X, bot_y),
-                        (CANVAS_W - MARGIN_X - w_pr, bot_y),
-                        (MARGIN_X, default_y),
-                    ]
-                    pr_x, pr_y = min(slots, key=lambda s: pr_overlap(s[0], s[1]))
+                if pr_overlap(default_x, default_y, w_pr, h) > 0.0:
+                    candidates = []
+                    for cap_w in (STACK_W, 500):
+                        tl, cl, bw, bh = make_pr_layout(cap_w)
+                        bot_y = max(default_y, SUBTITLE_Y - bh - 20 - self.hud_top)
+                        for cx0, cy0 in (
+                            ((CANVAS_W - bw) // 2, default_y),
+                            (MARGIN_X, default_y),
+                            (CANVAS_W - MARGIN_X - bw, default_y),
+                            ((CANVAS_W - bw) // 2, bot_y),
+                            (MARGIN_X, bot_y),
+                            (CANVAS_W - MARGIN_X - bw, bot_y),
+                        ):
+                            candidates.append((pr_overlap(cx0, cy0, bw, bh), len(tl), cx0, cy0, bw, bh, tl, cl))
+                    best = min(candidates, key=lambda item: (item[0], item[1]))
+                    _, _, pr_x, pr_y, w_pr, h, t_lines, c_lines = best
             pr = {"short": short, "citation": cite, "t": t_lines, "c": c_lines,
                   "x": pr_x, "y": pr_y, "w": w_pr, "h": h, "t0": t0}
             lay.update({"principle_y": pr["y"], "principle_h": h})
