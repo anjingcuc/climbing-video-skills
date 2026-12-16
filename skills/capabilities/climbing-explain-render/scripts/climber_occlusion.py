@@ -324,13 +324,14 @@ def measure_encoded_samples(video_path, samples, snapshot_dir, pixel_threshold):
 
 
 def evaluate_occlusion_gate(encoded, constructed_frames, expected_frames, construction_max,
-                            max_hud, max_wall_on_climber_px=0, max_hud_on_climber_px=0):
+                            max_hud, max_wall_on_climber_px=0, max_hud_on_climber_px=0,
+                            hud_complete=True):
     decoded_frames = encoded["decoded_frames"]
     decode_complete = (decoded_frames == constructed_frames
                        and (expected_frames <= 0 or constructed_frames == expected_frames))
     passed = (decode_complete and construction_max <= max_wall_on_climber_px
               and encoded["max_wall_overlay_on_climber_px"] <= max_wall_on_climber_px
-              and max_hud <= max_hud_on_climber_px)
+              and hud_complete and max_hud <= max_hud_on_climber_px)
     return decode_complete, passed
 
 
@@ -356,12 +357,14 @@ def _read_crux_cam_dx(seg_dir: Path) -> list[float] | None:
     return [float(v) for v in dx] if isinstance(dx, list) and dx else None
 
 
-def _crux_hud_windows(document: dict, duration: float) -> list[dict]:
-    boulder = document.get("boulder") or {}
-    if not boulder:
-        return []
-    layout = boulder.get("layout") or {}
-    top = float(document.get("top_offset") or 0)
+def _crux_hud_windows(document: dict, duration: float, fps: float, frame_count: int):
+    boulder = document.get("boulder") if isinstance(document, dict) else None
+    if not isinstance(boulder, dict) or not boulder:
+        return [], "data.js 缺少 boulder HUD 数据"
+    required = ("layout", "cards", "contacts", "arrows", "speed_pill")
+    missing = [key for key in required if key not in boulder]
+    if missing:
+        return [], "boulder HUD 数据缺少：" + ", ".join(missing)
     windows = []
 
     def add(clip_id, t0, t1, rect):
@@ -371,20 +374,69 @@ def _crux_hud_windows(document: dict, duration: float) -> list[dict]:
             "total_hud_on_climber_px": 0, "max_hud_on_climber_px": 0, "max_frame": None,
         })
 
-    margin = float(layout.get("margin_x", 48))
-    card_y = top + float(layout.get("card_y", 44))
-    card_h = float(layout.get("card_h", 0))
-    for index, card in enumerate(boulder.get("cards") or []):
-        add("card:%s" % card.get("role", index), float(card["t0"]) - 0.15,
-            float(card["t1"]) + 0.45,
-            (margin, card_y, margin + float(card["w"]), card_y + card_h))
-    principle = boulder.get("principle")
-    if principle:
-        add("principle", principle["t0"], duration,
-            (principle["x"], top + float(principle["y"]),
-             float(principle["x"]) + float(principle["w"]),
-             top + float(principle["y"]) + float(principle["h"])))
-    return [window for window in windows if window["t1"] > window["t0"]]
+    try:
+        layout = boulder["layout"]
+        if not isinstance(layout, dict):
+            raise TypeError("layout 不是对象")
+        top = float(document.get("top_offset") or 0)
+        margin = float(layout.get("margin_x", 48))
+        row_y = top + float(layout.get("row_y", 0))
+        row_h = float(layout.get("row_h", 48))
+        support_w = float(layout.get("support_pill_w", 190))
+        add("support", 0.0, duration,
+            (margin, row_y, margin + support_w, row_y + row_h))
+        if boulder["speed_pill"] is True:
+            speed_w = float(layout.get("speed_pill_w", 360)) + 40.0
+            add("speed", 0.0, duration,
+                (W - margin - speed_w, row_y, W - margin, row_y + row_h))
+
+        card_y = top + float(layout.get("card_y", 44))
+        card_h = float(layout.get("card_h", 0))
+        for index, card in enumerate(boulder["cards"]):
+            add("card:%s" % card.get("role", index), float(card["t0"]) - 0.15,
+                float(card["t1"]) + 0.45,
+                (margin, card_y, margin + float(card["w"]), card_y + card_h))
+        principle = boulder.get("principle")
+        if principle:
+            add("principle", principle["t0"], duration,
+                (principle["x"], top + float(principle["y"]),
+                 float(principle["x"]) + float(principle["w"]),
+                 top + float(principle["y"]) + float(principle["h"])))
+
+        for arrow in boulder["arrows"]:
+            if not arrow.get("label") or "home" not in arrow:
+                continue
+            visible = arrow.get("vis")
+            if isinstance(visible, list) and len(visible) == 2:
+                frames = range(max(0, int(visible[0])), min(frame_count - 1, int(visible[1])) + 1)
+            else:
+                f0 = int(arrow["f0"])
+                frames = [f0 + offset for offset, points in enumerate(arrow["s"])
+                          if points and 0 <= f0 + offset < frame_count]
+            runs = []
+            for frame in frames:
+                position = arrow["home"]
+                moved = False
+                for move in arrow.get("moves") or []:
+                    if int(move[0]) <= frame <= int(move[1]):
+                        position = [move[2], move[3]]
+                        moved = True
+                        break
+                key = (tuple(position), moved)
+                if runs and runs[-1][2] == key and runs[-1][1] == frame - 1:
+                    runs[-1][1] = frame
+                else:
+                    runs.append([frame, frame, key])
+            width, height = float(arrow["label_w"]), float(arrow["label_h"])
+            for index, (first, last, (position, moved)) in enumerate(runs):
+                cx, cy = float(position[0]), float(position[1])
+                kind = "move" if moved else "home"
+                add("arrow_label:%s:%s:%d" % (arrow.get("id"), kind, index),
+                    first / fps, (last + 1) / fps,
+                    (cx - width / 2, cy - height / 2, cx + width / 2, cy + height / 2))
+    except (KeyError, TypeError, ValueError, IndexError) as exc:
+        return [], "boulder HUD 数据无法解析：%s" % exc
+    return [window for window in windows if window["t1"] > window["t0"]], None
 
 
 def _warp_crux_frame(raw_bgr, left: float, top: float, w_css: float, h_css: float, dx: float = 0.0):
@@ -437,8 +489,8 @@ def occlude_crux_segment(seg_dir: Path, wall_frame: Path, seg_weights: Path,
     samples = []
     construction_max = 0
     construction_total = 0
-    hud_stats = _crux_hud_windows(
-        _read_crux_data(seg_dir), n_fin / fps if n_fin > 0 else 1e12)
+    hud_stats, hud_missing_reason = _crux_hud_windows(
+        _read_crux_data(seg_dir), n_fin / fps if n_fin > 0 else 1e12, fps, n_fin)
     rendered_sha256 = sha256_file(seg_dir / "final.mp4")
     ff_cmd = [
         "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
@@ -525,13 +577,11 @@ def occlude_crux_segment(seg_dir: Path, wall_frame: Path, seg_weights: Path,
 
     final_mp4 = seg_dir / "final.mp4"
     media = probe_video_meta(tmp_out, ffprobe=ffprobe)
-    public_hud_windows = [
-        {key: value for key, value in window.items() if key != "rect"}
-        for window in hud_stats
-    ]
+    public_hud_windows = list(hud_stats)
     max_hud = max((window["max_hud_on_climber_px"] for window in hud_stats), default=0)
     decode_complete, passed = evaluate_occlusion_gate(
-        encoded, idx, n_fin, construction_max, max_hud)
+        encoded, idx, n_fin, construction_max, max_hud,
+        hud_complete=hud_missing_reason is None)
     if passed:
         tmp_out.replace(final_mp4)
         meta_path = seg_dir / "meta.json"
@@ -562,6 +612,8 @@ def occlude_crux_segment(seg_dir: Path, wall_frame: Path, seg_weights: Path,
             "frames": idx,
             "wall_overlay_on_climber_px": construction_total,
             "max_wall_overlay_on_climber_px": construction_max,
+            "hud_status": "measured" if hud_missing_reason is None else "unknown",
+            "hud_missing_reason": hud_missing_reason,
             "hud_windows": public_hud_windows,
             "max_hud_on_climber_px": max_hud,
         },
@@ -651,10 +703,14 @@ def occlude_main_video(video_path: Path, overlay_plan_path: Path, wall_frame: Pa
             raise SystemExit(f"climber_occlusion: overlay window outside source: {clip.get('id')}")
         wall = _read_layer(clip["wall_image"], f"{clip.get('id')}.wall_image")
         hud = _read_layer(clip["hud_image"], f"{clip.get('id')}.hud_image")
+        hud = cv2.resize(hud, (width, height), interpolation=cv2.INTER_AREA)
+        ys, xs = np.nonzero(hud[:, :, 3] > 12)
+        hud_rect = ([int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1]
+                    if len(xs) else [0, 0, 0, 0])
         loaded.append({
-            "id": clip["id"], "t0": t0, "t1": t1,
+            "id": clip["id"], "t0": t0, "t1": t1, "hud_rect": hud_rect,
             "wall": cv2.resize(wall, (width, height), interpolation=cv2.INTER_AREA),
-            "hud": cv2.resize(hud, (width, height), interpolation=cv2.INTER_AREA),
+            "hud": hud,
         })
     sample_indices = {0, max(0, expected_frames // 2), max(0, expected_frames - 1)}
     for clip in loaded:
@@ -682,7 +738,8 @@ def occlude_main_video(video_path: Path, overlay_plan_path: Path, wall_frame: Pa
         shutil.rmtree(temp, ignore_errors=True)
         raise
     hud_stats = {clip["id"]: {
-        "clip_id": clip["id"], "frames_with_overlap": 0,
+        "clip_id": clip["id"], "t0": clip["t0"], "t1": clip["t1"],
+        "rect": clip["hud_rect"], "frames_with_overlap": 0,
         "total_hud_on_climber_px": 0, "max_hud_on_climber_px": 0,
         "max_frame": None,
     } for clip in loaded}
@@ -780,6 +837,8 @@ def occlude_main_video(video_path: Path, overlay_plan_path: Path, wall_frame: Pa
             "frames": index,
             "wall_overlay_on_climber_px": construction_total,
             "max_wall_overlay_on_climber_px": construction_max,
+            "hud_status": "measured",
+            "hud_missing_reason": None,
             "hud_windows": list(hud_stats.values()),
             "max_hud_on_climber_px": max_hud,
         },

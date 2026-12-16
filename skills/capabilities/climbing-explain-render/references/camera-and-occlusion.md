@@ -47,7 +47,7 @@ python scripts/climber_occlusion.py main \
 
 默认墙面和 HUD 重叠硬门均为 0，可分别用 `--max-wall-on-climber-px`、`--max-hud-on-climber-px` 显式调整。退出码：0 通过并交出派生主片；2 输入或编解码失败；3 审计失败，只保留审计与证据，不写 `main.mp4` / `media.json` / `overlay_plan.json`。
 
-难度或抱石清单的 `source.media` 可指向上述 `media.json`，`overlay_plan` 指向 Guard 输出计划。两个入口会核对派生文件 SHA-256，并要求同目录 `occlusion_audit.json` 的 `passed=true`、`decode.complete=true`、`video_sha256` 等于实际派生文件 SHA-256；缺审计、失败审计或自写不匹配哈希都拒绝。核验后只把 `hud_image` 接入可编辑叠加轨。
+入口按 `occlusion_audit.schema.json` 核验 main 审计与媒体 SHA-256；媒体描述按 JSON 内容识别。缺失、失败或哈希不匹配均拒绝，只装配 `hud_image`。抱石读取失败退出 2。
 
 ## 4. 难点段执行命令
 
@@ -60,4 +60,4 @@ python scripts/climber_occlusion.py crux \
   --seg-weights <yolo11x-seg.pt>
 ```
 
-`occlusion_audit.json` 同样包含 `construction`、`encoded`、`decode` 与 `samples`，并记录技术卡/原理条等逐窗 HUD 重叠；main/crux 共用同一编码抽帧测量与发布门禁。`wall_overlay_on_climber_px` 是编码抽帧实测最大值，不再固定写零；证据图保存在 `occlusion_snapshots/`。退出码 0 通过并发布；2 输入或编解码失败；3 审计失败，候选成片被清理，原 `final.mp4` 与 `meta.json` 保持原字节，不得继续按本次 ready 交付。
+完整审计结构见 `occlusion_audit.schema.json`；crux 逐窗实测技术卡、支撑/速度药丸、原理条和箭头标签 `home/moves`。缺少或无法解析 boulder HUD 时写 `construction.hud_status=unknown` 与缺失原因，且 `passed=false`，空窗口不算完成。`wall_overlay_on_climber_px` 是编码抽帧实测最大值，证据图在 `occlusion_snapshots/`。退出码 0 发布；2 输入或编解码失败；3 审计失败并保留原 final/meta。入口装配前还核验 ready meta、final 实际字节和匹配 crux 审计。

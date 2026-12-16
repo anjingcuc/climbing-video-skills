@@ -1,0 +1,81 @@
+{
+  "schema": "climbing_occlusion_audit_v1",
+  "mode": "crux",
+  "passed": true,
+  "segment": "crux_weight",
+  "camera_mode": "static",
+  "frames": 3,
+  "source_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+  "rendered_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+  "video_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+  "wall_overlay_on_climber_px": 0,
+  "method": "30fps_yolo_seg_retina_plus_clean_plate_lab_matte",
+  "construction": {
+    "frames": 3,
+    "wall_overlay_on_climber_px": 0,
+    "max_wall_overlay_on_climber_px": 0,
+    "hud_status": "measured",
+    "hud_missing_reason": null,
+    "hud_windows": [
+      {
+        "clip_id": "support",
+        "t0": 0.0,
+        "t1": 0.6,
+        "rect": [48.0, 230.0, 270.0, 278.0],
+        "frames_with_overlap": 0,
+        "total_hud_on_climber_px": 0,
+        "max_hud_on_climber_px": 0,
+        "max_frame": null
+      },
+      {
+        "clip_id": "arrow_label:0:home:0",
+        "t0": 0.0,
+        "t1": 0.4,
+        "rect": [600.0, 700.0, 800.0, 754.0],
+        "frames_with_overlap": 0,
+        "total_hud_on_climber_px": 0,
+        "max_hud_on_climber_px": 0,
+        "max_frame": null
+      }
+    ],
+    "max_hud_on_climber_px": 0
+  },
+  "encoded": {
+    "decoded_frames": 3,
+    "sampled_frames": 2,
+    "measurement_scope": "sampled_frames",
+    "pixel_difference_threshold": 24,
+    "wall_overlay_on_climber_px": 0,
+    "max_wall_overlay_on_climber_px": 0
+  },
+  "decode": {
+    "expected_frames": 3,
+    "frames": 3,
+    "width": 1080,
+    "height": 1920,
+    "fps": 30.0,
+    "complete": true
+  },
+  "samples": [
+    {
+      "frame": 0,
+      "t": 0.0,
+      "source_path": "occlusion_snapshots/frame_000000.source.png",
+      "constructed_path": "occlusion_snapshots/frame_000000.constructed.png",
+      "encoded_path": "occlusion_snapshots/frame_000000.encoded.png",
+      "climber_mask_path": "occlusion_snapshots/frame_000000.climber.png",
+      "wall_mask_path": "occlusion_snapshots/frame_000000.wall.png",
+      "wall_overlay_on_climber_px": 0
+    },
+    {
+      "frame": 2,
+      "t": 0.06666666666666667,
+      "source_path": "occlusion_snapshots/frame_000002.source.png",
+      "constructed_path": "occlusion_snapshots/frame_000002.constructed.png",
+      "encoded_path": "occlusion_snapshots/frame_000002.encoded.png",
+      "climber_mask_path": "occlusion_snapshots/frame_000002.climber.png",
+      "wall_mask_path": "occlusion_snapshots/frame_000002.wall.png",
+      "wall_overlay_on_climber_px": 0
+    }
+  ]
+}

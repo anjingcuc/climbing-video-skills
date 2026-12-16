@@ -10,13 +10,13 @@
 |---|---|
 | `route_id` / `series` | 线路身份与给人看的系列名 |
 | `source` | 原始源片 id、本地副本路径或 Guard 派生 `media.json`、本片 `cues.json` 与 `transcript.json`；本地副本必须在 `assets/identity.json` 有核对通过的记录，派生媒体由 build_plan 核对描述与实际 SHA-256 |
-| `readline` | **必填首章**：读线媒体描述 JSON、字幕 JSON（无口播用空数组）、入出点、`mode=laser|numbered`、可选 speed / title / short |
+| `readline` | **必填首章**：读线媒体描述、字幕、入出点、可选 mode / speed / title / short |
 | `explains` | 可选难点精讲段：id、final.mp4 的媒体描述 JSON、段自带字幕 |
 | `overlay_plan` | 可选：climbing-boulder-explainer 的双层标注计划或 Guard 输出计划；分层时只把 `hud_image` 叠加到 source 的 main 段，原章节与进度分宽不变；不足 0.4 s 的标注切片自动合并并记入 plan notes |
 | `chapters` | 读线之后的章节与时间线段；`main/replay/hook` 只引用 source，`explain/review` 只引用 explains 中的段 |
 | `explain_subtitle_y` | 可选讲解段字幕线偏移，原样交给章节计划 |
 
-读线与讲解段的媒体描述 JSON 来自 climbing-media-prep `probe`；源片本地副本直接取身份记录内嵌的 `media`，Guard 派生源片则取主片 Guard 已实测的六字段 `media.json` 并由本入口复核字节。`readline.mode` 必须复制读线 meta 的实际模式：laser 对应 `laser_readline` 与默认标题“激光读线”，numbered 对应 `numbered_readline` 与“编号读线”；旧清单省略 mode 时按 laser 兼容。`out:null` 用到该源尾；speed 缺省 1。id `readline` 保留给读线源、首章与首段，其它条目不得占用。未使用讲解段、重复 id、未知引用、越界窗口与短于 0.4 s 的段都会拒绝。
+读线与讲解段的媒体描述 JSON 来自 climbing-media-prep `probe`；源片本地副本直接取身份记录内嵌的 `media`，Guard 派生源片则取主片 Guard 已实测的六字段 `media.json` 并由本入口复核字节。`readline.mode` 缺省读 final meta；laser/numbered 分别对应 `laser_readline` / `numbered_readline` 和“激光读线”/“编号读线”，显式 mode 或模式标题冲突即拒绝。`out:null` 用到该源尾；speed 缺省 1。id `readline` 保留给读线源、首章与首段，其它条目不得占用。未使用讲解段、重复 id、未知引用、越界窗口与短于 0.4 s 的段都会拒绝。
 
 ```bash
 python scripts/build_plan.py <项目>/draft/difficulty.json \
@@ -32,7 +32,7 @@ python scripts/build_plan.py <项目>/draft/difficulty.json \
 1. `source.media = <Guard输出>/media.json`，让 main/hook/replay 使用只烘焙墙面层的派生主片；字幕仍来自原源片同一时间轴。
 2. `overlay_plan = <Guard输出>/overlay_plan.json`，其兼容 `image` 与装配选取的 `hud_image` 相同，因此墙面不会重复叠加，HUD 与蓝图进度条保持可编辑。
 3. 旧项目只有 `image` 时仍可装配旧静态图；不要把它交给 main Guard 整体烘焙。新分层计划即使未经 Guard，装配也只读 HUD，墙面必须通过 Guard 派生主片进入画面。
-4. `occlusion_audit.json` 必须来自本次派生片，包含构造/编码像素、逐窗 HUD、抽帧和完整解码记录；审计失败时不使用派生媒体。难点 ready 的执行编排由难点技能自己的门禁决定。
+4. 派生审计必须通过 `occlusion_audit` 完整 schema。`explains` 只引用 `segments/<id>/final.mp4`，ready meta 及 mode=crux、segment=id 的匹配审计通过才装配；readline 独立核验 final meta/audit。
 
 ## 四层无网格 HUD
 

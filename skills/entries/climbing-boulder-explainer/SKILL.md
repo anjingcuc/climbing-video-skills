@@ -21,7 +21,7 @@ description: 把教练口播的抱石线路视频剪成零转码剪映草稿：�
 4. **接触**：调 grip-contact 完成 holds → contacts → check。主片静态 PNG 不必 reveal；可选难点段须另跑当前线路 reveal 与检查。判据：契约通过，unknown 不当 on 或 off。
 5. **口播对齐**：按 annotations 契约声明「口播句 → 岩点 id → 方向」，用 `scripts/align_narration.py` 解析 cue/contact 锚点；需要书源时调 narration。判据：动作项有解析后的 t0/t1 与 _anchor，无手写表演时间。
 6. **主片标注与 Guard**：用 `scripts/annotate.py` 生成含 `wall_image` / `hud_image` 的 overlay_plan 与兼容 `image`；需要人物防遮挡时，调 explain-render 的 `climber_occlusion.py main` 只烘焙墙面层，取得派生 `media.json`、HUD-only 计划与实测审计。判据：契约通过，端点、facing 人工证据、构造/编码像素与图例可复核；规则见 boulder-style 和 explain-render 的 camera-and-occlusion。
-7. **可选难点精讲**：调 crux-breakdown 完成候选、复核与**用户确认**，再出 narration 和段计划；explain-render 以 boulder 样式渲染并显式传 `--reveal <项目>/holds/reveal.json`。原片保色，R 限制叠加，E 服务证据与取景。判据：`segments/<crux_id>/` ready、meta.style=boulder，旁线无显色或 hold 锚定箭头。
+7. **可选难点精讲**：调 crux-breakdown 完成候选、复核与**用户确认**，再出 narration 和段计划；explain-render 以 boulder 样式渲染并显式传 `--reveal <项目>/holds/reveal.json`，随后执行 crux Guard。原片保色，R 限制叠加，E 服务证据与取景。判据：`segments/<crux_id>/` ready、meta.style=boulder、occlusion_audit 完整通过且匹配 final，旁线无显色或 hold 锚定箭头。
 8. **章节计划**：按 boulder_draft 契约写 `draft/boulder.json`，用 `scripts/build_plan.py` 生成 chapter_plan_v1。判据：标注只落 main，ready 段媒体描述原样接入。
 9. **装配与验收**：交 jianying-draft 依次 audit plan → build → audit staging → install。判据：审计与零转码检查通过，用户在剪映拖查字幕、切点和标注。
 
