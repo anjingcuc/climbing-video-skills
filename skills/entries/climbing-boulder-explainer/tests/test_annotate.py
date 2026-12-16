@@ -52,13 +52,15 @@ class AnnotateCliTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def run_cli(self, annotations, tokens=TOKENS):
+    def run_cli(self, annotations, tokens=TOKENS, extra_args=(), assets_name="assets", output_name="overlay_plan.json"):
         self.annotations.write_text(json.dumps(annotations, ensure_ascii=False), encoding="utf-8")
+        self.output = self.root / output_name
         return subprocess.run([
             sys.executable, str(SCRIPT), str(self.annotations),
             "--holds", str(self.holds), "--biomech", str(self.biomech),
             "--contacts", str(self.contacts), "--output", str(self.output),
-            "--assets-dir", str(self.root / "assets"), "--tokens", str(tokens),
+            "--assets-dir", str(self.root / assets_name), "--tokens", str(tokens),
+            *extra_args,
         ], capture_output=True, text=True)
 
     def test_composites_atomic_windows_and_records_outline_arrow_geometry(self):
@@ -198,6 +200,27 @@ class AnnotateCliTest(unittest.TestCase):
         plan = json.loads(self.output.read_text(encoding="utf-8"))
         self.assertTrue(plan["clips"][0]["legend"])
         self.assertIn("first", plan["clips"][0]["annotation_ids"])
+
+    def test_hud_offset_moves_cards_without_moving_wall_annotations(self):
+        document = {
+            "schema": "climbing_boulder_annotations_v1", "route_id": "black-v3", "src": "v01",
+            "prompts": [{"id": "raise", "t0": 10.0, "t1": 11.2,
+                         "label": "提高", "sub": "脚高了才够得着"}],
+            "arrows": [{"id": "raise_foot", "t0": 10.0, "t1": 11.2,
+                        "label": "左脚提高", "force": {"from_hold": 57, "to_hold": 63}}],
+        }
+        baseline = self.run_cli(document, output_name="baseline.json")
+        self.assertEqual(baseline.returncode, 0, baseline.stderr)
+        shifted = self.run_cli(document, extra_args=("--hud-offset-y", "96"),
+                               assets_name="assets_shifted", output_name="shifted.json")
+        self.assertEqual(shifted.returncode, 0, shifted.stderr)
+        plan = json.loads(self.output.read_text(encoding="utf-8"))
+        clip = next(c for c in plan["clips"] if "raise" in c["annotation_ids"])
+        arrow = next(a for a in clip["arrows"] if a["id"] == "raise_foot")
+        self.assertEqual(arrow["p0"], [550.0, 950.0])
+        with Image.open(clip["image"]["path"]).convert("RGBA") as image:
+            self.assertEqual(image.getpixel((680, 60))[3], 0)
+            self.assertGreater(image.getpixel((680, 156))[3], 0)
 
     def test_unknown_annotation_field_is_rejected_without_output(self):
         result = self.run_cli({

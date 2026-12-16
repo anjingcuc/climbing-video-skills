@@ -178,7 +178,7 @@ def assemble(plan, project):
 
     texts = place_captions(plan, project, clips, source_of)
     chapters = resolve_chapters(plan["chapters"], clips)
-    layers = overlay_tracks(plan.get("overlays", []), project, chapters, at)
+    layers = overlay_tracks(plan.get("overlays", []), project, chapters, clips, at)
     for layer in layers:
         files.extend(layer["files"])
     timeline = {"fps": FPS, "width": WIDTH, "height": HEIGHT,
@@ -211,14 +211,15 @@ def resolve_chapters(chapter_plan, clips):
     return chapters
 
 
-def overlay_tracks(overlay_plan, project, chapters, total):
+def overlay_tracks(overlay_plan, project, chapters, footage, total):
     """叠加图层 → footage 之上的静帧轨。
 
-    每个片段是一张全画布透明 PNG（恒等变换落位）：chapter 的片段铺满该章
-    在成片上的窗口，span=all 的片段铺满整条时间线。带 sweep_left 的片段
+    每个片段是一张全画布透明 PNG（恒等变换落位）：segment 与 chapter 分别
+    铺满对应时间线段与章节，span=all 铺满整条时间线。带 sweep_left 的片段
     记下来，.writer 写完后再注入进度条关键帧。
     """
     window_of = {chapter["id"]: chapter for chapter in chapters}
+    window_of.update({clip["id"]: clip for clip in footage})
     layers = []
     serial = 0
     for overlay in overlay_plan:
@@ -230,8 +231,9 @@ def overlay_tracks(overlay_plan, project, chapters, total):
             serial += 1
             file_id = "overlay%02d" % serial
             start, end = 0, total
-            if "chapter" in clip:
-                window = window_of[clip["chapter"]]
+            if "chapter" in clip or "segment" in clip:
+                key = "chapter" if "chapter" in clip else "segment"
+                window = window_of[clip[key]]
                 start, end = window["start"], window["end"]
             files.append({
                 "id": file_id,

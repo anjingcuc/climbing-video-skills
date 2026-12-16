@@ -375,6 +375,26 @@ class BuildDraftCliTest(unittest.TestCase):
             [str(self.root / "draft" / "assets" / "hud_fill_03_v1.png"),
              str(self.root / "draft" / "assets" / "hud_fill_04_v1.png")])
 
+    def test_segment_overlay_uses_the_footage_window_inside_its_chapter(self):
+        image = dict(self.plan["overlays"][0]["clips"][0]["image"])
+        self.plan["overlays"].append({"name": "boulder-annotations", "clips": [{
+            "id": "annotation_main_start", "segment": "main_start", "image": image,
+        }]})
+        self.save_plan()
+
+        result = self.build()
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        content = self.content()
+        footage = self.track(content, "footage")["segments"]
+        main_start = footage[3]
+        annotations = self.track(content, "boulder-annotations")["segments"]
+        self.assertEqual(len(annotations), 1)
+        annotation = annotations[0]
+        self.assertEqual(annotation["target_timerange"], main_start["target_timerange"])
+        chapters = _support.read_json(self.staging / "timeline.json")["chapters"]
+        self.assertEqual(len(chapters), 5)
+
     def test_progress_fill_gets_native_left_pinned_sweep_keyframes(self):
         """进度条填充是原生关键帧：每章两帧线性——ScaleX 0.001→1，
         PositionX 把左缘钉在 sweep_left；两份草稿 JSON 都带上，不写 alpha。"""

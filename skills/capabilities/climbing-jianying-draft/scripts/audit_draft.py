@@ -204,7 +204,7 @@ def validate_plan(plan, project=None, check_media=True, verify_sha256=False):
 
 def overlay_errors(plan, segments):
     """叠加图层：图层名不重复；片段 id 与时间线段共用一个 id 空间；
-    图片必须全画布；进度条填充必须属于某一章、左缘在画布内。"""
+    segment/chapter 引用必须存在；图片必须全画布；进度条填充只按章铺设。"""
     errors = []
     names = []
     ids = [segment["id"] for segment in segments]
@@ -220,6 +220,7 @@ def overlay_errors(plan, segments):
         errors.append("overlays: id 重复：%s" % "、".join(repeated))
 
     chapter_ids = {chapter["id"] for chapter in plan["chapters"]}
+    segment_ids = {segment["id"] for segment in segments}
     for index, overlay in enumerate(plan.get("overlays", [])):
         for position, clip in enumerate(overlay["clips"]):
             where = "overlays[%d] (%s).clips[%d] (%s)" % (
@@ -227,6 +228,9 @@ def overlay_errors(plan, segments):
             if "chapter" in clip and clip["chapter"] not in chapter_ids:
                 errors.append("%s: chapter 未在 chapters 声明：%s"
                               % (where, clip["chapter"]))
+            if "segment" in clip and clip["segment"] not in segment_ids:
+                errors.append("%s: segment 未在 segments 声明：%s"
+                              % (where, clip["segment"]))
             image = clip["image"]
             if (image["width"], image["height"]) != (WIDTH, HEIGHT):
                 errors.append("%s: 叠加图层必须是全画布 %d×%d 的图片，现在是 %d×%d"
@@ -236,7 +240,7 @@ def overlay_errors(plan, segments):
                 continue
             if "chapter" not in clip:
                 errors.append("%s: sweep_left 只对按章铺设的片段有意义"
-                              "（span=all 的片段请去掉它）" % where)
+                              "（segment 或 span=all 的片段请去掉它）" % where)
             elif not 0 <= clip["sweep_left"] < WIDTH:
                 errors.append("%s: sweep_left %s 必须在 0 到画布宽 %d 之间"
                               % (where, clip["sweep_left"], WIDTH))

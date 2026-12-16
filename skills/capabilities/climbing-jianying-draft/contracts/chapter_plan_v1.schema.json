@@ -220,9 +220,10 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["id", "image"],
-      "description": "叠加图层的一段：chapter（铺满该章在成片上的窗口）与 span=all（铺满整条时间线）二选一。",
+      "description": "叠加图层的一段：segment（铺满该时间线段）、chapter（铺满该章）与 span=all（铺满整条时间线）三选一。",
       "properties": {
         "id": {"$ref": "#/$defs/id"},
+        "segment": {"$ref": "#/$defs/id"},
         "chapter": {"$ref": "#/$defs/id"},
         "span": {"const": "all"},
         "image": {"$ref": "#/$defs/image"},
@@ -234,12 +235,16 @@
       },
       "oneOf": [
         {
+          "required": ["segment"],
+          "not": {"anyOf": [{"required": ["chapter"]}, {"required": ["span"]}]}
+        },
+        {
           "required": ["chapter"],
-          "not": {"required": ["span"]}
+          "not": {"anyOf": [{"required": ["segment"]}, {"required": ["span"]}]}
         },
         {
           "required": ["span"],
-          "not": {"required": ["chapter"]}
+          "not": {"anyOf": [{"required": ["segment"]}, {"required": ["chapter"]}]}
         }
       ]
     }

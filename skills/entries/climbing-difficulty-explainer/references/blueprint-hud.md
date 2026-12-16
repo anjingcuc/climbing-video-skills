@@ -12,6 +12,7 @@
 | `source` | 原始源片 id、本地副本路径、本片 `cues.json` 与 `transcript.json`；副本必须在 `assets/identity.json` 有核对通过的记录 |
 | `readline` | **必填首章**：读线媒体描述 JSON、字幕 JSON（无口播用空数组）、入出点、可选 speed / title / short |
 | `explains` | 可选难点精讲段：id、final.mp4 的媒体描述 JSON、段自带字幕 |
+| `overlay_plan` | 可选：climbing-boulder-explainer 的已对齐标注叠加计划；只切分并标注 source 的 main 段，原章节与进度分宽不变；不足 0.4 s 的标注切片自动合并并记入 plan notes |
 | `chapters` | 读线之后的章节与时间线段；`main/replay/hook` 只引用 source，`explain/review` 只引用 explains 中的段 |
 | `explain_subtitle_y` | 可选讲解段字幕线偏移，原样交给章节计划 |
 
@@ -30,6 +31,7 @@ python scripts/build_plan.py <项目>/draft/difficulty.json \
 
 | 图层 | 铺设 | 内容 |
 |---|---|---|
+| `boulder-annotations` | 可选 `segment=<实攀片段>` | 抱石样式的岩点高亮、同步发力/运动箭头、技术卡与原理条；不拆分原章节 |
 | `hud-base` | `span=all` | 顶部半透明深蓝带、一条细线、两个定位十字、各章未播进度轨与系列名 |
 | `hud-cum` | 第二章起按章 | 当前章之前已经完成的进度轨 |
 | `hud-fill` | 每章 | 当前章进度轨；带 `sweep_left`，由草稿装配写原生 ScaleX / PositionX 关键帧 |

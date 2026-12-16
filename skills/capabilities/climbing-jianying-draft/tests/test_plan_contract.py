@@ -159,6 +159,15 @@ class PlanSchemaTest(unittest.TestCase):
                 mutate(document)
                 self.assert_rejected(document, needle)
 
+    def test_segment_scoped_overlay_is_valid_and_exclusive(self):
+        document = load(VALID)
+        clip = document["overlays"][1]["clips"][0]
+        clip.pop("chapter")
+        clip["segment"] = document["chapters"][2]["segment_ids"][0]
+        self.assertEqual(self.errors(document), [])
+        clip["span"] = "all"
+        self.assert_rejected(document, "overlays[1].clips[0]")
+
     def test_old_plans_fit_once_media_descriptors_are_embedded(self):
         """两份旧项目的真实 plan：补上媒体描述、改两个名字后必须合规。"""
         boulder = load("old_boulder_chapter_plan.json")

@@ -484,9 +484,11 @@ def draw_legend(draw, active, preferred_font):
                   fill=WHITE + (255,), anchor="lm")
 
 
-def render_window(notes, active, mid, book, biomech, contacts, view, preferred_font):
+def render_window(notes, active, mid, book, biomech, contacts, view, preferred_font, hud_offset_y=0):
     image = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     draw = ImageDraw.Draw(image)
+    hud_image = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    hud_draw = ImageDraw.Draw(hud_image)
     arrows, extra = [], {}
     for spec in active:
         kind = spec["_kind"]
@@ -506,9 +508,9 @@ def render_window(notes, active, mid, book, biomech, contacts, view, preferred_f
                             record[target] = spec["force"][source]
                 arrows.append(record)
         elif kind == "prompts":
-            draw_prompt(draw, spec, preferred_font)
+            draw_prompt(hud_draw, spec, preferred_font)
         elif kind == "principle":
-            draw_principle(draw, spec, preferred_font)
+            draw_principle(hud_draw, spec, preferred_font)
         elif kind == "facing":
             record = render_facing(image, draw, spec, book, biomech, contacts,
                                    view, mid, preferred_font)
@@ -519,16 +521,21 @@ def render_window(notes, active, mid, book, biomech, contacts, view, preferred_f
             if record:
                 arrows.append(record)
         elif kind == "contact":
-            extra["support_points"] = draw_support(draw, contact_at(contacts, mid), preferred_font)
+            extra["support_points"] = draw_support(hud_draw, contact_at(contacts, mid), preferred_font)
         elif kind == "flow":
             draw_flow(draw, spec, biomech, view, mid)
     if any(s["_kind"] == "flow" for s in active):
-        draw_legend(draw, active, preferred_font)
+        draw_legend(hud_draw, active, preferred_font)
         extra["legend"] = True
+    if hud_offset_y:
+        shifted = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        shifted.alpha_composite(hud_image, (0, int(hud_offset_y)))
+        hud_image = shifted
+    image = Image.alpha_composite(image, hud_image)
     return image, arrows, extra
 
 
-def annotate(notes, holds_doc, biomech, contacts, assets_dir, preferred_font=None):
+def annotate(notes, holds_doc, biomech, contacts, assets_dir, preferred_font=None, hud_offset_y=0):
     book = {h["id"]: h for h in holds_doc["holds"]}
     scale = min(W / holds_doc["width"], H / holds_doc["height"])
     view = scale, (W - holds_doc["width"] * scale) / 2, (H - holds_doc["height"] * scale) / 2
@@ -550,7 +557,7 @@ def annotate(notes, holds_doc, biomech, contacts, assets_dir, preferred_font=Non
         active = [s for s in specs if s["t0"] <= mid < s["t1"]]
         if not active:
             continue
-        image, arrows, extra = render_window(notes, active, mid, book, biomech, contacts, view, preferred_font)
+        image, arrows, extra = render_window(notes, active, mid, book, biomech, contacts, view, preferred_font, hud_offset_y)
         if image.getbbox() is None:
             continue
         path = assets_dir / ("boulder_%03d.png" % len(clips))
@@ -582,6 +589,8 @@ def main(argv=None):
     parser.add_argument("--assets-dir", required=True)
     parser.add_argument("--tokens", required=True, help="climbing-explain-render 的 assets/tokens.json")
     parser.add_argument("--font", default=None)
+    parser.add_argument("--hud-offset-y", type=int, default=0,
+                        help="技术卡、接触药丸、原理条与图例的整体纵向偏移像素；岩点与箭头不动")
     args = parser.parse_args(argv)
     try:
         configure_tokens(args.tokens)
@@ -590,7 +599,7 @@ def main(argv=None):
         biomech = json.loads(Path(args.biomech).read_text(encoding="utf-8"))
         contacts = contact_frames(args.contacts)
         validate_doc(notes, "annotations.schema.json")
-        plan = annotate(notes, holds, biomech, contacts, Path(args.assets_dir), args.font)
+        plan = annotate(notes, holds, biomech, contacts, Path(args.assets_dir), args.font, args.hud_offset_y)
         validate_doc(plan, "overlay_plan.schema.json")
         output = Path(args.output)
         output.parent.mkdir(parents=True, exist_ok=True)

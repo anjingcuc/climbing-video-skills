@@ -25,6 +25,7 @@ SKILL_ROOT = Path(__file__).resolve().parents[1]
 DIRECTION_SCHEMA = SKILL_ROOT / "contracts" / "difficulty_direction.schema.json"
 PLAN_SCHEMA = "climbing_chapter_plan_v1"
 READLINE_ID = "readline"
+OVERLAY_TRACK = "boulder-annotations"
 FONT_ENV = "CLIMBING_BLUEPRINT_FONT"
 FONT_CANDIDATES = (
     "msyhbd.ttc", "msyh.ttc", "simhei.ttf", "NotoSansCJK-Bold.ttc",
@@ -110,6 +111,87 @@ def validate_direction(direction):
         raise DirectionError("读线出点必须大于入点")
 
 
+def read_overlay_clips(direction, project):
+    if not direction.get("overlay_plan"):
+        return []
+    path = resolve(direction["overlay_plan"], project)
+    overlay = load_json(path)
+    validate_contract(overlay, "climbing-boulder-explainer",
+                      "overlay_plan.schema.json", "实攀标注叠加计划")
+    if overlay["route_id"] != direction["route_id"]:
+        raise DirectionError("实攀标注叠加计划的 route_id 与难度清单不一致")
+    if overlay["src"] != direction["source"]["id"]:
+        raise DirectionError("实攀标注叠加计划的 src 与难度源片 id 不一致")
+    return overlay["clips"]
+
+
+def expand_segment(raw, clips, compacted):
+    segment = dict(raw)
+    segment.setdefault("speed", 1)
+    if raw["role"] != "main":
+        return [segment]
+    tail = raw["out"] is None
+    limit = float("inf") if tail else raw["out"]
+    points = {float(raw["in"])}
+    if not tail:
+        points.add(float(raw["out"]))
+    points.update(float(t) for clip in clips if clip["src"] == raw["src"]
+                  for t in (clip["t0"], clip["t1"])
+                  if raw["in"] < t < limit)
+    points = sorted(points)
+    while len(points) > 2:
+        intervals = list(zip(points, points[1:]))
+        short = next((index for index, (t0, t1) in enumerate(intervals)
+                      if t1 - t0 < 0.4 - 1e-6), None)
+        if short is None:
+            break
+        if short == 0:
+            boundary = 1
+        elif short == len(intervals) - 1:
+            boundary = len(points) - 2
+        else:
+            left = points[short] - points[short - 1]
+            right = points[short + 2] - points[short + 1]
+            boundary = short + 1 if right <= left else short
+        removed = points.pop(boundary)
+        compacted.append({"segment": raw["id"], "t": round(removed, 3)})
+    intervals = list(zip(points, points[1:]))
+    if tail:
+        intervals.append((points[-1], None))
+    if len(intervals) == 1:
+        return [segment]
+    expanded = []
+    for index, (t0, t1) in enumerate(intervals, 1):
+        part = dict(segment)
+        part["id"] = "%s_%02d" % (raw["id"], index)
+        part["in"] = round(t0, 3)
+        part["out"] = None if t1 is None else round(t1, 3)
+        expanded.append(part)
+    return expanded
+
+
+def annotation_overlay(segments, clips, source_map):
+    overlay_clips = []
+    for segment in segments:
+        if segment["role"] != "main":
+            continue
+        media = source_map[segment["src"]]["media"]
+        end = media["duration"] if segment["out"] is None else segment["out"]
+        mid = (segment["in"] + end) / 2
+        hits = [clip for clip in clips if clip["src"] == segment["src"]
+                and clip["t0"] <= mid < clip["t1"]]
+        if len(hits) > 1:
+            raise DirectionError("实攀标注在 %.3fs 有重叠片段" % mid)
+        if hits:
+            overlay_clips.append({
+                "id": "overlay_%s_%s" % (segment["id"], hits[0]["id"]),
+                "segment": segment["id"], "image": dict(hits[0]["image"]),
+            })
+    if clips and not overlay_clips:
+        raise DirectionError("实攀标注叠加计划没有落入任何 main 时间线段")
+    return {"name": OVERLAY_TRACK, "clips": overlay_clips} if overlay_clips else None
+
+
 def identity_source(direction, project):
     records = load_json(project / "assets" / "identity.json")
     if not isinstance(records, list):
@@ -136,6 +218,7 @@ def described_source(entry, kind, project):
 
 def assemble(direction, project):
     source = identity_source(direction, project)
+    clips = read_overlay_clips(direction, project)
     readline = direction["readline"]
     readline_entry = {"id": READLINE_ID, "media": readline["media"]}
     readline_source = described_source(readline_entry, "explain", project)
@@ -149,13 +232,13 @@ def assemble(direction, project):
                         "role": "laser_readline", "speed": readline.get("speed", 1)}
     body_segments = []
     body_chapters = []
+    compacted = []
     for chapter in direction["chapters"]:
         ids = []
         for raw in chapter["segments"]:
-            segment = dict(raw)
-            segment.setdefault("speed", 1)
-            body_segments.append(segment)
-            ids.append(segment["id"])
+            for segment in expand_segment(raw, clips, compacted):
+                body_segments.append(segment)
+                ids.append(segment["id"])
         body_chapters.append({"id": chapter["id"], "title": chapter["title"],
                               "short": chapter.get("short", chapter["title"]),
                               "segment_ids": ids})
@@ -181,6 +264,11 @@ def assemble(direction, project):
         plan["series"] = direction["series"]
     if "explain_subtitle_y" in direction:
         plan["explain_subtitle_y"] = direction["explain_subtitle_y"]
+    annotations = annotation_overlay(body_segments, clips, source_map)
+    if annotations:
+        plan["overlays"] = [annotations]
+    if compacted:
+        plan["notes"] = {"compacted_overlay_boundaries": compacted}
 
     errors = schema_errors(plan, producer_schema(
         "climbing-jianying-draft", "chapter_plan_v1.schema.json"))
@@ -192,7 +280,7 @@ def assemble(direction, project):
         out = media["duration"] if segment["out"] is None else segment["out"]
         if out <= segment["in"] or out > media["duration"] + 1.0 / media["fps"]:
             raise DirectionError("时间线段 %s 的入出点超出媒体时长" % segment["id"])
-        if (out - segment["in"]) / segment["speed"] < 0.4:
+        if (out - segment["in"]) / segment["speed"] < 0.4 - 1e-6:
             raise DirectionError("时间线段 %s 短于 0.4 秒" % segment["id"])
     return plan
 
@@ -263,7 +351,7 @@ def make_overlays(plan, temp_assets, final_assets, font_path):
         if index:
             cumulative[chapter_id] = save_png(images["cum"][chapter_id], "hud_cum_" + number,
                                               temp_assets, final_assets)
-    plan["overlays"] = [
+    plan["overlays"] = plan.get("overlays", []) + [
         {"name": "hud-base", "clips": [{"id": "hud_base", "span": "all", "image": base}]},
         {"name": "hud-cum", "clips": [
             {"id": "hud_cum_" + chapter["id"], "chapter": chapter["id"],

@@ -187,6 +187,13 @@ class ValidatePlanTest(unittest.TestCase):
         plan["overlays"][1]["clips"][0]["chapter"] = "nope"
         self.assert_mentions(self.errors(plan), "hud_fill_start", "nope")
 
+    def test_segment_overlay_must_reference_a_declared_segment(self):
+        plan = copy.deepcopy(self.plan)
+        clip = plan["overlays"][1]["clips"][0]
+        clip.pop("chapter")
+        clip["segment"] = "nope"
+        self.assert_mentions(self.errors(plan), "hud_fill_start", "segment", "nope")
+
     def test_overlay_names_and_clip_ids_are_unique(self):
         plan = copy.deepcopy(self.plan)
         plan["overlays"][1]["name"] = "hud-base"

@@ -179,6 +179,72 @@ class BuildPlanCliTests(unittest.TestCase):
                     self.assertEqual(image.size, (1080, 1920))
                     self.assertEqual(image.getpixel((540, 1000)), (0, 0, 0, 0))
 
+    def test_boulder_overlay_splits_main_segments_without_splitting_chapters(self):
+        image_path = self.project / "draft" / "assets" / "annotation.png"
+        image_path.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGBA", (1080, 1920), (0, 0, 0, 0)).save(image_path)
+        descriptor = {"path": str(image_path.resolve()), "sha256": sha(image_path),
+                      "width": 1080, "height": 1920}
+        clips = [
+            {"id": "note_01", "src": "source", "t0": 50.0, "t1": 55.0,
+             "image": descriptor, "annotation_ids": ["a01"], "arrows": []},
+            {"id": "note_02", "src": "source", "t0": 55.0, "t1": 60.0,
+             "image": descriptor, "annotation_ids": ["a02"], "arrows": []},
+        ]
+        write_json(self.project / "draft" / "overlay_plan.json", {
+            "schema": "climbing_boulder_overlay_plan_v1", "route_id": "white-test",
+            "src": "source", "clips": clips, "warnings": [],
+        })
+        self.direction["overlay_plan"] = "draft/overlay_plan.json"
+        write_json(self.direction_path, self.direction)
+
+        result = self.run_cli()
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        plan = json.loads(self.plan_path.read_text(encoding="utf-8"))
+        self.assertEqual([segment["id"] for segment in plan["segments"]], [
+            "readline", "main_pre_01", "main_pre_02", "main_pre_03",
+            "main_pre_04", "crux_explain", "crux_replay"])
+        self.assertEqual(plan["chapters"][1]["segment_ids"], [
+            "main_pre_01", "main_pre_02", "main_pre_03", "main_pre_04"])
+        self.assertEqual(len(plan["chapters"]), 3)
+        annotations = plan["overlays"][0]
+        self.assertEqual(annotations["name"], "boulder-annotations")
+        self.assertEqual([clip["segment"] for clip in annotations["clips"]],
+                         ["main_pre_02", "main_pre_03"])
+        self.assertEqual([overlay["name"] for overlay in plan["overlays"]], [
+            "boulder-annotations", "hud-base", "hud-cum", "hud-fill", "hud-chip"])
+        self.assertEqual(len(plan["overlays"][3]["clips"]), 3)
+
+    def test_short_overlay_gaps_are_compacted_and_recorded(self):
+        image_path = self.project / "draft" / "assets" / "annotation.png"
+        image_path.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGBA", (1080, 1920), (0, 0, 0, 0)).save(image_path)
+        descriptor = {"path": str(image_path.resolve()), "sha256": sha(image_path),
+                      "width": 1080, "height": 1920}
+        clips = [
+            {"id": "note_01", "src": "source", "t0": 50.0, "t1": 55.0,
+             "image": descriptor, "annotation_ids": ["a01"], "arrows": []},
+            {"id": "note_02", "src": "source", "t0": 55.2, "t1": 60.0,
+             "image": descriptor, "annotation_ids": ["a02"], "arrows": []},
+        ]
+        write_json(self.project / "draft" / "overlay_plan.json", {
+            "schema": "climbing_boulder_overlay_plan_v1", "route_id": "white-test",
+            "src": "source", "clips": clips, "warnings": [],
+        })
+        self.direction["overlay_plan"] = "draft/overlay_plan.json"
+        write_json(self.direction_path, self.direction)
+
+        result = self.run_cli()
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        plan = json.loads(self.plan_path.read_text(encoding="utf-8"))
+        main = [segment for segment in plan["segments"] if segment["role"] == "main"]
+        self.assertTrue(all(segment["out"] - segment["in"] >= 0.4 for segment in main))
+        self.assertEqual(plan["notes"]["compacted_overlay_boundaries"],
+                         [{"segment": "main_pre", "t": 55.2}])
+        self.assertEqual(len(plan["overlays"][0]["clips"]), 2)
+
 
 if __name__ == "__main__":
     unittest.main()
