@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "climbing-explain-render/contracts/readline_meta.schema.json",
   "title": "读线段渲染记录",
-  "description": "readline.py 的实测输出：源媒体描述、渲染后媒体描述、帧数、reveal 边界、laser/numbered 模式、展示事件及缺漏/回退原因。媒体描述沿用 climbing-media-prep 的六字段，模式记录在 meta 顶层。",
+  "description": "readline.py 的实测输出：源媒体描述、渲染后媒体描述、帧数、reveal 边界、laser/numbered 模式、展示事件及缺漏/回退原因。media 沿用 climbing-media-prep 六字段且 duration 取容器优先；duration_s 保留 frames/fps 帧窗记录。",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "source", "media", "start", "end", "frames", "fps", "duration_s", "size", "reveal_hold_ids", "baseline_hold_ids", "mode", "events", "missing_events", "fallback_reason", "baseline_policy"],

@@ -21,6 +21,8 @@
 - 旋转角本身不在媒体描述里（字段固定为六个）；需要时在身份记录之外自己从 ffprobe 取。
 - 两样都报不出来（没有时长、没有帧率）的文件，探测直接失败（退出码 3），不出一份 `duration` 或 `fps` 为 0 的描述。
 
+读线交接时，对 `segments/readline/final.mp4` 再执行 `probe` 得到的六字段必须与 `final.meta.json` 的 `media` 完全一致。渲染记录里的 `duration_s` 是该段 `frames/fps`，不替代这里的容器 `duration`；难度入口继续逐字段严格核对，不设时长容差。
+
 ## 身份记录 `contracts/identity.schema.json`
 
 一条从源片到本地副本的身份链。项目目录的 `assets/identity.json` 是**身份记录的数组**（一个项目可有多段源片）；同一份本地副本只留一条，重做时替换自己那条、不动别的。

@@ -472,10 +472,66 @@ class ReadlineCliTests(unittest.TestCase):
         expected_duration = expected / fps
         self.assertAlmostEqual(float(audio["duration"]), expected_duration, delta=0.04)
         self.assertAlmostEqual(float(probe["format"]["duration"]), expected_duration, delta=0.04)
+        self.assertEqual(meta["media"]["duration"], float(probe["format"]["duration"]))
+        self.assertEqual(meta["duration_s"], meta["frames"] / meta["fps"])
+        self.assertNotEqual(meta["media"]["duration"], meta["duration_s"])
+        media_prep = SKILL.parents[2] / "skills" / "capabilities" / "climbing-media-prep" / "scripts" / "run.py"
+        probed_media = json.loads(subprocess.check_output([
+            sys.executable, str(media_prep), "probe", str(self.out), "--ffprobe", ffprobe,
+        ], text=True))
+        self.assertEqual(meta["media"], probed_media)
         command = json.loads(command_log.read_text(encoding="utf-8"))
         self.assertIn("-t", command)
         self.assertAlmostEqual(float(command[command.index("-t") + 1]), expected_duration,
                                delta=1e-6)
+
+    def test_ffprobe_media_duration_priority_and_stream_fallback(self):
+        cases = (
+            ("format", {"duration": 2.0}, 9.0, 2.0),
+            ("stream", {}, 2.0, 2.0),
+        )
+        for name, format_document, stream_duration, expected in cases:
+            with self.subTest(name=name):
+                report = json.dumps({
+                    "streams": [{"width": 160, "height": 240, "avg_frame_rate": "5/1",
+                                 "duration": stream_duration}],
+                    "format": format_document,
+                })
+                called = self.root / (name + "-ffprobe-called")
+                script = self.root / (name + "-ffprobe.py")
+                script.write_text(
+                    "import pathlib\n"
+                    "pathlib.Path(%r).write_text('called', encoding='utf-8')\n"
+                    "print(%r)\n" % (str(called), report), encoding="utf-8")
+                if sys.platform == "win32":
+                    wrapper = self.root / (name + "-ffprobe.cmd")
+                    wrapper.write_text('@echo off\r\n"%s" "%s" %%*\r\n' % (sys.executable, script),
+                                       encoding="utf-8")
+                else:
+                    wrapper = script
+                    wrapper.chmod(0o755)
+                self.out = self.root / name / "final.mp4"
+
+                result = self.run_cli("--width", "160", "--ffprobe", str(wrapper))
+
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertTrue(called.is_file())
+                meta = json.loads(self.out.with_suffix(".meta.json").read_text(encoding="utf-8"))
+                self.assertEqual(meta["media"]["duration"], expected)
+                self.assertEqual(meta["duration_s"], meta["frames"] / meta["fps"])
+
+    def test_ffprobe_failure_returns_two_without_publishing_outputs(self):
+        missing = self.root / "no-such-ffprobe"
+
+        result = self.run_cli("--width", "160", "--ffprobe", str(missing))
+
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("ffprobe", result.stderr)
+        self.assertNotIn("unrecognized arguments", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertFalse(self.out.exists())
+        self.assertFalse(self.out.with_suffix(".meta.json").exists())
+        self.assertFalse(self.out.with_suffix(".audit.json").exists())
 
     def test_encoded_all_grey_output_is_rejected_instead_of_claiming_pixel_pass(self):
         ffmpeg = shutil.which("ffmpeg")

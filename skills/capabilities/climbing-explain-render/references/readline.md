@@ -11,7 +11,7 @@ python scripts/readline.py \
   [--events <项目>/holds/readline_events.json] \
   --media <项目>/work/source.media.json \
   --out <项目>/segments/readline/final.mp4 \
-  [--start 0] --end <读线结束秒> [--width 1080] [--ffmpeg ffmpeg]
+  [--start 0] --end <读线结束秒> [--width 1080] [--ffmpeg ffmpeg] [--ffprobe ffprobe]
 ```
 
 - `holds` 与 `reveal` 是 climbing-grip-contact 的当前线路产物；`media` 是 climbing-media-prep 的六字段媒体描述。脚本按生产者的 schema 校验，不 import 这些技能，也不改写 holds / reveal / contacts。
@@ -19,7 +19,7 @@ python scripts/readline.py \
 - 省略 `--events` 保留旧输入兼容：沿用历史 reveal 展示时序与 `legacy_reveal` source/evidence，但 `mode=numbered` 且不画激光，不再把接触时刻伪装成激光事件。新读线应显式传事件契约；空 `events` 表示零可用激光事件，使用 `contact_order` 来源并记录 `no_usable_laser_events`，与省略参数不同。
 - `--media` 的文件由智能体从 `assets/identity.json` 所选中记录的 `media` 原样提取。读线渲染后，再由 climbing-media-prep `probe` 生成 `work/readline.media.json`，供难度讲解清单引用。
 - `--start/--end` 是源片本地秒；reveal 接触时刻与展示 `display_t` 都必须落在窗口内。`--width` 是正偶数，高度按显示比例取偶数。输出只含这一段，不是整部成片。
-- 脚本重新核对源片 sha256、显示尺寸与 fps。退出码 0 成功；2 输入、契约、解码或编码失败。缺点、重复点、交集外事件、非法或不连续接触编号、越界时刻、非有限坐标和乱序展示事件都在解码前拒绝，失败不写新的 MP4、meta 或 audit。
+- 脚本重新核对源片 sha256、显示尺寸与 fps。退出码 0 成功；2 输入、契约、解码、编码或 ffprobe 失败。缺点、重复点、交集外事件、非法或不连续接触编号、越界时刻、非有限坐标和乱序展示事件都在解码前拒绝，失败不写新的 MP4、meta 或 audit。
 
 ## 接触事实与展示事件
 
@@ -36,9 +36,9 @@ python scripts/readline.py \
 ## 输出与审计
 
 - `final.mp4`：灰度背景、线路本色与激光或编号高亮的读线段。灰度底图使用中性灰（BGR 三通道相同），不叠加偏色 tint；黑位从 0 提升到 24，避免接近黑色时少量通道舍入差被 HSV 相对饱和度放大。视频 `-frames:v=<ceil帧数>` 保末帧，音轨/容器 `-t=<frames/fps>` 截止，禁用 `-t=<end-start>`。
-- `final.meta.json`（`climbing_readline_meta_v1`）：源媒体描述、读线媒体描述、入出点、实际编码 `frames/fps/duration_s/size`、reveal 集合、基线集合、`mode`、展示事件、`missing_events` 与 `fallback_reason`。媒体描述仍固定六字段，模式记录在 meta 顶层；`reveal_hold_ids` 与 `baseline_hold_ids` 都对应输入的完整 reveal 集合。
+- `final.meta.json`（`climbing_readline_meta_v1`）：`media` 由 ffprobe 读取临时编码 MP4，`format.duration` 优先、视频流回退，path 改为正式输出；`duration_s=frames/fps` 只记录帧窗。另含 source、入出点、`frames/fps/size`、R/基线、`mode`、展示/缺漏事件与回退原因。
 - `final.audit.json`（`climbing_readline_audit_v1`）：显式记录同一 `mode/missing_events/fallback_reason`，以及 `passed=true` 和五门——基线等于 reveal、事件全在交集、编码帧数/fps 实测、旁线保持灰度、reveal 保持源色；`off_route_hold_ids` 留作复核清单。
 
 `off_route_kept_grey` 与 `reveal_kept_source_colour` 是真实像素检查，不是代码路径声明：重新解码输出 MP4 和源片，抽取首帧与首个展示事件后约 0.70 s 的帧，在腐蚀后的 GRIP mask 内测量；laser 模式排除当前激光圆盘，numbered 模式没有激光圆盘。旁线平均 HSV 饱和度须 ≤36；reveal 相对源片的中位逐通道绝对误差须 ≤28。两项都在 audit 记录 `sample_frames`（帧号与源片秒）、`method`（抽样和阈值）及逐点 `results`。事件后帧不存在、mask 被叠加物覆盖或阈值失败均退出 2，不写新的 MP4/meta/audit。
 
-meta 的帧数、fps、时长从编码后的文件重新读取，不能把预期帧数冒充实测。难度讲解清单引用的是随后由 climbing-media-prep 探测出的媒体描述，并把本次 meta 的 `mode` 写入 `readline.mode`；numbered 不得再标成 `laser_readline`。
+frames/fps 重新解码实测，duration_s 不用容器时长代替。难度清单引用 media-prep 对 final.mp4 再 probe 的六字段，与 meta.media 精确一致；mode 写入 `readline.mode`，numbered 不标 `laser_readline`。

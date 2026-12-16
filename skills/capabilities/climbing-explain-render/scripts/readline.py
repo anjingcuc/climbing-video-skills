@@ -19,6 +19,8 @@ import cv2
 import jsonschema
 import numpy as np
 
+from climber_occlusion import probe_video_meta
+
 
 META_SCHEMA = "climbing_readline_meta_v1"
 AUDIT_SCHEMA = "climbing_readline_audit_v1"
@@ -439,10 +441,11 @@ def render(args):
             temp_video, source_path, args.start, start_frame, actual_frames, actual_fps,
             output_size, hold_map, allowed, assets, events, mode)
         duration = actual_frames / actual_fps
-        output_media = {
-            "path": str(out), "sha256": sha256_file(temp_video),
-            "duration": duration, "width": out_w, "height": out_h, "fps": actual_fps,
-        }
+        try:
+            output_media = probe_video_meta(temp_video, ffprobe=args.ffprobe)
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+            raise RuntimeError("ffprobe 读取读线媒体描述失败：%s" % exc) from exc
+        output_media["path"] = str(out)
         meta = {
             "schema": META_SCHEMA,
             "source": dict(media), "media": output_media,
@@ -513,6 +516,7 @@ def build_parser():
     parser.add_argument("--end", required=True, type=float)
     parser.add_argument("--width", type=int, default=1080)
     parser.add_argument("--ffmpeg", default="ffmpeg")
+    parser.add_argument("--ffprobe", default="ffprobe")
     return parser
 
 
@@ -522,7 +526,7 @@ def main(argv=None):
     try:
         result = render(args)
     except (OSError, ValueError, KeyError, TypeError, RuntimeError,
-            cv2.error, json.JSONDecodeError) as exc:
+            subprocess.SubprocessError, cv2.error, json.JSONDecodeError) as exc:
         parser.exit(2, "readline: error: %s\n" % exc)
     print(json.dumps(result, ensure_ascii=False))
     return 0
