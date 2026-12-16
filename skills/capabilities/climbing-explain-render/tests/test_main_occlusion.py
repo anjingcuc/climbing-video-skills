@@ -34,6 +34,16 @@ def descriptor(path):
 FAKE_YOLO = r'''
 import cv2
 import numpy as np
+import os
+
+if os.environ.get("FAKE_WRAP_CV2_IMREAD"):
+    original_imread = cv2.imread
+    def imread_with_singleton_channel(path, *args, **kwargs):
+        image = original_imread(path, *args, **kwargs)
+        if image is not None and image.ndim == 2:
+            return image[:, :, None]
+        return image
+    cv2.imread = imread_with_singleton_channel
 
 class Tensor:
     def __init__(self, value):
@@ -195,6 +205,14 @@ class MainOcclusionCliTest(unittest.TestCase):
             expected = int(np.count_nonzero(climber & wall_mask & (difference > threshold)))
             self.assertEqual(sample["wall_overlay_on_climber_px"], expected)
         self.assertLessEqual(audit["encoded"]["max_wall_overlay_on_climber_px"], 4)
+
+    def test_main_supports_ultralytics_singleton_channel_grayscale_reads(self):
+        result = self.run_main(extra_env={"FAKE_WRAP_CV2_IMREAD": "1"})
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        audit = json.loads((self.output / "occlusion_audit.json").read_text(encoding="utf-8"))
+        self.assertTrue(audit["passed"])
+        self.assertEqual(audit["encoded"]["decoded_frames"], 6)
 
     def test_main_encoding_pixel_gate_measures_nonzero_differences(self):
         result = self.run_main(extra_args=("--pixel-threshold", "0"))

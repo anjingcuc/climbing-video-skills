@@ -10,16 +10,16 @@
 - 精讲只接 `narration_timed.kind=principle` 且 `principle_id=selected.tech`；点评只接 kind=review。cue 的 role/text/wav/dur/start/end 原样复制，不改字、换音或估时。
 - `--output` 必须位于上述段计划目录。精讲 style 为 explainer/boulder，tiles 只取 top-right/hidden。
 
-## 真实叠加的 R/E 与原片颜色（P0）
+## 真实叠加的 R/E 与原片颜色
 
-本节只覆盖 `kind=explainer`、`style=explainer|boulder` 的 `segments/<crux_id>/`；决策原因见 ADR 0004，不能外推成其它路径已经受控。
+本节只覆盖 `kind=explainer`、`style=explainer|boulder` 的 `segments/<crux_id>/`；决策见 ADR 0004，主片扩展见 ADR 0006。
 
 1. 两种 style 调 `gen_explainer.py` 都必须显式传 `--reveal <项目>/holds/reveal.json`。reveal 与 holds/contacts 属于当前线路、当前本地副本并通过检查；缺省、借用别线或空 R 不进入渲染。
 2. **原片颜色不变**。非 reveal 灰度只属于 `segments/readline/`；crux 不需要也不接受用 `gray` 代替 reveal。R 是叠加白名单，不是原片调色许可。
 3. R = `reveal_hold_ids`，只授权岩点显色、高亮与 hold 锚定叠加。E 是清单证据、contacts 与取景所需集合，只服务复核和构图；E 多出的点不能进入显色或箭头锚点。
 4. R 可靠时允许有证据的 force；beats 的岩点高亮与 hold 锚点必须是 R 的子集，旁线 hold 锚定箭头在渲染前拒绝，不能回退到 E 或全部 holds。
 5. motion 来自人体部位或重心的真实轨迹，不按 R 过滤；仍需 biomech 证据与真实位移，近零运动不画。抽帧分别核对原片保色、R 外无显色或 hold 锚定箭头、E 取景完整。
-6. 抱石主片静态 PNG 是第三路径，本次 P0 不覆盖它；难点段通过 reveal 审计不代表主片 PNG 已受控。
+6. 抱石主片是第三路径，按 ADR 0006 使用双层 overlay_plan 与 Guard；本节的 crux reveal 审计不代替主片实测审计。
 
 ## 核心主题与写稿复核
 

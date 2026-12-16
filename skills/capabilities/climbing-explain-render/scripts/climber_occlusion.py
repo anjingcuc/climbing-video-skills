@@ -278,6 +278,13 @@ class ClimberMatteExtractor:
         return cv2.GaussianBlur(refined.astype(np.float32), (5, 5), 1.0)
 
 
+def _read_gray(path: Path):
+    import cv2
+
+    image = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+    return image[:, :, 0] if image is not None and image.ndim == 3 else image
+
+
 # ----------------------------------------------------------------------------- crux foreground matting
 def _read_crux_cam_dx(seg_dir: Path) -> list[float] | None:
     """Read optional boulder.cam_dx from data.js so tracked crux segments warp in exact lockstep."""
@@ -414,8 +421,8 @@ def occlude_crux_segment(seg_dir: Path, wall_frame: Path, seg_weights: Path,
             stem = sample["stem"]
             cv2.imwrite(str(temp_snapshots / (stem + ".encoded.png")), encoded)
             source = cv2.imread(str(temp_snapshots / (stem + ".source.png")), cv2.IMREAD_COLOR)
-            climber = cv2.imread(str(temp_snapshots / (stem + ".climber.png")), cv2.IMREAD_GRAYSCALE) > 127
-            wall_mask = cv2.imread(str(temp_snapshots / (stem + ".wall.png")), cv2.IMREAD_GRAYSCALE) > 12
+            climber = _read_gray(temp_snapshots / (stem + ".climber.png")) > 127
+            wall_mask = _read_gray(temp_snapshots / (stem + ".wall.png")) > 12
             difference = np.max(np.abs(
                 encoded.astype(np.int16) - source.astype(np.int16)), axis=2)
             covered = int(np.count_nonzero(climber & wall_mask & (difference > 24)))
@@ -672,8 +679,8 @@ def occlude_main_video(video_path: Path, overlay_plan_path: Path, wall_frame: Pa
             encoded_path = temp_snapshots / (stem + ".encoded.png")
             cv2.imwrite(str(encoded_path), encoded)
             source = cv2.imread(str(temp_snapshots / (stem + ".source.png")), cv2.IMREAD_COLOR)
-            climber = cv2.imread(str(temp_snapshots / (stem + ".climber.png")), cv2.IMREAD_GRAYSCALE) > 127
-            wall_mask = cv2.imread(str(temp_snapshots / (stem + ".wall.png")), cv2.IMREAD_GRAYSCALE) > 12
+            climber = _read_gray(temp_snapshots / (stem + ".climber.png")) > 127
+            wall_mask = _read_gray(temp_snapshots / (stem + ".wall.png")) > 12
             difference = np.max(np.abs(
                 encoded.astype(np.int16) - source.astype(np.int16)), axis=2)
             covered = int(np.count_nonzero(climber & wall_mask & (difference > pixel_threshold)))

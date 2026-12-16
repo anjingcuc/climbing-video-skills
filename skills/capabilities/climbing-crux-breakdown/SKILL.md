@@ -21,10 +21,10 @@ description: 难点精讲段：从姿态与接触证据生成候选、几何复�
 4. **复核**：抽看起点、峰值、终点与相关岩点，用 `scripts/review.py` 联合 biomech、holds、contacts 写 `crux/reviewed.json`。判据：几何与视觉一致，仅 `ready` 可选。
 5. **用户确认（硬门）**：给出 1–3 项的名称、窗口、证据与建议更名，等用户明确选择；confirmation 保存授权、选择和 superseded 链。判据：status=confirmed，有效用户指令均可追溯。
 6. **冻结清单**：用 `scripts/export_manifest.py build` 写入当前视频、线路颜色与 `--route-file <reveal.json>`，再运行 `check`。判据：`crux/manifest.json` 通过检查，selected_ids 与确认一致；未 confirmed 不进入后续步骤。
-7. **书源口播**：调 climbing-narration 得到 `narration/narration_timed.json` 与逐句 WAV。判据：kind、principle_id 与用途一致，时长来自实测；每段只讲 `t_peak` 的一个核心技术主题及直接力学条件，step/zoom/principle 不展开下一动作，无同主题内容的可选 cue 已省略，书源只支撑该主题与真实动作，并完成逐句写稿复核。
-8. **段计划**：用 `scripts/plan.py` 从 manifest、crux_id 与 narration 生成 direction/beats；精讲可选 `--style explainer|boulder`。按证据补箭头与 HUD，不改口播。判据：契约、锚点和慢放区间通过检查。
-9. **真实渲染**：调 climbing-explain-render 的 `gen_explainer.py`，两种 style 都显式传 `--reveal <项目>/holds/reveal.json`，输出 `segments/<crux_id>/` 并 `--render`。原片保色，不套用读线灰度；R/E 与箭头门禁见 direction。判据：final.mp4、meta.json、beats.json 已生成，motion 有姿态证据；渲染成功本身还不构成 ready。
-10. **Guard 与交回**：按 direction 对真实段执行 `climber_occlusion.py crux`，取得本次 final 的 `occlusion_audit.json`，再从处理后的 final.mp4 做编码后抽帧。判据：人物防遮挡、HUD 避让、原片保色、R 外无显色或 hold 锚定箭头均通过，口播与 `t_peak` 真实动作一致；重渲染后必须重跑 Guard 与抽帧，全部通过才交回 ready 段。
+7. **书源口播**：调 climbing-narration 出 `narration_timed.json` 与逐句 WAV，按 references/direction 复核 `t_peak` 的单核心主题。判据：kind、principle_id、用途与实测时长相符，写稿语义复核通过。
+8. **段计划**：用 `scripts/plan.py` 从 manifest、crux_id 与 narration 生成 direction/beats，可选 `--style explainer|boulder`。判据：契约、锚点和慢放区间通过检查。
+9. **真实渲染**：调 explain-render，显式传当前线路 `--reveal`，按 references/direction 保持原片颜色与 R/E 边界。判据：final/meta/beats 生成，motion 有姿态证据；渲染成功尚不等于 ready。
+10. **Guard 与交回**：按 references/direction 执行公共 `crux` Guard 和编码后抽帧。判据：人物/HUD、R/E、口播与真实动作核验通过；重渲染后重跑，全部通过才交回 ready 段。
 
 ## 契约
 
@@ -38,10 +38,8 @@ description: 难点精讲段：从姿态与接触证据生成候选、几何复�
 
 ## 核对
 
-- 技能测试与 manifest/direction/beats 检查全过；pending 不能进入口播或渲染。
-- selected 与 superseded 均可回溯证据；dyno 数值与 techniques 一致。
-- 原片保色，R 外无显色或 hold 锚定箭头；真实段完成 Guard 后处理与编码后抽帧，审计和最终核验记录齐全，入口只消费 ready 的 `segments/<crux_id>/`。
-- step/zoom/principle 均服务 `t_peak` 的同一核心技术主题及直接力学条件；下一动作未展开，可选 cue 没有凑句，schema 通过未被当作动作语义验收。
+- 确认、证据与技术事件链均可回溯，pending 不进入口播或渲染。
+- 真实段的 R/E、单主题写稿、Guard 审计与编码后抽帧均按 references 验收；入口只消费 ready 段。
 
 ## 排错
 
