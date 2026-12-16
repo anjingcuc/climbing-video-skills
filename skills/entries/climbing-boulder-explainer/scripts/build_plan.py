@@ -94,12 +94,23 @@ def identity_for(records, media, project):
     raise PlanError("%s 没有身份记录；先调 climbing-media-prep copy" % media)
 
 
+def producer_schema_path(producer, schema_name):
+    script = Path(__file__).resolve()
+    candidates = [
+        script.parents[3] / "capabilities" / producer / "contracts" / schema_name,
+        script.parents[2] / producer / "contracts" / schema_name,
+    ]
+    path = next((candidate for candidate in candidates if candidate.is_file()), None)
+    if path is None:
+        raise PlanError("找不到 %s 的契约 schema %s" % (producer, schema_name))
+    return path
+
+
 def derived_media(path):
     import jsonschema
 
     descriptor = load_json(path, "Guard 派生媒体描述")
-    schema_path = (Path(__file__).resolve().parents[3] / "capabilities" /
-                   "climbing-media-prep" / "contracts" / "media_description.schema.json")
+    schema_path = producer_schema_path("climbing-media-prep", "media_description.schema.json")
     schema = load_json(schema_path, "媒体描述契约")
     errors = sorted(jsonschema.Draft202012Validator(schema).iter_errors(descriptor),
                     key=lambda e: list(e.absolute_path))
@@ -112,8 +123,16 @@ def derived_media(path):
     with media_path.open("rb") as handle:
         for chunk in iter(lambda: handle.read(1 << 20), b""):
             digest.update(chunk)
-    if descriptor["sha256"] != digest.hexdigest():
+    actual_sha256 = digest.hexdigest()
+    if descriptor["sha256"] != actual_sha256:
         raise PlanError("Guard 派生主片的 sha256 与媒体描述不一致：%s" % media_path)
+    audit = load_json(path.parent / "occlusion_audit.json", "Guard 防遮挡实测审计")
+    if audit.get("passed") is not True:
+        raise PlanError("Guard 防遮挡实测审计未通过：%s" % path.parent / "occlusion_audit.json")
+    if not isinstance(audit.get("decode"), dict) or audit["decode"].get("complete") is not True:
+        raise PlanError("Guard 派生主片没有完整解码记录：%s" % path.parent / "occlusion_audit.json")
+    if audit.get("video_sha256") != actual_sha256:
+        raise PlanError("Guard 防遮挡实测审计的 video_sha256 与实际派生主片不一致：%s" % media_path)
     return descriptor
 
 
@@ -238,7 +257,7 @@ def assemble(doc, sources, explains, overlay, project):
                 if hit:
                     overlay_clips.append({"id": "overlay_%s_%s" % (segment_id, hit["id"]),
                                           "chapter": segment_id,
-                                          "image": dict(hit.get("hud_image", hit["image"]))})
+                                          "image": dict(hit["hud_image"] if "hud_image" in hit else hit["image"])})
             if not chapter_has_overlay:
                 expanded.append(segment_id)
         if not chapter_has_overlay:

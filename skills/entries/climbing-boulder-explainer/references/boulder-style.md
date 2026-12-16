@@ -31,7 +31,7 @@
 | highlights | id、t0/t1、holds=[[id,target/origin/support]] | 岩点必须存在；与箭头同窗不重复写说明标签 |
 | arrows.force | from_hold；to_hold、horizontal_to 或 vector 选一种（缺省 vector=[120,0]） | 从真实岩点轮廓边缘出发，不从手腕/脚踝起画 |
 | arrows.motion | motion=hips/shoulders/com/lh/rh/lf/rf | 从窗口起点到当前的真实位移；不足 40 px 收起 |
-| flow.facing | hold；显示时还需人工确证 angle、mode=pull/push/opposed、limb=lh/rh、evidence_frame，可选 against | evidence_frame 是源片帧号，须证明该手 on 此点；显示采样点需连续 ≥0.1 s 稳定接触。人工字段或证据缺失即收起并写 warning，不自动猜手或方向；从真实接触岩点轮廓沿 angle 的边缘点起画，被人物挡住 >35% 时等向移到净空侧。标签写明哪只手；对抗脚在整个窗口 ≥1/3 时间 on |
+| flow.facing | hold；显示时还需人工确证 angle、mode=pull/push/opposed、limb=lh/rh、evidence_frame，可选 against | evidence_frame 是源片帧号，须证明该手 on 此点；显示采样点需连续 ≥0.1 s 稳定接触。人工字段或证据缺失即收起并写 warning，不自动猜手或方向；从真实接触岩点轮廓沿 angle 的边缘点起画，pull/push/opposed 都沿法向寻找零遮挡净空候选并保持方向，找不到即收起并写 warning，不采用较少遮挡候选。标签写明哪只手；对抗脚在整个窗口 ≥1/3 时间 on |
 | flow.tension | limbs=[两肢] | 两端同时 on 才画，off/unknown 都收起；从没有同时接触则失败 |
 | flow.flow | id、起止锚点 | 沿真实重心轨迹画细箭头线（4–9 px，不盖人物）；没有轨迹失败；必须有图例 |
 | flow.contact | t0/t1，可选 id | N 点只数 on；off 与 unknown 分开显示，unknown 不算离开 |
@@ -53,7 +53,7 @@
 1. `align_narration.py` 只改 arrows 与 flow.facing/tension/flow 的锚点时间；prompts/highlights/contact/principle 是整段窗口，直接写源片秒。
 2. `annotate.py` 把每个标注边界切成**标注窗口**：同屏墙面与 HUD 分别合成 `boulder_NNN.wall.png`、`boulder_NNN.hud.png`，并保留旧 `boulder_NNN.png` 合成图；overlay_plan 同时写 `wall_image`、`hud_image` 与兼容 `image`，箭头端点及 facing 人工证据也落盘。annotate 本身不做视频转码。
 3. 需要人物防遮挡时，把分层计划交给 climbing-explain-render 的 `climber_occlusion.py main`；它只烘焙墙面层，输出派生 `main.mp4`、六字段 `media.json`、HUD-only 兼容计划与实测审计。命令和门禁见该技能的 camera-and-occlusion。
-4. `build_plan.py` 读 draft/boulder.json（contracts/boulder_draft.schema.json）：sources 指身份记录的 local_copy，或 Guard 派生 `media.json`；chapters.cuts 保留原剪辑；overlay_plan 指原分层计划或 Guard 输出计划；explains 只指 ready 段目录与字幕。派生媒体描述会核对文件 SHA-256。
+4. `build_plan.py` 读 draft/boulder.json（contracts/boulder_draft.schema.json）：sources 指身份记录的 local_copy，或 Guard 派生 `media.json`；chapters.cuts 保留原剪辑；overlay_plan 指原分层计划或 Guard 输出计划；explains 只指 ready 段目录与字幕。派生媒体描述与同目录 occlusion_audit 都会核对实际文件 SHA-256，且审计必须 passed、完整解码。
 5. 标注窗口映射成 chapter_plan_v1 的章与叠加图层片段。分层计划只把 `hud_image` 接入可编辑叠加轨，旧单 `image` 项目保持原行为。只有 role=main 切窗，hook/replay 不重复标注；out=null 保留到源尾。无标注的原始章节不拆。
 6. explains[].after 是原始章节 id；普通精讲 role=explain 且 meta.style 必须为 boulder。review 的先后顺序由 chapter_plan_v1 与装配审计把关。ready meta.video 的 sha256/duration/width/height/fps 原样内嵌，path 落到该目录 final.mp4。
 7. 当前 chapter_plan_v1 的叠加图层是静态 PNG，不含任意 Position/Rotation/ScaleX 箭头轨；因此主片用标注窗口静态图层，不冒充旧的逐帧原生箭头关键帧。需要那种能力时应另开契约变更，不在入口偷写字段。

@@ -2,6 +2,7 @@
 """章节计划 CLI：身份记录、标注窗口与 ready 难点精讲段的拼装。"""
 import hashlib
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -135,18 +136,90 @@ class BuildPlanCliTest(unittest.TestCase):
         plan = json.loads(self.output.read_text(encoding="utf-8"))
         self.assertEqual(plan["overlays"][0]["clips"][0]["image"], clip["hud_image"])
 
-    def test_source_can_use_guard_derived_media_description(self):
+    def test_layered_overlay_without_legacy_image_exposes_only_hud(self):
+        overlay = json.loads(self.overlay.read_text(encoding="utf-8"))
+        clip = overlay["clips"][0]
+        for layer in ("wall", "hud"):
+            path = self.project / "draft" / ("no_legacy_" + layer + ".png")
+            Image.new("RGBA", (1080, 1920), (255, 0, 0, 255) if layer == "wall" else (0, 0, 0, 0)).save(path)
+            clip[layer + "_image"] = {
+                "path": str(path), "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                "width": 1080, "height": 1920,
+            }
+        del clip["image"]
+        self.overlay.write_text(json.dumps(overlay), encoding="utf-8")
+
+        result = self.run_cli(self.document())
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        plan = json.loads(self.output.read_text(encoding="utf-8"))
+        self.assertEqual(plan["overlays"][0]["clips"][0]["image"], clip["hud_image"])
+
+    def make_derived_source(self):
         derived = self.project / "derived" / "main.mp4"
         derived.parent.mkdir(parents=True)
         derived.write_bytes(b"guarded-main")
-        descriptor = {"path": str(derived.resolve()),
-                      "sha256": hashlib.sha256(derived.read_bytes()).hexdigest(),
+        digest = hashlib.sha256(derived.read_bytes()).hexdigest()
+        descriptor = {"path": str(derived.resolve()), "sha256": digest,
                       "duration": 90.0, "width": 1080, "height": 1920, "fps": 30.0}
         (derived.parent / "media.json").write_text(json.dumps(descriptor), encoding="utf-8")
+        audit = {"passed": True, "decode": {"complete": True}, "video_sha256": digest}
+        (derived.parent / "occlusion_audit.json").write_text(json.dumps(audit), encoding="utf-8")
         document = self.document()
         document["sources"][0]["media"] = "derived/media.json"
+        return document, derived, descriptor, audit
+
+    def test_source_can_use_guard_derived_media_description(self):
+        document, _derived, descriptor, _audit = self.make_derived_source()
 
         result = self.run_cli(document)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        plan = json.loads(self.output.read_text(encoding="utf-8"))
+        self.assertEqual(plan["sources"][0]["media"], descriptor)
+
+    def test_guard_derived_media_rejects_missing_failed_or_self_written_audit(self):
+        document, derived, _descriptor, audit = self.make_derived_source()
+        audit_path = derived.parent / "occlusion_audit.json"
+        cases = ("missing", "failed", "decode_incomplete", "self_written_sha")
+        for case in cases:
+            with self.subTest(case=case):
+                self.output.unlink(missing_ok=True)
+                candidate = dict(audit, decode=dict(audit["decode"]))
+                if case == "missing":
+                    audit_path.unlink()
+                elif case == "failed":
+                    candidate["passed"] = False
+                    audit_path.write_text(json.dumps(candidate), encoding="utf-8")
+                elif case == "decode_incomplete":
+                    candidate["decode"]["complete"] = False
+                    audit_path.write_text(json.dumps(candidate), encoding="utf-8")
+                else:
+                    candidate["video_sha256"] = "f" * 64
+                    audit_path.write_text(json.dumps(candidate), encoding="utf-8")
+
+                result = self.run_cli(document)
+
+                self.assertNotEqual(result.returncode, 0, case)
+                self.assertFalse(self.output.exists(), case)
+                if case == "missing":
+                    audit_path.write_text(json.dumps(audit), encoding="utf-8")
+
+    def test_installed_copy_resolves_producer_schema_from_sibling_skill(self):
+        document, _derived, descriptor, _audit = self.make_derived_source()
+        self.input.write_text(json.dumps(document), encoding="utf-8")
+        installed = self.project / "installed"
+        installed_skill = installed / "climbing-boulder-explainer"
+        shutil.copytree(SKILL, installed_skill, ignore=shutil.ignore_patterns("tests", "__pycache__"))
+        producer_contract = installed / "climbing-media-prep" / "contracts" / "media_description.schema.json"
+        producer_contract.parent.mkdir(parents=True)
+        shutil.copyfile(REPO / "skills" / "capabilities" / "climbing-media-prep" /
+                        "contracts" / "media_description.schema.json", producer_contract)
+
+        result = subprocess.run([
+            sys.executable, str(installed_skill / "scripts" / "build_plan.py"), str(self.input),
+            "--project", str(self.project), "--output", str(self.output),
+        ], capture_output=True, text=True)
 
         self.assertEqual(result.returncode, 0, result.stderr)
         plan = json.loads(self.output.read_text(encoding="utf-8"))

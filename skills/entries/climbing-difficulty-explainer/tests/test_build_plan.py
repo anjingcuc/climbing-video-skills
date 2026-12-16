@@ -231,14 +231,21 @@ class BuildPlanCliTests(unittest.TestCase):
             "boulder-annotations", "hud-base", "hud-cum", "hud-fill", "hud-chip"])
         self.assertEqual(len(plan["overlays"][3]["clips"]), 3)
 
-    def test_source_can_use_guard_derived_media_description(self):
+    def make_derived_source(self):
         derived = self.project / "derived" / "main.mp4"
         derived.parent.mkdir(parents=True)
         derived.write_bytes(b"guarded-main")
         derived_media = media(derived, 223.29)
         write_json(self.project / "derived" / "media.json", derived_media)
+        audit = {"passed": True, "decode": {"complete": True},
+                 "video_sha256": derived_media["sha256"]}
+        write_json(self.project / "derived" / "occlusion_audit.json", audit)
         self.direction["source"]["media"] = "derived/media.json"
         write_json(self.direction_path, self.direction)
+        return derived, derived_media, audit
+
+    def test_source_can_use_guard_derived_media_description(self):
+        _derived, derived_media, _audit = self.make_derived_source()
 
         result = self.run_cli()
 
@@ -246,6 +253,31 @@ class BuildPlanCliTests(unittest.TestCase):
         plan = json.loads(self.plan_path.read_text(encoding="utf-8"))
         source = next(source for source in plan["sources"] if source["id"] == "source")
         self.assertEqual(source["media"], derived_media)
+
+    def test_guard_derived_media_rejects_missing_failed_or_self_written_audit(self):
+        derived, _derived_media, audit = self.make_derived_source()
+        audit_path = derived.parent / "occlusion_audit.json"
+        for case in ("missing", "failed", "decode_incomplete", "self_written_sha"):
+            with self.subTest(case=case):
+                self.plan_path.unlink(missing_ok=True)
+                candidate = dict(audit, decode=dict(audit["decode"]))
+                if case == "missing":
+                    audit_path.unlink()
+                else:
+                    if case == "failed":
+                        candidate["passed"] = False
+                    elif case == "decode_incomplete":
+                        candidate["decode"]["complete"] = False
+                    else:
+                        candidate["video_sha256"] = "f" * 64
+                    write_json(audit_path, candidate)
+
+                result = self.run_cli()
+
+                self.assertNotEqual(result.returncode, 0, case)
+                self.assertFalse(self.plan_path.exists(), case)
+                if case == "missing":
+                    write_json(audit_path, audit)
 
     def test_layered_boulder_overlay_exposes_only_hud(self):
         clips = [{"id": "note_01", "src": "source", "t0": 50.0, "t1": 55.0,
@@ -268,6 +300,28 @@ class BuildPlanCliTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         plan = json.loads(self.plan_path.read_text(encoding="utf-8"))
         self.assertEqual(plan["overlays"][0]["clips"][0]["image"], clips[0]["hud_image"])
+
+    def test_layered_boulder_overlay_without_legacy_image_exposes_only_hud(self):
+        clip = {"id": "note_01", "src": "source", "t0": 50.0, "t1": 55.0,
+                "annotation_ids": ["a01"], "arrows": []}
+        for layer in ("wall_image", "hud_image"):
+            image_path = self.project / "draft" / "assets" / ("no_legacy_" + layer + ".png")
+            image_path.parent.mkdir(parents=True, exist_ok=True)
+            Image.new("RGBA", (1080, 1920), (0, 0, 0, 0)).save(image_path)
+            clip[layer] = {"path": str(image_path.resolve()), "sha256": sha(image_path),
+                           "width": 1080, "height": 1920}
+        write_json(self.project / "draft" / "overlay_plan.json", {
+            "schema": "climbing_boulder_overlay_plan_v1", "route_id": "white-test",
+            "src": "source", "clips": [clip], "warnings": [],
+        })
+        self.direction["overlay_plan"] = "draft/overlay_plan.json"
+        write_json(self.direction_path, self.direction)
+
+        result = self.run_cli()
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        plan = json.loads(self.plan_path.read_text(encoding="utf-8"))
+        self.assertEqual(plan["overlays"][0]["clips"][0]["image"], clip["hud_image"])
 
     def test_short_overlay_gaps_are_compacted_and_recorded(self):
         image_path = self.project / "draft" / "assets" / "annotation.png"

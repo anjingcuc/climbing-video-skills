@@ -185,6 +185,26 @@ class ReadlineCliTests(unittest.TestCase):
         no_laser = first_frame[80, 50].astype(int)
         self.assertLess(int(no_laser[0]), 100)
 
+    def test_omitted_events_use_numbered_mode_with_legacy_evidence(self):
+        result = self.run_cli("--width", "160")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        meta = json.loads(self.out.with_suffix(".meta.json").read_text(encoding="utf-8"))
+        audit = json.loads(self.out.with_suffix(".audit.json").read_text(encoding="utf-8"))
+        self.assertEqual(meta["mode"], "numbered")
+        self.assertEqual(audit["mode"], "numbered")
+        self.assertIsNone(meta["fallback_reason"])
+        self.assertEqual(meta["events"], [{
+            "hold_id": 1, "contact_order": 1, "display_t": 0.2,
+            "x": 50.0, "y": 80.0, "source": "legacy_reveal",
+            "evidence": {"reveal_order": 1, "contact_t": 0.2},
+        }])
+        capture = cv2.VideoCapture(str(self.out))
+        ok, first_frame = capture.read()
+        capture.release()
+        self.assertTrue(ok)
+        self.assertLess(int(first_frame[80, 50][0]), 100)
+
     def test_zero_laser_events_fall_back_to_contact_numbered_highlights(self):
         self.use_two_hold_reveal()
         events_path = self.write_display_events([])
