@@ -306,3 +306,32 @@ SKILL 精简后 `difficulty-with-boulder-crux` 操作上下文为 51,352 字节�
 - 失败 crux 审计的公共入口期望已明确为返回 2，并保留“Guard 防遮挡实测审计未通过”错误文本；该行为属于既有 `UpstreamError` 分类。
 
 本轮自动回归（均设 `PYTHONDONTWRITEBYTECODE=1`）：difficulty 17、boulder 39、explain-render 97、crux 11、narration 95、scripts 58，合计 317 项全部通过；`python scripts/check_skills.py` 检查 14 技能为 0 violation。
+
+## 集成发布验收（2026-12-16）
+
+功能合并终点为 `d4fb1dbaebaf93937d04ae5386898a2bc434c086`。真实小样本、章节计划与暂存草稿的证据位于 `<工作区>/runs/skill-refactor-1207/work/final-gates/`。
+
+### 真实媒体与失败路径
+
+- 主片 Guard：23/23 帧完整解码，构造墙面与 HUD 重叠均为 0；编码抽帧末帧 1 px 差异，使用显式 `--max-wall-on-climber-px 1` 判据通过，不表述为默认零容差通过。
+- crux Guard：真实 24 帧样本的支撑药丸、速度药丸、动态技术卡均完成逐窗测量，构造/编码墙面与 HUD 重叠均为 0，24/24 帧完整解码。
+- 故意把技术卡审计矩形改为全画面后，19 帧发生人物重叠，最大 208,895 px；公共 crux 命令返回 3，原 final 与前置 meta 字节不变，不发布 ready 段。难度入口读取同一失败审计返回 2，未生成 plan。
+- 零激光读线重新渲染 106/106 帧，`mode=numbered`；`media.duration=3.529216` 与 media-prep 六字段完全一致，`duration_s=3.52921560810051` 继续等于 `frames/fps`。
+- 双层 overlay 去掉兼容 `image` 后仍能装配，只引用 `hud_image`；主片仅一个段且保留 `out=null`，读线首章的角色与标题分别为 `numbered_readline` / “编号读线”。
+- 通过样本继续完成 audit plan → build → audit staging：3 章、3 个时间线段、总时长 5.1 s，HUD 使用可编辑叠加轨，进度条使用原生 PositionX / ScaleX 关键帧；未安装到剪映草稿库。
+
+### 最终回归与发布
+
+| 范围 | 数量 | 结果 |
+|---|---:|---|
+| climbing-explain-render | 106 | OK |
+| climbing-boulder-explainer | 39 | OK |
+| climbing-difficulty-explainer | 17 | OK |
+| climbing-crux-breakdown | 11 | OK |
+| climbing-narration | 95 | OK |
+| 仓库工具 `scripts/tests` | 58 | OK |
+| **合计** | **326** | **全部通过** |
+
+`python scripts/check_skills.py` 为 14 技能 0 violation。全量安装后 `python scripts/install.py --check --strict` 为 14/14 零漂移、0 extra；工作区根生成 14 个 `.skill`，包内包含新审计契约、双层 overlay 契约与渲染/装配脚本，不含 tests 或缓存。
+
+覆盖边界保持：本次真实 GPU 复验使用 23 帧主片、24 帧难点段与 106 帧读线，编码像素按声明抽帧集合测量；没有重渲染 174 秒原项目全片，也没有进行完整草稿的剪映 GUI 拖查。
