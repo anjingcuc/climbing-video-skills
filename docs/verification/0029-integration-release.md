@@ -295,3 +295,14 @@ SKILL 精简后 `difficulty-with-boulder-crux` 操作上下文为 51,352 字节�
 - 同一公共测试再调用真实 media-prep `probe`，`meta.media` 与其六字段逐值相等。format/stream 两个人工 ffprobe 边界用例通过；ffprobe 不存在时退出 2、无 traceback，final/meta/audit 均不发布。main/crux 的实际编码身份回归也通过。
 
 本轮自动回归（均设 `PYTHONDONTWRITEBYTECODE=1`）：explain-render 97、boulder 39、difficulty 16、crux 11、narration 95、scripts 58，合计 316 项全部通过；`python scripts/check_skills.py` 检查 14 技能为 0 violation。
+
+## 源尾标注的时间线展开（2026-12-16）
+
+`<项目>` 的主片为 23 帧 / 30 fps，media-prep 与 Guard 的 `media.duration=0.766667`；唯一 overlay clip 为 `t0=0`、`t1=0.7666666666666667`，难度清单 main 段为 `in=0`、`out=null`。旧展开把 clip 尾点与额外 None 尾段同时保留，生成 `main_sample_segment_02`，因容器精度造成的微短尾超出媒体时长而拒绝装配。
+
+- 红：公共 difficulty build_plan CLI 使用上述原值返回 1，错误为“时间线段 `main_sample_segment_02` 的入出点超出媒体时长”。
+- 绿：展开时以当前源媒体 duration 作为计算尾端，短尾参与既有 0.4 s 合并，完成合并后才把末段映射为 `out=null`。同一公共用例只生成一个 main 段，`in=0`、`out=null`，且装配选取的图像严格等于 `hud_image`。
+- 未贴源尾的正常多窗切分、短窗合并、非 main 段和无 overlay 行为由既有公共测试继续覆盖。没有修改验收清单、显式补 out、删除 overlay 或编辑生成后的 plan。
+- 失败 crux 审计的公共入口期望已明确为返回 2，并保留“Guard 防遮挡实测审计未通过”错误文本；该行为属于既有 `UpstreamError` 分类。
+
+本轮自动回归（均设 `PYTHONDONTWRITEBYTECODE=1`）：difficulty 17、boulder 39、explain-render 97、crux 11、narration 95、scripts 58，合计 317 项全部通过；`python scripts/check_skills.py` 检查 14 技能为 0 violation。

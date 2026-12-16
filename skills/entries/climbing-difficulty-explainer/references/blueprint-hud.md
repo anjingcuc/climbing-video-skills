@@ -12,7 +12,7 @@
 | `source` | 原始源片 id、本地副本路径或 Guard 派生 `media.json`、本片 `cues.json` 与 `transcript.json`；本地副本必须在 `assets/identity.json` 有核对通过的记录，派生媒体由 build_plan 核对描述与实际 SHA-256 |
 | `readline` | **必填首章**：读线媒体描述、字幕、入出点、可选 mode / speed / title / short |
 | `explains` | 可选难点精讲段：id、final.mp4 的媒体描述 JSON、段自带字幕 |
-| `overlay_plan` | 可选：climbing-boulder-explainer 的双层标注计划或 Guard 输出计划；分层时只把 `hud_image` 叠加到 source 的 main 段，原章节与进度分宽不变；不足 0.4 s 的标注切片自动合并并记入 plan notes |
+| `overlay_plan` | 可选：boulder 双层或 Guard 输出计划；main 只叠 `hud_image`。含源尾 duration 的切片按 0.4 s 规则合并并记 notes，末段 `out=null` 不变；章节与进度分宽不变 |
 | `chapters` | 读线之后的章节与时间线段；`main/replay/hook` 只引用 source，`explain/review` 只引用 explains 中的段 |
 | `explain_subtitle_y` | 可选讲解段字幕线偏移，原样交给章节计划 |
 
