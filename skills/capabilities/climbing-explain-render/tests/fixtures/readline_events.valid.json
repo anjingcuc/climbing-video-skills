@@ -1,0 +1,23 @@
+{
+  "schema": "climbing_readline_events_v1",
+  "events": [
+    {
+      "hold_id": 2,
+      "contact_order": 2,
+      "display_t": 0.2,
+      "x": 110.0,
+      "y": 160.0,
+      "source": "manual_laser",
+      "evidence": {"frame": 1, "ref": "laser.json#/events/0"}
+    },
+    {
+      "hold_id": 1,
+      "contact_order": 1,
+      "display_t": 1.2,
+      "x": 50.0,
+      "y": 80.0,
+      "source": "manual_laser",
+      "evidence": {"frame": 6, "ref": "laser.json#/events/1"}
+    }
+  ]
+}

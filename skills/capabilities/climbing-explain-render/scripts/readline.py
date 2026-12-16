@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
 """Render a grey read-the-route segment; only reveal holds keep source colour.
 
-Inputs are the climbing-grip-contact holds/reveal contracts and one media
- description from climbing-media-prep. The three outputs are the MP4, its
-measured ``.meta.json`` and an ``.audit.json``. Validation precedes decoding;
+Inputs are the climbing-grip-contact holds/reveal contracts, an optional
+climbing_readline_events_v1 display-event document, and one media description
+from climbing-media-prep. The three outputs are the MP4, its measured
+``.meta.json`` and an ``.audit.json``. Validation precedes decoding;
 failures leave none of those outputs behind.
 """
 import argparse
@@ -108,6 +109,64 @@ def validate_reveal(holds, reveal, media, start, end, width):
     return allowed, hold_map, events
 
 
+def prepare_display_events(document, reveal_events, start, end):
+    contact_by_hold = {int(event["hold_id"]): event for event in reveal_events}
+    if document is None:
+        return "laser", [{
+            "hold_id": int(event["hold_id"]),
+            "contact_order": int(event["order"]),
+            "display_t": float(event["t"]),
+            "x": float(event["x"]), "y": float(event["y"]),
+            "source": "legacy_reveal",
+            "evidence": {"reveal_order": int(event["order"]),
+                         "contact_t": float(event["t"])},
+        } for event in reveal_events], [], None
+
+    events = []
+    seen = set()
+    previous_t = None
+    for raw in document["events"]:
+        hold_id = int(raw["hold_id"])
+        contact = contact_by_hold.get(hold_id)
+        if contact is None:
+            raise ValueError("展示事件不在正式 reveal 中: %s" % hold_id)
+        if hold_id in seen:
+            raise ValueError("展示事件重复: %s" % hold_id)
+        seen.add(hold_id)
+        if int(raw["contact_order"]) != int(contact["order"]):
+            raise ValueError("展示事件 contact_order 与 reveal 不一致: %s" % hold_id)
+        display_t = float(raw["display_t"])
+        if not math.isfinite(display_t) or display_t < start or display_t >= end:
+            raise ValueError("展示事件 display_t 落在入出点之外: %s" % hold_id)
+        if previous_t is not None and display_t < previous_t:
+            raise ValueError("展示事件必须按 display_t 不减排序")
+        previous_t = display_t
+        x, y = float(raw["x"]), float(raw["y"])
+        if not math.isfinite(x) or not math.isfinite(y):
+            raise ValueError("展示事件坐标必须是有限数: %s" % hold_id)
+        events.append({
+            "hold_id": hold_id, "contact_order": int(contact["order"]),
+            "display_t": display_t, "x": x, "y": y,
+            "source": raw["source"], "evidence": dict(raw["evidence"]),
+        })
+    missing = [{"hold_id": int(event["hold_id"]),
+                "contact_order": int(event["order"]),
+                "reason": "no_laser_event"}
+               for event in reveal_events if int(event["hold_id"]) not in seen]
+    if not events:
+        reason = "no_usable_laser_events"
+        return "numbered", [{
+            "hold_id": int(event["hold_id"]),
+            "contact_order": int(event["order"]),
+            "display_t": float(event["t"]),
+            "x": float(event["x"]), "y": float(event["y"]),
+            "source": "contact_order",
+            "evidence": {"reason": reason, "reveal_order": int(event["order"]),
+                         "contact_t": float(event["t"])},
+        } for event in reveal_events], [], reason
+    return "laser", events, missing, None
+
+
 def hold_asset(hold, source_size, output_size):
     """Make one hold's soft colour mask in an output-sized bounding box."""
     src_w, src_h = source_size
@@ -151,15 +210,15 @@ def grey_base(source, lut):
 
 
 def laser_position(t, events):
-    """Follow the confirmed reveal sequence; never visit an off-route hold."""
-    first_t = float(events[0]["t"])
-    last_t = float(events[-1]["t"])
+    """Follow display events without changing their contact numbering."""
+    first_t = float(events[0]["display_t"])
+    last_t = float(events[-1]["display_t"])
     if t < first_t - 0.25 or t > last_t + 0.65:
         return None
     if t <= first_t:
         return float(events[0]["x"]), float(events[0]["y"])
     for left, right in zip(events, events[1:]):
-        t0, t1 = float(left["t"]), float(right["t"])
+        t0, t1 = float(left["display_t"]), float(right["display_t"])
         if t <= t1:
             ratio = 0.0 if t1 == t0 else (t - t0) / (t1 - t0)
             ratio = min(1.0, max(0.0, ratio))
@@ -192,7 +251,7 @@ def highlight(frame, source, asset, event, dt, output_size):
         cx, cy = (x0 + x1) // 2, (y0 + y1) // 2
         cv2.circle(frame, (cx, cy), int(8 + dt * 60), (240, 225, 140), 1, cv2.LINE_AA)
     if dt >= 0.18:
-        label = "%02d" % int(event["order"])
+        label = "%02d" % int(event["contact_order"])
         tx = int(np.clip((x0 + x1) // 2 - 14, 30, output_size[0] - 58))
         ty = y0 - 28 if y0 > 45 else min(output_size[1] - 30, y1 + 4)
         cv2.rectangle(frame, (tx, ty), (tx + 34, ty + 22), (9, 30, 44), -1)
@@ -202,12 +261,12 @@ def highlight(frame, source, asset, event, dt, output_size):
 
 
 def audit_encoded_pixels(encoded_path, source_path, start, start_frame, frame_count, fps,
-                         output_size, hold_map, allowed, assets, events):
+                         output_size, hold_map, allowed, assets, events, mode):
     """Actually decode encoded/source frames and measure colour inside hold masks."""
-    first_event_t = float(events[0]["t"])
+    first_event_t = float(events[0]["display_t"])
     after_event = int(math.ceil((first_event_t - start + 0.70) * fps))
     if after_event >= frame_count:
-        raise RuntimeError("编码后像素审计需要至少一个激光事件后帧")
+        raise RuntimeError("编码后像素审计需要至少一个展示事件后帧")
     sample_indices = [0, after_event]
     samples = [{"frame": index, "t": round(start + index / fps, 6), "after_event": bool(index)}
                for index in sample_indices]
@@ -223,7 +282,7 @@ def audit_encoded_pixels(encoded_path, source_path, start, start_frame, frame_co
             if not (ok_encoded and ok_source):
                 raise RuntimeError("编码后像素审计抽帧失败: %s" % index)
             source_size = (source_frame.shape[1], source_frame.shape[0])
-            laser = laser_position(start + index / fps, events)
+            laser = laser_position(start + index / fps, events) if mode == "laser" else None
 
             def core_for(asset, x0, y0):
                 core = cv2.erode(asset["mask"], np.ones((3, 3), dtype=np.uint8))
@@ -264,9 +323,11 @@ def audit_encoded_pixels(encoded_path, source_path, start, start_frame, frame_co
     if bad_grey or bad_colour:
         raise RuntimeError("编码后像素审计失败: 旁线灰度=%s, reveal保色=%s" % (
             bad_grey[:3], bad_colour[:3]))
-    method = ("encoded MP4 decode + source decode; first frame and first-event +0.70s frame; "
-              "eroded GRIP masks excluding the active laser disk; off-route mean HSV saturation <= 36; "
-              "reveal median per-channel absolute error <= 28")
+    overlay_exclusion = ("excluding the active laser disk" if mode == "laser"
+                         else "numbered mode without a laser disk")
+    method = ("encoded MP4 decode + source decode; first frame and first-display-event +0.70s frame; "
+              "eroded GRIP masks %s; off-route mean HSV saturation <= 36; "
+              "reveal median per-channel absolute error <= 28" % overlay_exclusion)
     return {"sample_frames": samples, "method": method,
             "off_route_results": off_route_results, "reveal_results": reveal_results}
 
@@ -278,8 +339,14 @@ def render(args):
     validate_contract(media, "climbing-media-prep", "media_description.schema.json", "媒体描述")
     validate_contract(holds, "climbing-grip-contact", "holds.schema.json", "holds")
     validate_contract(reveal, "climbing-grip-contact", "reveal.schema.json", "reveal")
-    allowed, hold_map, events = validate_reveal(
+    allowed, hold_map, contact_events = validate_reveal(
         holds, reveal, media, args.start, args.end, args.width)
+    display_document = load_json(args.events) if args.events is not None else None
+    if display_document is not None:
+        validate_contract(display_document, "climbing-explain-render",
+                          "readline_events.schema.json", "读线展示事件")
+    mode, events, missing_events, fallback_reason = prepare_display_events(
+        display_document, contact_events, args.start, args.end)
     source_path = Path(media["path"])
     if not source_path.is_file():
         raise ValueError("媒体描述指向的源片不存在: %s" % source_path)
@@ -343,10 +410,10 @@ def render(args):
                 restore_colour(frame, source, assets[hold_id])
             t = args.start + index / fps
             for event in events:
-                dt = t - float(event["t"])
+                dt = t - float(event["display_t"])
                 if dt >= 0:
                     highlight(frame, source, assets[int(event["hold_id"])], event, dt, output_size)
-            point = laser_position(t, events)
+            point = laser_position(t, events) if mode == "laser" else None
             if point is not None:
                 lx = int(round(point[0] * out_w / src_w))
                 ly = int(round(point[1] * out_h / src_h))
@@ -370,7 +437,7 @@ def render(args):
             raise RuntimeError("编码帧数或帧率与实测渲染不一致: %s/%s" % (actual_frames, actual_fps))
         pixel_audit = audit_encoded_pixels(
             temp_video, source_path, args.start, start_frame, actual_frames, actual_fps,
-            output_size, hold_map, allowed, assets, events)
+            output_size, hold_map, allowed, assets, events, mode)
         duration = actual_frames / actual_fps
         output_media = {
             "path": str(out), "sha256": sha256_file(temp_video),
@@ -384,14 +451,17 @@ def render(args):
             "size": [out_w, out_h],
             "reveal_hold_ids": sorted(allowed),
             "baseline_hold_ids": sorted(allowed),
-            "events": [{"order": int(event["order"]), "hold_id": int(event["hold_id"]),
-                        "t": float(event["t"]), "x": float(event["x"]),
-                        "y": float(event["y"])} for event in events],
-            "baseline_policy": "全部 reveal 岩点从首帧保留源片本色；激光只跟随 reveal 事件。",
+            "mode": mode,
+            "events": events,
+            "missing_events": missing_events,
+            "fallback_reason": fallback_reason,
+            "baseline_policy": "全部 reveal 岩点从首帧保留源片本色；编号来自 contact_order，激光与高亮只跟随 display_t。",
         }
         off_route = sorted(set(hold_map) - allowed)
         audit = {
             "schema": AUDIT_SCHEMA, "status": "ok", "passed": True,
+            "mode": mode, "missing_events": missing_events,
+            "fallback_reason": fallback_reason,
             "reveal_count": len(allowed), "render_event_count": len(events),
             "off_route_hold_ids": off_route,
             "checks": [
@@ -435,6 +505,8 @@ def build_parser():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--holds", required=True, type=Path)
     parser.add_argument("--reveal", required=True, type=Path)
+    parser.add_argument("--events", type=Path,
+                        help="climbing_readline_events_v1；省略时保留旧 reveal 展示语义")
     parser.add_argument("--media", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--start", type=float, default=0.0)

@@ -2,14 +2,29 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "climbing-explain-render/contracts/readline_audit.schema.json",
   "title": "读线段审计",
-  "description": "读线段交集、基线原色与实际编码帧数的审计；只有全部检查通过才写出 passed=true。",
+  "description": "读线段交集、基线原色、实际编码帧数、展示模式与缺漏/回退原因的审计；只有全部检查通过才写出 passed=true。",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema", "status", "passed", "reveal_count", "render_event_count", "off_route_hold_ids", "checks"],
+  "required": ["schema", "status", "passed", "mode", "missing_events", "fallback_reason", "reveal_count", "render_event_count", "off_route_hold_ids", "checks"],
   "properties": {
     "schema": {"const": "climbing_readline_audit_v1"},
     "status": {"const": "ok"},
     "passed": {"const": true},
+    "mode": {"enum": ["laser", "numbered"]},
+    "missing_events": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["hold_id", "contact_order", "reason"],
+        "properties": {
+          "hold_id": {"type": "integer", "minimum": 0},
+          "contact_order": {"type": "integer", "minimum": 1},
+          "reason": {"type": "string", "minLength": 1}
+        }
+      }
+    },
+    "fallback_reason": {"type": ["string", "null"], "minLength": 1},
     "reveal_count": {"type": "integer", "minimum": 1},
     "render_event_count": {"type": "integer", "minimum": 1},
     "off_route_hold_ids": {

@@ -12,6 +12,7 @@ class ReadlineEntryBoundaryTests(unittest.TestCase):
         self.assertFalse((SKILL / "scripts" / "readline.py").exists())
         self.assertFalse((SKILL / "contracts" / "readline_meta.schema.json").exists())
         self.assertFalse((SKILL / "contracts" / "readline_audit.schema.json").exists())
+        self.assertFalse((SKILL / "contracts" / "readline_events.schema.json").exists())
         self.assertTrue((SKILL / "scripts" / "build_plan.py").is_file())
 
 

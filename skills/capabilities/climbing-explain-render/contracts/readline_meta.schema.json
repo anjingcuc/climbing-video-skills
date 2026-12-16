@@ -2,10 +2,10 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "climbing-explain-render/contracts/readline_meta.schema.json",
   "title": "读线段渲染记录",
-  "description": "readline.py 的实测输出：源媒体描述、渲染后媒体描述、帧数与 reveal 边界。媒体描述沿用 climbing-media-prep 的六字段，不新增媒体字段。",
+  "description": "readline.py 的实测输出：源媒体描述、渲染后媒体描述、帧数、reveal 边界、laser/numbered 模式、展示事件及缺漏/回退原因。媒体描述沿用 climbing-media-prep 的六字段，模式记录在 meta 顶层。",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema", "source", "media", "start", "end", "frames", "fps", "duration_s", "size", "reveal_hold_ids", "baseline_hold_ids", "events", "baseline_policy"],
+  "required": ["schema", "source", "media", "start", "end", "frames", "fps", "duration_s", "size", "reveal_hold_ids", "baseline_hold_ids", "mode", "events", "missing_events", "fallback_reason", "baseline_policy"],
   "properties": {
     "schema": {"const": "climbing_readline_meta_v1"},
     "source": {"$ref": "../../climbing-media-prep/contracts/media_description.schema.json"},
@@ -18,11 +18,17 @@
     "size": {"$ref": "#/$defs/size"},
     "reveal_hold_ids": {"$ref": "#/$defs/holdIds"},
     "baseline_hold_ids": {"$ref": "#/$defs/holdIds"},
+    "mode": {"enum": ["laser", "numbered"]},
     "events": {
       "type": "array",
       "minItems": 1,
       "items": {"$ref": "#/$defs/event"}
     },
+    "missing_events": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/missingEvent"}
+    },
+    "fallback_reason": {"type": ["string", "null"], "minLength": 1},
     "baseline_policy": {"type": "string", "minLength": 1}
   },
   "$defs": {
@@ -42,13 +48,25 @@
     "event": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["order", "hold_id", "t", "x", "y"],
+      "required": ["hold_id", "contact_order", "display_t", "x", "y", "source", "evidence"],
       "properties": {
-        "order": {"type": "integer", "minimum": 1},
         "hold_id": {"type": "integer", "minimum": 0},
-        "t": {"type": "number", "minimum": 0},
+        "contact_order": {"type": "integer", "minimum": 1},
+        "display_t": {"type": "number", "minimum": 0},
         "x": {"type": "number"},
-        "y": {"type": "number"}
+        "y": {"type": "number"},
+        "source": {"type": "string", "minLength": 1},
+        "evidence": {"type": "object", "minProperties": 1, "additionalProperties": true}
+      }
+    },
+    "missingEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hold_id", "contact_order", "reason"],
+      "properties": {
+        "hold_id": {"type": "integer", "minimum": 0},
+        "contact_order": {"type": "integer", "minimum": 1},
+        "reason": {"type": "string", "minLength": 1}
       }
     }
   }
