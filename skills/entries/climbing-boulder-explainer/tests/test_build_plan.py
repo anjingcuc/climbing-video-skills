@@ -53,12 +53,14 @@ class BuildPlanCliTest(unittest.TestCase):
 
     def add_explain(self):
         segment = self.project / "segments" / "crux_raise"
-        segment.mkdir(parents=True)
+        segment.mkdir(parents=True, exist_ok=True)
         (segment / "cues.json").write_text("[]", encoding="utf-8")
+        (segment / "final.mp4").write_bytes(b"guarded-crux")
+        digest = hashlib.sha256((segment / "final.mp4").read_bytes()).hexdigest()
         (segment / "meta.json").write_text(json.dumps({
             "schema": "climbing_explain_segment_v1", "crux_id": "crux_raise",
             "branch": "real", "style": "boulder", "timing": "flow",
-            "video": {"path": "final.mp4", "sha256": "1" * 64, "duration": 3.0,
+            "video": {"path": "final.mp4", "sha256": digest, "duration": 3.0,
                       "width": 1080, "height": 1920, "fps": 30.0},
             "beats": "beats.json", "tokens": {"schema": "climbing_design_tokens_v1", "tiles": "top-right"},
             "hyperframes": {"version": "0.8.6"}, "source_time_monotonic": True,
@@ -66,6 +68,10 @@ class BuildPlanCliTest(unittest.TestCase):
                                            "out_t1": 3, "src_t0": 40, "src_t1": 41.5, "speed": 0.5}],
             "citation": "通用生物力学",
         }), encoding="utf-8")
+        fixture = REPO / "skills" / "capabilities" / "climbing-explain-render" / "tests" / "fixtures" / "occlusion_audit.valid.json"
+        audit = json.loads(fixture.read_text(encoding="utf-8"))
+        audit.update({"segment": "crux_raise", "video_sha256": digest})
+        (segment / "occlusion_audit.json").write_text(json.dumps(audit), encoding="utf-8")
         return {"id": "crux_raise", "after": "theme", "directory": "segments/crux_raise",
                 "captions": "segments/crux_raise/cues.json", "role": "explain"}
 
@@ -118,6 +124,32 @@ class BuildPlanCliTest(unittest.TestCase):
         self.assertEqual(plan["breaths"], {"v01": str(self.project / "subs" / "transcript.json")})
         self.assertEqual(len(plan["captions"]), 2)
 
+    def test_ready_explain_requires_complete_matching_occlusion_audit(self):
+        for case in ("missing", "failed", "incomplete", "wrong_video_sha"):
+            with self.subTest(case=case):
+                document = self.document()
+                segment = self.project / "segments" / "crux_raise"
+                final_before = (segment / "final.mp4").read_bytes()
+                audit_path = segment / "occlusion_audit.json"
+                audit = json.loads(audit_path.read_text(encoding="utf-8"))
+                if case == "missing":
+                    audit_path.unlink()
+                else:
+                    if case == "failed":
+                        audit["passed"] = False
+                    elif case == "incomplete":
+                        del audit["samples"]
+                    else:
+                        audit["video_sha256"] = "f" * 64
+                    audit_path.write_text(json.dumps(audit), encoding="utf-8")
+                self.output.unlink(missing_ok=True)
+
+                result = self.run_cli(document)
+
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertFalse(self.output.exists())
+                self.assertEqual((segment / "final.mp4").read_bytes(), final_before)
+
     def test_layered_overlay_exposes_only_hud_to_editable_track(self):
         overlay = json.loads(self.overlay.read_text(encoding="utf-8"))
         clip = overlay["clips"][0]
@@ -157,13 +189,22 @@ class BuildPlanCliTest(unittest.TestCase):
 
     def make_derived_source(self):
         derived = self.project / "derived" / "main.mp4"
-        derived.parent.mkdir(parents=True)
+        derived.parent.mkdir(parents=True, exist_ok=True)
         derived.write_bytes(b"guarded-main")
         digest = hashlib.sha256(derived.read_bytes()).hexdigest()
         descriptor = {"path": str(derived.resolve()), "sha256": digest,
                       "duration": 90.0, "width": 1080, "height": 1920, "fps": 30.0}
         (derived.parent / "media.json").write_text(json.dumps(descriptor), encoding="utf-8")
-        audit = {"passed": True, "decode": {"complete": True}, "video_sha256": digest}
+        fixture = REPO / "skills" / "capabilities" / "climbing-explain-render" / "tests" / "fixtures" / "occlusion_audit.valid.json"
+        audit = json.loads(fixture.read_text(encoding="utf-8"))
+        for key in ("segment", "camera_mode", "rendered_sha256"):
+            del audit[key]
+        audit.update({
+            "mode": "main", "video_sha256": digest,
+            "derived_from": {"path": str(self.media), "sha256": "0" * 64},
+            "derivative": {"path": str(derived.resolve()), "sha256": digest},
+            "wall_frame_sha256": "4" * 64, "seg_weights_sha256": "5" * 64,
+        })
         (derived.parent / "occlusion_audit.json").write_text(json.dumps(audit), encoding="utf-8")
         document = self.document()
         document["sources"][0]["media"] = "derived/media.json"
@@ -177,6 +218,52 @@ class BuildPlanCliTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         plan = json.loads(self.output.read_text(encoding="utf-8"))
         self.assertEqual(plan["sources"][0]["media"], descriptor)
+
+    def test_guard_derived_media_requires_complete_producer_audit_contract(self):
+        document, derived, _descriptor, audit = self.make_derived_source()
+        incomplete = dict(audit)
+        del incomplete["encoded"]
+        (derived.parent / "occlusion_audit.json").write_text(json.dumps(incomplete), encoding="utf-8")
+
+        result = self.run_cli(document)
+
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("occlusion_audit", result.stdout + result.stderr)
+        self.assertFalse(self.output.exists())
+
+    def test_guard_derived_media_description_is_detected_by_contract_not_suffix(self):
+        document, derived, descriptor, _audit = self.make_derived_source()
+        descriptor_path = derived.parent / "media.descriptor"
+        descriptor_path.write_text(json.dumps(descriptor), encoding="utf-8")
+        document["sources"][0]["media"] = "derived/media.descriptor"
+
+        result = self.run_cli(document)
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        plan = json.loads(self.output.read_text(encoding="utf-8"))
+        self.assertEqual(plan["sources"][0]["media"], descriptor)
+
+    def test_guard_derived_read_failures_return_two(self):
+        for case in ("missing_descriptor", "malformed_descriptor", "missing_audit", "malformed_audit"):
+            with self.subTest(case=case):
+                document, derived, _descriptor, _audit = self.make_derived_source()
+                descriptor_path = derived.parent / "media.json"
+                audit_path = derived.parent / "occlusion_audit.json"
+                if case == "missing_descriptor":
+                    descriptor_path.unlink()
+                elif case == "malformed_descriptor":
+                    descriptor_path.write_text("{not-json", encoding="utf-8")
+                elif case == "missing_audit":
+                    audit_path.unlink()
+                else:
+                    audit_path.write_text("{not-json", encoding="utf-8")
+                self.output.unlink(missing_ok=True)
+
+                result = self.run_cli(document)
+
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+                self.assertFalse(self.output.exists())
 
     def test_guard_derived_media_rejects_missing_failed_or_self_written_audit(self):
         document, derived, _descriptor, audit = self.make_derived_source()
@@ -211,10 +298,15 @@ class BuildPlanCliTest(unittest.TestCase):
         installed = self.project / "installed"
         installed_skill = installed / "climbing-boulder-explainer"
         shutil.copytree(SKILL, installed_skill, ignore=shutil.ignore_patterns("tests", "__pycache__"))
-        producer_contract = installed / "climbing-media-prep" / "contracts" / "media_description.schema.json"
-        producer_contract.parent.mkdir(parents=True)
-        shutil.copyfile(REPO / "skills" / "capabilities" / "climbing-media-prep" /
-                        "contracts" / "media_description.schema.json", producer_contract)
+        for producer, contract in (
+            ("climbing-media-prep", "media_description.schema.json"),
+            ("climbing-explain-render", "occlusion_audit.schema.json"),
+            ("climbing-explain-render", "segment.schema.json"),
+        ):
+            producer_contract = installed / producer / "contracts" / contract
+            producer_contract.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(REPO / "skills" / "capabilities" / producer /
+                            "contracts" / contract, producer_contract)
 
         result = subprocess.run([
             sys.executable, str(installed_skill / "scripts" / "build_plan.py"), str(self.input),
@@ -224,6 +316,32 @@ class BuildPlanCliTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         plan = json.loads(self.output.read_text(encoding="utf-8"))
         self.assertEqual(plan["sources"][0]["media"], descriptor)
+
+    def test_installed_copy_returns_two_for_derived_audit_read_failure(self):
+        document, derived, _descriptor, _audit = self.make_derived_source()
+        self.input.write_text(json.dumps(document), encoding="utf-8")
+        installed = self.project / "installed-failure"
+        installed_skill = installed / "climbing-boulder-explainer"
+        shutil.copytree(SKILL, installed_skill, ignore=shutil.ignore_patterns("tests", "__pycache__"))
+        for producer, contract in (
+            ("climbing-media-prep", "media_description.schema.json"),
+            ("climbing-explain-render", "occlusion_audit.schema.json"),
+            ("climbing-explain-render", "segment.schema.json"),
+        ):
+            target = installed / producer / "contracts" / contract
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(REPO / "skills" / "capabilities" / producer /
+                            "contracts" / contract, target)
+        (derived.parent / "occlusion_audit.json").write_text("{not-json", encoding="utf-8")
+
+        result = subprocess.run([
+            sys.executable, str(installed_skill / "scripts" / "build_plan.py"), str(self.input),
+            "--project", str(self.project), "--output", str(self.output),
+        ], capture_output=True, text=True)
+
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertFalse(self.output.exists())
 
     def test_null_tail_is_preserved_and_hook_does_not_repeat_annotations(self):
         document = self.document()

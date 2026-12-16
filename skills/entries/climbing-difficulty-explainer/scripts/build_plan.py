@@ -58,6 +58,23 @@ def validate_contract(document, producer, schema_name, label):
         raise UpstreamError("%s 不符合 %s：%s" % (label, schema_name, errors[0]))
 
 
+def ready_occlusion_audit(path, mode, actual_sha256, segment=None):
+    audit = load_json(path)
+    validate_contract(audit, "climbing-explain-render", "occlusion_audit.schema.json",
+                      "Guard 防遮挡实测审计")
+    if audit.get("mode") != mode:
+        raise UpstreamError("Guard 审计的 mode 不是 %s：%s" % (mode, path))
+    if segment is not None and audit.get("segment") != segment:
+        raise UpstreamError("Guard 难点审计的 segment 与清单 id 不一致：%s" % path)
+    if audit.get("passed") is not True:
+        raise UpstreamError("Guard 防遮挡实测审计未通过：%s" % path)
+    if audit["decode"]["complete"] is not True:
+        raise UpstreamError("Guard 派生媒体没有完整解码记录：%s" % path)
+    if audit.get("video_sha256") != actual_sha256:
+        raise UpstreamError("Guard 防遮挡实测审计的 video_sha256 与实际媒体不一致：%s" % path)
+    return audit
+
+
 def resolve(path, project):
     path = Path(path)
     if not path.is_absolute():
@@ -204,7 +221,7 @@ def annotation_overlay(segments, clips, source_map):
 
 def identity_source(direction, project):
     media_reference = resolve(direction["source"]["media"], project)
-    if media_reference.suffix.lower() == ".json":
+    if contracts.optional_json_document(media_reference) is not None:
         source = described_source(
             {"id": direction["source"]["id"], "media": direction["source"]["media"]},
             "source", project)
@@ -212,14 +229,8 @@ def identity_source(direction, project):
         actual_sha256 = file_sha256(media_path)
         if source["media"]["sha256"] != actual_sha256:
             raise UpstreamError("Guard 派生主片的 sha256 与媒体描述不一致")
-        audit_path = media_reference.parent / "occlusion_audit.json"
-        audit = load_json(audit_path)
-        if audit.get("passed") is not True:
-            raise UpstreamError("Guard 防遮挡实测审计未通过：%s" % audit_path)
-        if not isinstance(audit.get("decode"), dict) or audit["decode"].get("complete") is not True:
-            raise UpstreamError("Guard 派生主片没有完整解码记录：%s" % audit_path)
-        if audit.get("video_sha256") != actual_sha256:
-            raise UpstreamError("Guard 防遮挡实测审计的 video_sha256 与实际派生主片不一致")
+        ready_occlusion_audit(media_reference.parent / "occlusion_audit.json",
+                              "main", actual_sha256)
         return source
     records = load_json(project / "assets" / "identity.json")
     if not isinstance(records, list):
@@ -244,20 +255,70 @@ def described_source(entry, kind, project):
     return {"id": entry["id"], "kind": kind, "media": descriptor}
 
 
+def readline_source(readline, project):
+    source = described_source({"id": READLINE_ID, "media": readline["media"]},
+                              "explain", project)
+    media_path = Path(source["media"]["path"]).resolve()
+    if media_path.name != "final.mp4":
+        raise UpstreamError("读线媒体描述必须指向 final.mp4：%s" % media_path)
+    actual_sha256 = file_sha256(media_path)
+    if source["media"]["sha256"] != actual_sha256:
+        raise UpstreamError("读线 final.mp4 的 sha256 与媒体描述不一致：%s" % media_path)
+    meta_path = media_path.with_suffix(".meta.json")
+    meta = load_json(meta_path)
+    validate_contract(meta, "climbing-explain-render", "readline_meta.schema.json", "读线 meta")
+    meta_media = dict(meta["media"])
+    meta_media["path"] = str(Path(meta_media["path"]).resolve())
+    if meta_media != source["media"]:
+        raise UpstreamError("读线 final.meta.json 与媒体描述不一致：%s" % meta_path)
+    audit_path = media_path.with_suffix(".audit.json")
+    audit = load_json(audit_path)
+    validate_contract(audit, "climbing-explain-render", "readline_audit.schema.json", "读线审计")
+    if audit.get("mode") != meta.get("mode"):
+        raise UpstreamError("读线 meta 与 audit 的 mode 不一致：%s" % audit_path)
+    return source, meta["mode"]
+
+
+def crux_source(entry, project):
+    source = described_source(entry, "explain", project)
+    media_path = Path(source["media"]["path"]).resolve()
+    segment = resolve(Path("segments") / entry["id"], project)
+    expected_media = segment / "final.mp4"
+    if os.path.normcase(os.path.normpath(str(media_path))) != os.path.normcase(
+            os.path.normpath(str(expected_media))):
+        raise UpstreamError("难点精讲段必须引用 segments/%s/final.mp4：%s" % (entry["id"], media_path))
+    actual_sha256 = file_sha256(media_path)
+    if source["media"]["sha256"] != actual_sha256:
+        raise UpstreamError("难点精讲段的 sha256 与媒体描述不一致：%s" % media_path)
+    meta_path = segment / "meta.json"
+    meta = load_json(meta_path)
+    validate_contract(meta, "climbing-explain-render", "segment.schema.json", "难点精讲段 meta")
+    if meta.get("crux_id") != entry["id"] or meta["video"].get("path") != "final.mp4":
+        raise UpstreamError("难点精讲段 meta 的 crux_id/video.path 与清单不一致：%s" % meta_path)
+    if dict(meta["video"], path=str(media_path)) != source["media"]:
+        raise UpstreamError("难点精讲段 meta 与媒体描述不一致：%s" % meta_path)
+    ready_occlusion_audit(segment / "occlusion_audit.json", "crux", actual_sha256,
+                          segment=entry["id"])
+    return source
+
+
 def assemble(direction, project):
     source = identity_source(direction, project)
     clips = read_overlay_clips(direction, project)
     readline = direction["readline"]
-    readline_entry = {"id": READLINE_ID, "media": readline["media"]}
-    readline_source = described_source(readline_entry, "explain", project)
-    explain_sources = [described_source(entry, "explain", project)
+    readline_ready, readline_mode = readline_source(readline, project)
+    declared_mode = readline.get("mode")
+    if declared_mode is not None and declared_mode != readline_mode:
+        raise DirectionError("读线清单 mode=%s 与 final.meta.json 的 mode=%s 冲突" %
+                             (declared_mode, readline_mode))
+    explain_sources = [crux_source(entry, project)
                        for entry in direction.get("explains", [])]
-    sources = [source, readline_source] + explain_sources
+    sources = [source, readline_ready] + explain_sources
     source_map = {entry["id"]: entry for entry in sources}
 
     readline_segment = {"id": READLINE_ID, "src": READLINE_ID,
                         "in": readline["in"], "out": readline["out"],
-                        "role": "%s_readline" % readline.get("mode", "laser"),
+                        "role": "%s_readline" % readline_mode,
                         "speed": readline.get("speed", 1)}
     body_segments = []
     body_chapters = []
@@ -271,7 +332,11 @@ def assemble(direction, project):
         body_chapters.append({"id": chapter["id"], "title": chapter["title"],
                               "short": chapter.get("short", chapter["title"]),
                               "segment_ids": ids})
-    default_readline_title = "编号读线" if readline.get("mode", "laser") == "numbered" else "激光读线"
+    default_readline_title = "编号读线" if readline_mode == "numbered" else "激光读线"
+    declared_title = readline.get("title")
+    if declared_title in {"激光读线", "编号读线"} and declared_title != default_readline_title:
+        raise DirectionError("读线标题「%s」与 final.meta.json 的 mode=%s 冲突" %
+                             (declared_title, readline_mode))
     readline_chapter = {"id": READLINE_ID, "title": readline.get("title", default_readline_title),
                         "short": readline.get("short", "读线"), "segment_ids": [READLINE_ID]}
     segments = [readline_segment] + body_segments

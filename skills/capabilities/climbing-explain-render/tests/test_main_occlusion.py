@@ -179,6 +179,9 @@ class MainOcclusionCliTest(unittest.TestCase):
         self.assertGreater(int(hud_region[2]), int(hud_region[1]) + 60, hud_region)
 
         audit = json.loads(audit_path.read_text(encoding="utf-8"))
+        audit_schema = json.loads((SKILL / "contracts" / "occlusion_audit.schema.json")
+                                  .read_text(encoding="utf-8"))
+        jsonschema.Draft202012Validator(audit_schema).validate(audit)
         self.assertTrue(audit["passed"])
         self.assertEqual(audit["video_sha256"], media["sha256"])
         self.assertEqual(audit["source_sha256"], sha256(self.video))
@@ -324,6 +327,20 @@ class CruxOcclusionCliTest(unittest.TestCase):
         self.fake_modules = self.root / "fake_modules"
         self.fake_modules.mkdir()
         (self.fake_modules / "ultralytics.py").write_text(FAKE_YOLO, encoding="utf-8")
+        self.write_boulder_data()
+
+    def write_boulder_data(self, **updates):
+        boulder = {
+            "cam_dx": None, "cards": [],
+            "layout": {"margin_x": 48, "card_y": 44, "card_h": 120,
+                       "row_y": 230, "row_h": 48, "speed_pill_w": 360},
+            "principle": None, "speed_pill": False,
+            "contacts": [{"t0": 0.0, "t1": 0.6, "n": 3}], "arrows": [],
+        }
+        boulder.update(updates)
+        (self.segment / "data.js").write_text(
+            "window.__EXPL = " + json.dumps({"top_offset": 0, "boulder": boulder}) + ";",
+            encoding="utf-8")
 
     def tearDown(self):
         self.temp.cleanup()
@@ -342,6 +359,9 @@ class CruxOcclusionCliTest(unittest.TestCase):
 
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         audit = json.loads((self.segment / "occlusion_audit.json").read_text(encoding="utf-8"))
+        audit_schema = json.loads((SKILL / "contracts" / "occlusion_audit.schema.json")
+                                  .read_text(encoding="utf-8"))
+        jsonschema.Draft202012Validator(audit_schema).validate(audit)
         self.assertEqual(audit["construction"]["frames"], 3)
         self.assertEqual(audit["encoded"]["decoded_frames"], 3)
         self.assertTrue(audit["decode"]["complete"])
@@ -362,20 +382,69 @@ class CruxOcclusionCliTest(unittest.TestCase):
         self.assertTrue(ok)
         self.assertTrue(all(frame[800, 450].astype(int) > 130))
 
+    def test_crux_rejects_missing_boulder_hud_data_instead_of_empty_success(self):
+        (self.segment / "data.js").write_text(
+            "window.__EXPL = " + json.dumps({"top_offset": 0}) + ";", encoding="utf-8")
+        final_before = (self.segment / "final.mp4").read_bytes()
+
+        result = self.run_crux()
+
+        self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+        self.assertEqual((self.segment / "final.mp4").read_bytes(), final_before)
+        audit = json.loads((self.segment / "occlusion_audit.json").read_text(encoding="utf-8"))
+        self.assertFalse(audit["passed"])
+        self.assertEqual(audit["construction"]["hud_status"], "unknown")
+        self.assertTrue(audit["construction"]["hud_missing_reason"])
+        self.assertEqual(audit["construction"]["hud_windows"], [])
+
+    def test_crux_audits_cards_pills_principle_and_every_arrow_label_position(self):
+        arrow = {
+            "id": 0, "beat": "step1", "kind": "force", "label": "发力",
+            "label_w": 200, "label_h": 54, "home": [450, 700], "moves": [],
+            "t0": 0.0, "t1": 0.6, "f0": 0, "light": 0.0, "vis": [0, 2],
+            "s": [[[300, 700], [350, 700]], [[300, 700], [350, 700]],
+                  [[300, 700], [350, 700]]],
+        }
+        cases = {
+            "card:hook": {
+                "cards": [{"role": "hook", "t0": 0.0, "t1": 0.2, "w": 200}],
+                "layout": {"margin_x": 400, "card_y": 600, "card_h": 120,
+                           "row_y": 230, "row_h": 48, "speed_pill_w": 360},
+            },
+            "support": {
+                "layout": {"margin_x": 400, "card_y": 44, "card_h": 120,
+                           "row_y": 600, "row_h": 48, "speed_pill_w": 360},
+            },
+            "speed": {
+                "speed_pill": True,
+                "layout": {"margin_x": 400, "card_y": 44, "card_h": 120,
+                           "row_y": 600, "row_h": 48, "speed_pill_w": 360},
+            },
+            "principle": {
+                "principle": {"x": 400, "y": 600, "w": 200, "h": 500, "t0": 0.0},
+            },
+            "arrow_label:0": {"arrows": [arrow]},
+            "arrow_label:0:move": {
+                "arrows": [dict(arrow, home=[100, 100], moves=[[1, 2, 450, 700]])],
+            },
+        }
+        for prefix, updates in cases.items():
+            with self.subTest(prefix=prefix):
+                self.write_boulder_data(**updates)
+                result = self.run_crux()
+                self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+                audit = json.loads((self.segment / "occlusion_audit.json").read_text(encoding="utf-8"))
+                window = next((item for item in audit["construction"]["hud_windows"]
+                               if item["clip_id"].startswith(prefix)), None)
+                self.assertIsNotNone(window, audit["construction"]["hud_windows"])
+                self.assertGreater(window["max_hud_on_climber_px"], 0)
+                self.assertGreater(window["frames_with_overlap"], 0)
+
     def test_crux_failed_hud_audit_preserves_final_and_meta_and_returns_nonzero(self):
         final_before = (self.segment / "final.mp4").read_bytes()
         meta_before = (self.segment / "meta.json").read_bytes()
-        (self.segment / "data.js").write_text(
-            "window.__EXPL = " + json.dumps({
-                "top_offset": 0,
-                "boulder": {
-                    "cam_dx": None,
-                    "cards": [],
-                    "layout": {"margin_x": 48, "card_y": 44, "card_h": 120},
-                    "principle": {"x": 400, "y": 600, "w": 200, "h": 500, "t0": 0.0},
-                    "speed_pill": False,
-                },
-            }) + ";", encoding="utf-8")
+        self.write_boulder_data(
+            principle={"x": 400, "y": 600, "w": 200, "h": 500, "t0": 0.0})
 
         result = self.run_crux()
 

@@ -15,6 +15,7 @@ from referencing import Registry, Resource
 
 
 SKILL = Path(__file__).resolve().parents[1]
+REPO = SKILL.parents[2]
 SCRIPT = SKILL / "scripts" / "build_plan.py"
 
 
@@ -41,7 +42,7 @@ class BuildPlanCliTests(unittest.TestCase):
         for relative, data in (
             ("assets/source.mp4", b"source"),
             ("segments/readline/final.mp4", b"readline"),
-            ("segments/crux/final.mp4", b"crux"),
+            ("segments/crux_weight/final.mp4", b"crux"),
         ):
             path = self.project / relative
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -57,12 +58,55 @@ class BuildPlanCliTests(unittest.TestCase):
         }])
         write_json(self.project / "work" / "readline.media.json",
                    media(self.project / "segments" / "readline" / "final.mp4", 18.0))
-        write_json(self.project / "work" / "crux.media.json",
-                   media(self.project / "segments" / "crux" / "final.mp4", 22.467))
+        crux_path = self.project / "segments" / "crux_weight" / "final.mp4"
+        crux_media = media(crux_path, 22.467)
+        write_json(self.project / "work" / "crux.media.json", crux_media)
+        segment_fixture = REPO / "skills" / "capabilities" / "climbing-explain-render" / "tests" / "fixtures" / "segment.valid.json"
+        segment_meta = json.loads(segment_fixture.read_text(encoding="utf-8"))
+        segment_meta["crux_id"] = "crux_weight"
+        segment_meta["video"] = dict(crux_media, path="final.mp4")
+        write_json(crux_path.parent / "meta.json", segment_meta)
+        audit_fixture = REPO / "skills" / "capabilities" / "climbing-explain-render" / "tests" / "fixtures" / "occlusion_audit.valid.json"
+        crux_audit = json.loads(audit_fixture.read_text(encoding="utf-8"))
+        crux_audit.update({"segment": "crux_weight", "video_sha256": crux_media["sha256"]})
+        write_json(crux_path.parent / "occlusion_audit.json", crux_audit)
         write_json(self.project / "subs" / "cues.json", [])
         write_json(self.project / "subs" / "transcript.json", {"words": []})
         write_json(self.project / "work" / "readline.cues.json", [])
         write_json(self.project / "work" / "crux.cues.json", [])
+        readline_path = self.project / "segments" / "readline" / "final.mp4"
+        readline_media = media(readline_path, 18.0)
+        readline_meta = {
+            "schema": "climbing_readline_meta_v1", "source": source_media,
+            "media": readline_media, "start": 0.0, "end": 18.0,
+            "frames": 540, "fps": 30.0, "duration_s": 18.0, "size": [1080, 1920],
+            "reveal_hold_ids": [1], "baseline_hold_ids": [1], "mode": "laser",
+            "events": [{"hold_id": 1, "contact_order": 1, "display_t": 0.2,
+                        "x": 100.0, "y": 100.0, "source": "manual_laser",
+                        "evidence": {"frame": 6}}],
+            "missing_events": [], "fallback_reason": None,
+            "baseline_policy": "reveal 岩点保色，编号来自接触顺序。",
+        }
+        write_json(readline_path.with_suffix(".meta.json"), readline_meta)
+        sample_frames = [{"frame": 0, "t": 0.0, "after_event": False},
+                         {"frame": 6, "t": 0.2, "after_event": True}]
+        readline_audit = {
+            "schema": "climbing_readline_audit_v1", "status": "ok", "passed": True,
+            "mode": "laser", "missing_events": [], "fallback_reason": None,
+            "reveal_count": 1, "render_event_count": 1, "off_route_hold_ids": [],
+            "checks": [
+                {"gate": "baseline_equals_reveal_set", "status": "pass"},
+                {"gate": "events_within_reveal_set", "status": "pass"},
+                {"gate": "encoded_frames_and_fps_measured", "status": "pass",
+                 "frames": 540, "fps": 30.0},
+                {"gate": "off_route_kept_grey", "status": "pass", "hold_ids": [],
+                 "sample_frames": sample_frames, "method": "encoded-hsv", "results": []},
+                {"gate": "reveal_kept_source_colour", "status": "pass", "hold_ids": [1],
+                 "sample_frames": sample_frames, "method": "encoded-rgb",
+                 "results": [{"frame": 6, "hold_id": 1, "median_abs_channel_error": 0.0}]},
+            ],
+        }
+        write_json(readline_path.with_suffix(".audit.json"), readline_audit)
         self.direction_path = self.project / "draft" / "difficulty.json"
         self.direction = {
             "schema": "climbing_difficulty_direction_v1",
@@ -106,6 +150,24 @@ class BuildPlanCliTests(unittest.TestCase):
         env = dict(os.environ)
         env["PYTHONDONTWRITEBYTECODE"] = "1"
         return subprocess.run(argv, capture_output=True, text=True, env=env, check=False)
+
+    def set_readline_mode(self, mode):
+        final = self.project / "segments" / "readline" / "final.mp4"
+        meta_path = final.with_suffix(".meta.json")
+        audit_path = final.with_suffix(".audit.json")
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        audit = json.loads(audit_path.read_text(encoding="utf-8"))
+        meta["mode"] = mode
+        audit["mode"] = mode
+        fallback = "no_usable_laser_events" if mode == "numbered" else None
+        meta["fallback_reason"] = fallback
+        audit["fallback_reason"] = fallback
+        if mode == "numbered":
+            meta["events"][0]["source"] = "contact_order"
+        else:
+            meta["events"][0]["source"] = "manual_laser"
+        write_json(meta_path, meta)
+        write_json(audit_path, audit)
 
     def test_readline_is_a_required_default_opening_chapter(self):
         del self.direction["readline"]
@@ -181,8 +243,36 @@ class BuildPlanCliTests(unittest.TestCase):
                     self.assertEqual(image.size, (1080, 1920))
                     self.assertEqual(image.getpixel((540, 1000)), (0, 0, 0, 0))
 
-    def test_numbered_readline_mode_controls_role_and_default_title(self):
-        self.direction["readline"]["mode"] = "numbered"
+    def test_crux_explains_require_ready_matching_occlusion_audit(self):
+        segment = self.project / "segments" / "crux_weight"
+        audit_path = segment / "occlusion_audit.json"
+        valid = json.loads(audit_path.read_text(encoding="utf-8"))
+        final_before = (segment / "final.mp4").read_bytes()
+        for case in ("missing", "failed", "incomplete", "wrong_video_sha"):
+            with self.subTest(case=case):
+                self.plan_path.unlink(missing_ok=True)
+                candidate = json.loads(json.dumps(valid))
+                if case == "missing":
+                    audit_path.unlink()
+                else:
+                    if case == "failed":
+                        candidate["passed"] = False
+                    elif case == "incomplete":
+                        del candidate["decode"]
+                    else:
+                        candidate["video_sha256"] = "f" * 64
+                    write_json(audit_path, candidate)
+
+                result = self.run_cli()
+
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertFalse(self.plan_path.exists())
+                self.assertEqual((segment / "final.mp4").read_bytes(), final_before)
+                if case == "missing":
+                    write_json(audit_path, valid)
+
+    def test_omitted_direction_mode_uses_numbered_final_meta(self):
+        self.set_readline_mode("numbered")
         del self.direction["readline"]["title"]
         write_json(self.direction_path, self.direction)
 
@@ -193,6 +283,53 @@ class BuildPlanCliTests(unittest.TestCase):
         self.assertEqual(plan["segments"][0]["role"], "numbered_readline")
         self.assertEqual(plan["chapters"][0]["title"], "编号读线")
         self.assertEqual(plan["chapters"][0]["short"], "读线")
+
+    def test_readline_rejects_direction_mode_and_canonical_title_conflicts(self):
+        self.set_readline_mode("numbered")
+        for case in ("mode", "title"):
+            with self.subTest(case=case):
+                self.plan_path.unlink(missing_ok=True)
+                self.direction["readline"].pop("mode", None)
+                if case == "mode":
+                    self.direction["readline"]["mode"] = "laser"
+                    self.direction["readline"].pop("title", None)
+                else:
+                    self.direction["readline"]["title"] = "激光读线"
+                write_json(self.direction_path, self.direction)
+
+                result = self.run_cli()
+
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertFalse(self.plan_path.exists())
+
+    def test_readline_requires_final_meta_and_independent_matching_audit(self):
+        final = self.project / "segments" / "readline" / "final.mp4"
+        meta_path = final.with_suffix(".meta.json")
+        audit_path = final.with_suffix(".audit.json")
+        valid_meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        valid_audit = json.loads(audit_path.read_text(encoding="utf-8"))
+        for case in ("missing_meta", "missing_audit", "audit_mode", "audit_failed"):
+            with self.subTest(case=case):
+                self.plan_path.unlink(missing_ok=True)
+                self.set_readline_mode("laser")
+                audit = json.loads(audit_path.read_text(encoding="utf-8"))
+                if case == "missing_meta":
+                    meta_path.unlink()
+                elif case == "missing_audit":
+                    audit_path.unlink()
+                else:
+                    if case == "audit_mode":
+                        audit["mode"] = "numbered"
+                    else:
+                        audit["passed"] = False
+                    write_json(audit_path, audit)
+
+                result = self.run_cli()
+                write_json(meta_path, valid_meta)
+                write_json(audit_path, valid_audit)
+
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertFalse(self.plan_path.exists())
 
     def test_boulder_overlay_splits_main_segments_without_splitting_chapters(self):
         image_path = self.project / "draft" / "assets" / "annotation.png"
@@ -237,8 +374,17 @@ class BuildPlanCliTests(unittest.TestCase):
         derived.write_bytes(b"guarded-main")
         derived_media = media(derived, 223.29)
         write_json(self.project / "derived" / "media.json", derived_media)
-        audit = {"passed": True, "decode": {"complete": True},
-                 "video_sha256": derived_media["sha256"]}
+        fixture = REPO / "skills" / "capabilities" / "climbing-explain-render" / "tests" / "fixtures" / "occlusion_audit.valid.json"
+        audit = json.loads(fixture.read_text(encoding="utf-8"))
+        for key in ("segment", "camera_mode", "rendered_sha256"):
+            del audit[key]
+        audit.update({
+            "mode": "main", "video_sha256": derived_media["sha256"],
+            "derived_from": {"path": str(self.project / "assets" / "source.mp4"),
+                             "sha256": sha(self.project / "assets" / "source.mp4")},
+            "derivative": {"path": str(derived.resolve()), "sha256": derived_media["sha256"]},
+            "wall_frame_sha256": "4" * 64, "seg_weights_sha256": "5" * 64,
+        })
         write_json(self.project / "derived" / "occlusion_audit.json", audit)
         self.direction["source"]["media"] = "derived/media.json"
         write_json(self.direction_path, self.direction)
@@ -246,6 +392,33 @@ class BuildPlanCliTests(unittest.TestCase):
 
     def test_source_can_use_guard_derived_media_description(self):
         _derived, derived_media, _audit = self.make_derived_source()
+
+        result = self.run_cli()
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        plan = json.loads(self.plan_path.read_text(encoding="utf-8"))
+        source = next(source for source in plan["sources"] if source["id"] == "source")
+        self.assertEqual(source["media"], derived_media)
+
+    def test_guard_derived_media_requires_complete_producer_audit_contract(self):
+        derived, _derived_media, audit = self.make_derived_source()
+        incomplete = dict(audit)
+        del incomplete["construction"]
+        write_json(derived.parent / "occlusion_audit.json", incomplete)
+
+        result = self.run_cli()
+
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("occlusion_audit", result.stdout + result.stderr)
+        self.assertFalse(self.plan_path.exists())
+        self.assertFalse(self.assets_dir.exists())
+
+    def test_guard_derived_media_description_is_detected_by_contract_not_suffix(self):
+        derived, derived_media, _audit = self.make_derived_source()
+        descriptor_path = derived.parent / "media.descriptor"
+        write_json(descriptor_path, derived_media)
+        self.direction["source"]["media"] = "derived/media.descriptor"
+        write_json(self.direction_path, self.direction)
 
         result = self.run_cli()
 

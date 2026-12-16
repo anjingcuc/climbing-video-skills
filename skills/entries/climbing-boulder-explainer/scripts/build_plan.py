@@ -22,6 +22,10 @@ class PlanError(ValueError):
     """清单不合规或上游引用彼此矛盾。"""
 
 
+class UpstreamReadError(OSError):
+    """上游产物或安装契约读取失败。"""
+
+
 def resolve(path, project):
     path = Path(path)
     if not path.is_absolute():
@@ -29,11 +33,12 @@ def resolve(path, project):
     return Path(os.path.abspath(str(path)))
 
 
-def load_json(path, what):
+def load_json(path, what, upstream=False):
     try:
         return json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
-        raise PlanError("%s 读不了 %s：%s" % (what, path, exc))
+        error = UpstreamReadError if upstream else PlanError
+        raise error("%s 读不了 %s：%s" % (what, path, exc))
 
 
 def validate_schema(doc, name):
@@ -102,14 +107,66 @@ def producer_schema_path(producer, schema_name):
     ]
     path = next((candidate for candidate in candidates if candidate.is_file()), None)
     if path is None:
-        raise PlanError("找不到 %s 的契约 schema %s" % (producer, schema_name))
+        raise UpstreamReadError("找不到 %s 的契约 schema %s" % (producer, schema_name))
     return path
 
 
-def derived_media(path):
+def validate_producer(document, producer, schema_name, label):
     import jsonschema
 
-    descriptor = load_json(path, "Guard 派生媒体描述")
+    schema = load_json(producer_schema_path(producer, schema_name), "生产者契约", upstream=True)
+    errors = sorted(jsonschema.Draft202012Validator(schema).iter_errors(document),
+                    key=lambda e: list(e.absolute_path))
+    if errors:
+        raise PlanError("%s 不符合 %s：%s" % (label, schema_name, errors[0].message))
+
+
+def optional_json_document(path, what):
+    try:
+        raw = Path(path).read_bytes()
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise UpstreamReadError("%s 读不了 %s：%s" % (what, path, exc))
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    if not text.lstrip().startswith(("{", "[")):
+        return None
+    return load_json(path, what, upstream=True)
+
+
+def file_sha256(path):
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def ready_occlusion_audit(path, mode, actual_sha256, segment=None):
+    audit = load_json(path, "Guard 防遮挡实测审计", upstream=True)
+    validate_producer(audit, "climbing-explain-render", "occlusion_audit.schema.json",
+                      "Guard 防遮挡实测审计")
+    if audit.get("mode") != mode:
+        raise PlanError("Guard 审计的 mode 不是 %s：%s" % (mode, path))
+    if segment is not None and audit.get("segment") != segment:
+        raise PlanError("Guard 难点审计的 segment 与清单 id 不一致：%s" % path)
+    if audit.get("passed") is not True:
+        raise PlanError("Guard 防遮挡实测审计未通过：%s" % path)
+    if audit["decode"]["complete"] is not True:
+        raise PlanError("Guard 派生媒体没有完整解码记录：%s" % path)
+    if audit.get("video_sha256") != actual_sha256:
+        raise PlanError("Guard 防遮挡实测审计的 video_sha256 与实际媒体不一致：%s" % path)
+    return audit
+
+
+def derived_media(path, descriptor=None):
+    import jsonschema
+
+    descriptor = descriptor if descriptor is not None else load_json(
+        path, "Guard 派生媒体描述", upstream=True)
     schema_path = producer_schema_path("climbing-media-prep", "media_description.schema.json")
     schema = load_json(schema_path, "媒体描述契约")
     errors = sorted(jsonschema.Draft202012Validator(schema).iter_errors(descriptor),
@@ -118,21 +175,11 @@ def derived_media(path):
         raise PlanError("%s 不符合媒体描述契约：%s" % (path, errors[0].message))
     media_path = Path(descriptor["path"])
     if not media_path.is_file():
-        raise PlanError("Guard 派生主片不存在：%s" % media_path)
-    digest = hashlib.sha256()
-    with media_path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1 << 20), b""):
-            digest.update(chunk)
-    actual_sha256 = digest.hexdigest()
+        raise UpstreamReadError("Guard 派生主片不存在：%s" % media_path)
+    actual_sha256 = file_sha256(media_path)
     if descriptor["sha256"] != actual_sha256:
         raise PlanError("Guard 派生主片的 sha256 与媒体描述不一致：%s" % media_path)
-    audit = load_json(path.parent / "occlusion_audit.json", "Guard 防遮挡实测审计")
-    if audit.get("passed") is not True:
-        raise PlanError("Guard 防遮挡实测审计未通过：%s" % path.parent / "occlusion_audit.json")
-    if not isinstance(audit.get("decode"), dict) or audit["decode"].get("complete") is not True:
-        raise PlanError("Guard 派生主片没有完整解码记录：%s" % path.parent / "occlusion_audit.json")
-    if audit.get("video_sha256") != actual_sha256:
-        raise PlanError("Guard 防遮挡实测审计的 video_sha256 与实际派生主片不一致：%s" % media_path)
+    ready_occlusion_audit(path.parent / "occlusion_audit.json", "main", actual_sha256)
     return descriptor
 
 
@@ -140,10 +187,16 @@ def source_entries(doc, records, project):
     entries = []
     for source in doc["sources"]:
         media_path = resolve(source["media"], project)
-        if media_path.suffix.lower() == ".json":
-            media = derived_media(media_path)
+        described = optional_json_document(media_path, "源片媒体描述")
+        if described is not None:
+            media = derived_media(media_path, described)
         else:
-            record = identity_for(records, source["media"], project)
+            try:
+                record = identity_for(records, source["media"], project)
+            except PlanError:
+                if not media_path.exists():
+                    raise UpstreamReadError("源片媒体或媒体描述读不了：%s" % media_path)
+                raise
             media = dict(record["media"])
         subs = resolve(source["subs"], project)
         for name in ("cues.json", "transcript.json"):
@@ -159,6 +212,7 @@ def read_explain(explain, project):
     directory = resolve(explain["directory"], project)
     meta_path = directory / "meta.json"
     meta = load_json(meta_path, "讲解段 meta")
+    validate_producer(meta, "climbing-explain-render", "segment.schema.json", "讲解段 meta")
     if meta.get("schema") != "climbing_explain_segment_v1":
         raise PlanError("%s 不是 ready 的 climbing_explain_segment_v1" % meta_path)
     if meta.get("crux_id") != explain["id"]:
@@ -169,7 +223,15 @@ def read_explain(explain, project):
     video = dict(meta.get("video") or {})
     if video.get("path") != "final.mp4":
         raise PlanError("%s 的 video.path 不是 final.mp4" % meta_path)
-    video["path"] = str(directory / "final.mp4")
+    final_path = directory / "final.mp4"
+    if not final_path.is_file():
+        raise PlanError("讲解段 final.mp4 不存在：%s" % final_path)
+    actual_sha256 = file_sha256(final_path)
+    if video.get("sha256") != actual_sha256:
+        raise PlanError("讲解段 meta 的 sha256 与 final.mp4 不一致：%s" % meta_path)
+    ready_occlusion_audit(directory / "occlusion_audit.json", "crux", actual_sha256,
+                          segment=explain["id"])
+    video["path"] = str(final_path)
     captions = resolve(explain["captions"], project)
     if not captions.is_file():
         raise PlanError("讲解段字幕不存在：%s" % captions)

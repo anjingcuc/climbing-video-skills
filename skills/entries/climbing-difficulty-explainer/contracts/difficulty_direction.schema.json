@@ -53,7 +53,7 @@
         "speed": {"type": "number", "exclusiveMinimum": 0},
         "mode": {
           "enum": ["laser", "numbered"],
-          "description": "读线展示模式；省略时按旧清单兼容为 laser。laser 只含实测展示事件，numbered 用于零可用激光事件的接触编号回退。"
+          "description": "可选的读线展示模式声明；省略时由 final.meta.json 的 mode 决定。显式值或激光/编号标题与 meta 冲突时拒绝装配。laser 只含实测展示事件，numbered 用于零可用激光事件的接触编号回退。"
         },
         "title": {"type": "string", "minLength": 1},
         "short": {"type": "string", "minLength": 1}
@@ -65,7 +65,7 @@
       "required": ["id", "media", "captions"],
       "properties": {
         "id": {"$ref": "#/$defs/id"},
-        "media": {"$ref": "#/$defs/path", "description": "讲解段 final.mp4 的媒体描述 JSON。"},
+        "media": {"$ref": "#/$defs/path", "description": "segments/<id>/final.mp4 的媒体描述 JSON；装配还核验同目录 ready meta.json 与 occlusion_audit.json。"},
         "captions": {"$ref": "#/$defs/path"}
       }
     },

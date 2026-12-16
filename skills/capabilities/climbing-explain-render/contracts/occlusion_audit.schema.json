@@ -1,0 +1,163 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "climbing-explain-render/contracts/occlusion_audit.schema.json",
+  "title": "防遮挡实测审计",
+  "description": "climber_occlusion.py main/crux 的构造、编码、逐窗 HUD、抽帧与完整解码证据。passed=true 必须同时具有完整解码和已测量 HUD；失败审计仍保留同一结构。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "mode", "passed", "frames", "source_sha256", "video_sha256", "wall_overlay_on_climber_px", "method", "construction", "encoded", "decode", "samples"],
+  "properties": {
+    "schema": {"const": "climbing_occlusion_audit_v1"},
+    "mode": {"enum": ["main", "crux"]},
+    "passed": {"type": "boolean"},
+    "segment": {"type": "string", "minLength": 1},
+    "camera_mode": {"enum": ["static", "track"]},
+    "frames": {"type": "integer", "minimum": 0},
+    "source_sha256": {"$ref": "#/$defs/sha256"},
+    "rendered_sha256": {"$ref": "#/$defs/sha256"},
+    "derived_from": {"$ref": "#/$defs/mediaIdentity"},
+    "derivative": {"$ref": "#/$defs/mediaIdentity"},
+    "wall_frame_sha256": {"$ref": "#/$defs/sha256"},
+    "seg_weights_sha256": {"$ref": "#/$defs/sha256"},
+    "video_sha256": {"$ref": "#/$defs/sha256"},
+    "wall_overlay_on_climber_px": {"type": "integer", "minimum": 0},
+    "method": {"type": "string", "minLength": 1},
+    "construction": {"$ref": "#/$defs/construction"},
+    "encoded": {"$ref": "#/$defs/encoded"},
+    "decode": {"$ref": "#/$defs/decode"},
+    "samples": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/sample"}
+    }
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"mode": {"const": "main"}}, "required": ["mode"]},
+      "then": {"required": ["derived_from", "derivative", "wall_frame_sha256", "seg_weights_sha256"]}
+    },
+    {
+      "if": {"properties": {"mode": {"const": "crux"}}, "required": ["mode"]},
+      "then": {"required": ["segment", "camera_mode", "rendered_sha256"]}
+    },
+    {
+      "if": {"properties": {"passed": {"const": true}}, "required": ["passed"]},
+      "then": {
+        "properties": {
+          "decode": {"properties": {"complete": {"const": true}}},
+          "construction": {
+            "properties": {
+              "hud_status": {"const": "measured"},
+              "hud_missing_reason": {"type": "null"}
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "mediaIdentity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "rect": {
+      "type": "array",
+      "prefixItems": [
+        {"type": "number"}, {"type": "number"},
+        {"type": "number"}, {"type": "number"}
+      ],
+      "items": false,
+      "minItems": 4,
+      "maxItems": 4
+    },
+    "hudWindow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clip_id", "t0", "t1", "rect", "frames_with_overlap", "total_hud_on_climber_px", "max_hud_on_climber_px", "max_frame"],
+      "properties": {
+        "clip_id": {"type": "string", "minLength": 1},
+        "t0": {"type": "number", "minimum": 0},
+        "t1": {"type": "number", "exclusiveMinimum": 0},
+        "rect": {"$ref": "#/$defs/rect"},
+        "frames_with_overlap": {"type": "integer", "minimum": 0},
+        "total_hud_on_climber_px": {"type": "integer", "minimum": 0},
+        "max_hud_on_climber_px": {"type": "integer", "minimum": 0},
+        "max_frame": {"type": ["integer", "null"], "minimum": 0}
+      }
+    },
+    "construction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["frames", "wall_overlay_on_climber_px", "max_wall_overlay_on_climber_px", "hud_status", "hud_missing_reason", "hud_windows", "max_hud_on_climber_px"],
+      "properties": {
+        "frames": {"type": "integer", "minimum": 0},
+        "wall_overlay_on_climber_px": {"type": "integer", "minimum": 0},
+        "max_wall_overlay_on_climber_px": {"type": "integer", "minimum": 0},
+        "hud_status": {"enum": ["measured", "unknown"]},
+        "hud_missing_reason": {"type": ["string", "null"], "minLength": 1},
+        "hud_windows": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/hudWindow"}
+        },
+        "max_hud_on_climber_px": {"type": "integer", "minimum": 0}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"hud_status": {"const": "measured"}}, "required": ["hud_status"]},
+          "then": {"properties": {"hud_missing_reason": {"type": "null"}}}
+        },
+        {
+          "if": {"properties": {"hud_status": {"const": "unknown"}}, "required": ["hud_status"]},
+          "then": {"properties": {"hud_missing_reason": {"type": "string", "minLength": 1}}}
+        }
+      ]
+    },
+    "encoded": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["decoded_frames", "sampled_frames", "measurement_scope", "pixel_difference_threshold", "wall_overlay_on_climber_px", "max_wall_overlay_on_climber_px"],
+      "properties": {
+        "decoded_frames": {"type": "integer", "minimum": 0},
+        "sampled_frames": {"type": "integer", "minimum": 1},
+        "measurement_scope": {"const": "sampled_frames"},
+        "pixel_difference_threshold": {"type": "integer", "minimum": 0},
+        "wall_overlay_on_climber_px": {"type": "integer", "minimum": 0},
+        "max_wall_overlay_on_climber_px": {"type": "integer", "minimum": 0}
+      }
+    },
+    "decode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["expected_frames", "frames", "width", "height", "fps", "complete"],
+      "properties": {
+        "expected_frames": {"type": "integer", "minimum": 0},
+        "frames": {"type": "integer", "minimum": 0},
+        "width": {"type": "integer", "exclusiveMinimum": 0},
+        "height": {"type": "integer", "exclusiveMinimum": 0},
+        "fps": {"type": "number", "exclusiveMinimum": 0},
+        "complete": {"type": "boolean"}
+      }
+    },
+    "sample": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["frame", "t", "source_path", "constructed_path", "encoded_path", "climber_mask_path", "wall_mask_path", "wall_overlay_on_climber_px"],
+      "properties": {
+        "frame": {"type": "integer", "minimum": 0},
+        "t": {"type": "number", "minimum": 0},
+        "source_path": {"type": "string", "minLength": 1},
+        "constructed_path": {"type": "string", "minLength": 1},
+        "encoded_path": {"type": "string", "minLength": 1},
+        "climber_mask_path": {"type": "string", "minLength": 1},
+        "wall_mask_path": {"type": "string", "minLength": 1},
+        "wall_overlay_on_climber_px": {"type": ["integer", "null"], "minimum": 0}
+      }
+    }
+  }
+}

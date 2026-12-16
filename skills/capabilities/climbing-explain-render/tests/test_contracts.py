@@ -89,6 +89,31 @@ class AnalysisContractTests(unittest.TestCase):
             validate_json(segment, SKILL / "contracts" / "segment.schema.json")
 
 
+class OcclusionAuditContractTests(unittest.TestCase):
+    def test_valid_and_invalid_occlusion_audit_fixtures(self):
+        schema = SKILL / "contracts" / "occlusion_audit.schema.json"
+        validate_json(load_json(FIXTURES / "occlusion_audit.valid.json"), schema)
+        with self.assertRaises(jsonschema.ValidationError):
+            validate_json(load_json(FIXTURES / "occlusion_audit.invalid.json"), schema)
+
+    def test_occlusion_audit_requires_complete_evidence_structure(self):
+        schema = SKILL / "contracts" / "occlusion_audit.schema.json"
+        valid = load_json(FIXTURES / "occlusion_audit.valid.json")
+        mutations = (
+            ("passed", "yes"),
+            ("video_sha256", "not-a-sha256"),
+            ("decode", {"complete": "yes"}),
+            ("construction", {"hud_windows": []}),
+            ("encoded", {"decoded_frames": 3}),
+            ("samples", []),
+        )
+        for key, value in mutations:
+            with self.subTest(key=key), self.assertRaises(jsonschema.ValidationError):
+                invalid = copy.deepcopy(valid)
+                invalid[key] = value
+                validate_json(invalid, schema)
+
+
 class UpstreamFixtureTests(unittest.TestCase):
     def test_pose_contract_fixtures(self):
         schema = CAPS / "climbing-pose-tracking" / "contracts" / "biomech.schema.json"

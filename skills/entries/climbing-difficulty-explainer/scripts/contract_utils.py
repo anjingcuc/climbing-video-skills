@@ -18,6 +18,22 @@ def load_json(path):
         raise ContractError("JSON 读不了 %s：%s" % (path, exc))
 
 
+def optional_json_document(path):
+    try:
+        raw = Path(path).read_bytes()
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise ContractError("输入读不了 %s：%s" % (path, exc))
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    if not text.lstrip().startswith(("{", "[")):
+        return None
+    return load_json(path)
+
+
 def producer_schema(script, producer, schema_name):
     script = Path(script).resolve()
     candidates = [
