@@ -229,7 +229,8 @@ def assemble(direction, project):
 
     readline_segment = {"id": READLINE_ID, "src": READLINE_ID,
                         "in": readline["in"], "out": readline["out"],
-                        "role": "laser_readline", "speed": readline.get("speed", 1)}
+                        "role": "%s_readline" % readline.get("mode", "laser"),
+                        "speed": readline.get("speed", 1)}
     body_segments = []
     body_chapters = []
     compacted = []
@@ -242,7 +243,8 @@ def assemble(direction, project):
         body_chapters.append({"id": chapter["id"], "title": chapter["title"],
                               "short": chapter.get("short", chapter["title"]),
                               "segment_ids": ids})
-    readline_chapter = {"id": READLINE_ID, "title": readline.get("title", "激光读线"),
+    default_readline_title = "编号读线" if readline.get("mode", "laser") == "numbered" else "激光读线"
+    readline_chapter = {"id": READLINE_ID, "title": readline.get("title", default_readline_title),
                         "short": readline.get("short", "读线"), "segment_ids": [READLINE_ID]}
     segments = [readline_segment] + body_segments
     chapters = [readline_chapter] + body_chapters

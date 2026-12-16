@@ -1,0 +1,13 @@
+{
+  "schema": "climbing_readline_events_v1",
+  "events": [
+    {
+      "hold_id": 2,
+      "contact_order": 2,
+      "x": 110.0,
+      "y": 160.0,
+      "source": "manual_laser",
+      "evidence": {"frame": 1}
+    }
+  ]
+}

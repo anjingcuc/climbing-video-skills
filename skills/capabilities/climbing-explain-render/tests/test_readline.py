@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Public-CLI tests for the read-the-route segment renderer."""
 import hashlib
+import copy
 import json
 from pathlib import Path
 import shutil
@@ -125,6 +126,188 @@ class ReadlineCliTests(unittest.TestCase):
             *extra,
         ]
         return subprocess.run(argv, capture_output=True, text=True, check=False)
+
+    def use_two_hold_reveal(self):
+        reveal = json.loads(self.reveal_path.read_text(encoding="utf-8"))
+        first = reveal["events"][0]
+        reveal["counts"] = {"candidates": 2, "contacted": 2, "reveal": 2}
+        reveal["reveal_hold_ids"] = [1, 2]
+        reveal["events"].append({
+            "order": 2, "hold_id": 2, "t": 1.2, "t_end": 1.4,
+            "limbs": ["rh"], "n_frames": 1, "x": 110.0, "y": 160.0,
+            "bbox": [98.0, 148.0, 122.0, 172.0], "color_hex": "#e0e0e0",
+        })
+        reveal["unconfirmed_hold_ids"] = []
+        write_json(self.reveal_path, reveal)
+        return first
+
+    def write_display_events(self, events):
+        path = self.root / "readline_events.json"
+        write_json(path, {"schema": "climbing_readline_events_v1", "events": events})
+        return path
+
+    def test_laser_display_order_is_independent_of_contact_numbering(self):
+        self.use_two_hold_reveal()
+        events_path = self.write_display_events([
+            {"hold_id": 2, "contact_order": 2, "display_t": 0.2,
+             "x": 110.0, "y": 160.0, "source": "manual_laser",
+             "evidence": {"frame": 1, "ref": "laser.json#/events/0"}},
+            {"hold_id": 1, "contact_order": 1, "display_t": 1.2,
+             "x": 50.0, "y": 80.0, "source": "manual_laser",
+             "evidence": {"frame": 6, "ref": "laser.json#/events/1"}},
+        ])
+        reveal_before = self.reveal_path.read_bytes()
+
+        result = self.run_cli("--events", str(events_path), "--width", "160")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.reveal_path.read_bytes(), reveal_before)
+        meta = json.loads(self.out.with_suffix(".meta.json").read_text(encoding="utf-8"))
+        audit = json.loads(self.out.with_suffix(".audit.json").read_text(encoding="utf-8"))
+        self.assertEqual(meta["mode"], "laser")
+        self.assertEqual([event["hold_id"] for event in meta["events"]], [2, 1])
+        self.assertEqual([event["contact_order"] for event in meta["events"]], [2, 1])
+        self.assertEqual([event["display_t"] for event in meta["events"]], [0.2, 1.2])
+        self.assertEqual(meta["events"][0]["source"], "manual_laser")
+        self.assertEqual(meta["events"][0]["evidence"],
+                         {"frame": 1, "ref": "laser.json#/events/0"})
+        self.assertEqual(meta["missing_events"], [])
+        self.assertEqual(audit["mode"], "laser")
+        self.assertEqual(audit["missing_events"], [])
+
+        capture = cv2.VideoCapture(str(self.out))
+        ok, first_frame = capture.read()
+        capture.release()
+        self.assertTrue(ok)
+        laser = first_frame[160, 110].astype(int)
+        self.assertGreater(int(laser[0]), 120)
+        self.assertGreater(int(laser[1]), 200)
+        no_laser = first_frame[80, 50].astype(int)
+        self.assertLess(int(no_laser[0]), 100)
+
+    def test_zero_laser_events_fall_back_to_contact_numbered_highlights(self):
+        self.use_two_hold_reveal()
+        events_path = self.write_display_events([])
+
+        result = self.run_cli("--events", str(events_path), "--width", "160")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        meta = json.loads(self.out.with_suffix(".meta.json").read_text(encoding="utf-8"))
+        audit = json.loads(self.out.with_suffix(".audit.json").read_text(encoding="utf-8"))
+        self.assertEqual(meta["mode"], "numbered")
+        self.assertEqual(meta["fallback_reason"], "no_usable_laser_events")
+        self.assertEqual(audit["mode"], "numbered")
+        self.assertEqual(audit["fallback_reason"], "no_usable_laser_events")
+        self.assertEqual(meta["missing_events"], [])
+        self.assertEqual(audit["missing_events"], [])
+        self.assertEqual([event["hold_id"] for event in meta["events"]], [1, 2])
+        self.assertEqual([event["contact_order"] for event in meta["events"]], [1, 2])
+        self.assertEqual([event["display_t"] for event in meta["events"]], [0.2, 1.2])
+        self.assertEqual([event["source"] for event in meta["events"]],
+                         ["contact_order", "contact_order"])
+        self.assertEqual(meta["events"][0]["evidence"], {
+            "reason": "no_usable_laser_events", "reveal_order": 1, "contact_t": 0.2,
+        })
+
+        capture = cv2.VideoCapture(str(self.out))
+        ok, first_frame = capture.read()
+        capture.release()
+        self.assertTrue(ok)
+        no_laser = first_frame[80, 50].astype(int)
+        self.assertLess(int(no_laser[0]), 100)
+
+    def test_partial_laser_keeps_only_observed_events_and_audits_missing_holds(self):
+        self.use_two_hold_reveal()
+        events_path = self.write_display_events([
+            {"hold_id": 2, "contact_order": 2, "display_t": 0.2,
+             "x": 110.0, "y": 160.0, "source": "manual_laser",
+             "evidence": {"frame": 1, "ref": "laser.json#/events/0"}},
+        ])
+
+        result = self.run_cli("--events", str(events_path), "--width", "160")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        meta = json.loads(self.out.with_suffix(".meta.json").read_text(encoding="utf-8"))
+        audit = json.loads(self.out.with_suffix(".audit.json").read_text(encoding="utf-8"))
+        expected_missing = [{"hold_id": 1, "contact_order": 1, "reason": "no_laser_event"}]
+        self.assertEqual(meta["mode"], "laser")
+        self.assertIsNone(meta["fallback_reason"])
+        self.assertEqual(meta["missing_events"], expected_missing)
+        self.assertEqual(audit["missing_events"], expected_missing)
+        self.assertEqual(len(meta["events"]), 1)
+        self.assertEqual(meta["events"][0]["hold_id"], 2)
+        self.assertEqual(meta["events"][0]["contact_order"], 2)
+        self.assertEqual(audit["render_event_count"], 1)
+
+    def test_invalid_display_events_are_rejected_before_artifacts(self):
+        self.use_two_hold_reveal()
+
+        def valid_document():
+            return {"schema": "climbing_readline_events_v1", "events": [
+                {"hold_id": 2, "contact_order": 2, "display_t": 0.2,
+                 "x": 110.0, "y": 160.0, "source": "manual_laser",
+                 "evidence": {"frame": 1}},
+                {"hold_id": 1, "contact_order": 1, "display_t": 1.2,
+                 "x": 50.0, "y": 80.0, "source": "manual_laser",
+                 "evidence": {"frame": 6}},
+            ]}
+
+        cases = []
+        document = valid_document()
+        document["events"][0].pop("hold_id")
+        cases.append(("missing_hold", document, "hold_id"))
+        document = valid_document()
+        document["events"][0]["hold_id"] = 3
+        cases.append(("off_route_hold", document, "正式 reveal"))
+        document = valid_document()
+        document["events"].append(copy.deepcopy(document["events"][0]))
+        cases.append(("duplicate_hold", document, "重复"))
+        document = valid_document()
+        document["events"][0]["contact_order"] = 1
+        cases.append(("wrong_contact_order", document, "contact_order"))
+        document = valid_document()
+        document["events"][0]["display_t"] = 2.0
+        cases.append(("out_of_window", document, "入出点"))
+        document = valid_document()
+        document["events"][0]["display_t"] = 1.4
+        cases.append(("display_order", document, "display_t"))
+
+        for name, document, expected_error in cases:
+            with self.subTest(name=name):
+                path = self.root / ("%s.json" % name)
+                write_json(path, document)
+                result = self.run_cli("--events", str(path), "--width", "160")
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn(expected_error, result.stderr)
+                self.assertFalse(self.out.exists())
+                self.assertFalse(self.out.with_suffix(".meta.json").exists())
+                self.assertFalse(self.out.with_suffix(".audit.json").exists())
+
+    def test_non_contiguous_reveal_contact_order_is_still_rejected(self):
+        self.use_two_hold_reveal()
+        reveal = json.loads(self.reveal_path.read_text(encoding="utf-8"))
+        reveal["events"][0]["order"] = 2
+        write_json(self.reveal_path, reveal)
+        events_path = self.write_display_events([])
+
+        result = self.run_cli("--events", str(events_path), "--width", "160")
+
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("连续编号", result.stderr)
+        self.assertFalse(self.out.exists())
+        self.assertFalse(self.out.with_suffix(".meta.json").exists())
+        self.assertFalse(self.out.with_suffix(".audit.json").exists())
+
+    def test_readline_event_contract_fixtures(self):
+        schema = json.loads((SKILL / "contracts" / "readline_events.schema.json")
+                            .read_text(encoding="utf-8"))
+        valid = json.loads((SKILL / "tests" / "fixtures" / "readline_events.valid.json")
+                           .read_text(encoding="utf-8"))
+        invalid = json.loads((SKILL / "tests" / "fixtures" / "readline_events.invalid.json")
+                             .read_text(encoding="utf-8"))
+        jsonschema.Draft202012Validator(schema).validate(valid)
+        with self.assertRaises(jsonschema.ValidationError):
+            jsonschema.Draft202012Validator(schema).validate(invalid)
 
     def test_off_route_event_is_rejected_before_any_artifact_is_written(self):
         reveal = json.loads(self.reveal_path.read_text(encoding="utf-8"))

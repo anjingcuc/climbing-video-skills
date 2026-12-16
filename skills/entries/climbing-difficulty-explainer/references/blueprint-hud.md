@@ -10,13 +10,13 @@
 |---|---|
 | `route_id` / `series` | 线路身份与给人看的系列名 |
 | `source` | 原始源片 id、本地副本路径、本片 `cues.json` 与 `transcript.json`；副本必须在 `assets/identity.json` 有核对通过的记录 |
-| `readline` | **必填首章**：读线媒体描述 JSON、字幕 JSON（无口播用空数组）、入出点、可选 speed / title / short |
+| `readline` | **必填首章**：读线媒体描述 JSON、字幕 JSON（无口播用空数组）、入出点、`mode=laser|numbered`、可选 speed / title / short |
 | `explains` | 可选难点精讲段：id、final.mp4 的媒体描述 JSON、段自带字幕 |
 | `overlay_plan` | 可选：climbing-boulder-explainer 的已对齐标注叠加计划；只切分并标注 source 的 main 段，原章节与进度分宽不变；不足 0.4 s 的标注切片自动合并并记入 plan notes |
 | `chapters` | 读线之后的章节与时间线段；`main/replay/hook` 只引用 source，`explain/review` 只引用 explains 中的段 |
 | `explain_subtitle_y` | 可选讲解段字幕线偏移，原样交给章节计划 |
 
-读线、源片、讲解段的媒体描述 JSON 都是 climbing-media-prep `probe` 的 stdout 落盘；源片本身例外：直接取身份记录内嵌的 `media`，不重复探测。`out:null` 用到该源尾；speed 缺省 1。id `readline` 保留给读线源、首章与首段，其它条目不得占用。未使用讲解段、重复 id、未知引用、越界窗口与短于 0.4 s 的段都会拒绝。
+读线、源片、讲解段的媒体描述 JSON 都是 climbing-media-prep `probe` 的 stdout 落盘；源片本身例外：直接取身份记录内嵌的 `media`，不重复探测。`readline.mode` 必须复制读线 meta 的实际模式：laser 对应 `laser_readline` 与默认标题“激光读线”，numbered 对应 `numbered_readline` 与“编号读线”；旧清单省略 mode 时按 laser 兼容。`out:null` 用到该源尾；speed 缺省 1。id `readline` 保留给读线源、首章与首段，其它条目不得占用。未使用讲解段、重复 id、未知引用、越界窗口与短于 0.4 s 的段都会拒绝。
 
 ```bash
 python scripts/build_plan.py <项目>/draft/difficulty.json \

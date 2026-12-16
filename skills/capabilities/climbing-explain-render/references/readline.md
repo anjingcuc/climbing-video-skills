@@ -1,6 +1,6 @@
 # 读线段规则
 
-何时读：在 climbing-explain-render 内运行或修改 `scripts/readline.py`，审读线段的 reveal、meta、audit，或排查旁线显色时。难度入口只按技能名调用本能力并消费这里的契约。
+何时读：在 climbing-explain-render 内运行或修改 `scripts/readline.py`，编写 `climbing_readline_events_v1`，审读线段的 reveal、meta、audit，或排查旁线显色时。难度入口只按技能名调用本能力并消费这里的契约。
 
 ## 输入与边界
 
@@ -8,32 +8,37 @@
 python scripts/readline.py \
   --holds <项目>/holds/holds.json \
   --reveal <项目>/holds/reveal.json \
+  [--events <项目>/holds/readline_events.json] \
   --media <项目>/work/source.media.json \
   --out <项目>/segments/readline/final.mp4 \
   [--start 0] --end <读线结束秒> [--width 1080] [--ffmpeg ffmpeg]
 ```
 
-- `holds` 与 `reveal` 是 climbing-grip-contact 的当前线路产物；`media` 是 climbing-media-prep 的六字段媒体描述。脚本按生产者的 schema 校验，不 import 这些技能。
+- `holds` 与 `reveal` 是 climbing-grip-contact 的当前线路产物；`media` 是 climbing-media-prep 的六字段媒体描述。脚本按生产者的 schema 校验，不 import 这些技能，也不改写 holds / reveal / contacts。
+- `--events` 是本技能的 `climbing_readline_events_v1`。每条实测事件包含 `hold_id/contact_order/display_t/x/y/source/evidence`；`contact_order` 复制对应 reveal 事件的 `order`，`display_t` 只描述展示时刻，`source/evidence` 记录观测来源与帧号或清单一类可追溯引用。事件按 `display_t` 不减排列，岩点不能重复，`contact_order` 必须与 reveal 一致。
+- 省略 `--events` 保留旧输入兼容：沿用历史 reveal 展示时序，meta 中事件来源标为 `legacy_reveal`。新读线应显式传事件契约；空 `events` 表示零可用激光事件，与省略参数不同。
 - `--media` 的文件由智能体从 `assets/identity.json` 所选中记录的 `media` 原样提取。读线渲染后，再由 climbing-media-prep `probe` 生成 `work/readline.media.json`，供难度讲解清单引用。
-- `--start/--end` 是源片本地秒；每个事件的 `t` 都必须落在窗口内。`--width` 是正偶数，高度按显示比例取偶数。输出只含这一段，不是整部成片。
-- 脚本重新核对源片 sha256、显示尺寸与 fps。退出码 0 成功；2 输入、契约、解码或编码失败。失败不写新的 MP4、meta 或 audit。
+- `--start/--end` 是源片本地秒；reveal 接触时刻与展示 `display_t` 都必须落在窗口内。`--width` 是正偶数，高度按显示比例取偶数。输出只含这一段，不是整部成片。
+- 脚本重新核对源片 sha256、显示尺寸与 fps。退出码 0 成功；2 输入、契约、解码或编码失败。缺点、重复点、交集外事件、非法或不连续接触编号、越界时刻、非有限坐标和乱序展示事件都在解码前拒绝，失败不写新的 MP4、meta 或 audit。
 
-## reveal 与激光
+## 接触事实与展示事件
 
-1. climbing-grip-contact 已计算线路集合：颜色候选 ∩ 接触确认。入口不重新判颜色、姿态或接触，也不把 `unknown` 改成 `off`。
-2. `reveal_hold_ids` 非空；每个事件 hold_id 必须在集合内、在 holds 中存在，不能重复，order 从 1 连续，时间按首次接触不减。任何交集外事件都在解码前拒绝。
-3. **全部 reveal 岩点从第一帧保持源片本色**，不是等激光扫到才显色。未确认候选、其它颜色真实触点与所有旁线始终灰度。
-4. 激光只沿给定事件顺序跟随：首事件前 0.25 s 出现，相邻事件中心之间线性移动，末事件后 0.65 s 消失。事件触发的是该岩点的提亮、轮廓、扩散环与顺序牌，不给其它岩点建立颜色 mask。
-5. 轮廓优先用 holds 的像素 contours；`outline_source=bbox` 才退回矩形 mask。渲染不改写 holds / reveal / contacts。
+1. climbing-grip-contact 已计算线路集合：颜色候选 ∩ 接触确认。入口不重新判颜色、姿态或接触，也不把 `unknown` 改成 `off`。正式 reveal 的事件集合、首次有效接触定义和校验保持只读兼容。
+2. `reveal_hold_ids` 非空；每个 reveal 事件 hold_id 必须在集合内、在 holds 中存在，不能重复，order 从 1 连续，时间按首次接触不减。展示事件是另一份输入，不回写 reveal。
+3. **全部 reveal 岩点从第一帧保持源片本色**，不是等展示事件扫到才显色。未确认候选、其它颜色真实触点与所有旁线始终灰度。
+4. 顺序牌只读 `contact_order`，所以部分激光可以出现 02 而没有 01，激光顺序与接触编号也可以相反。高亮、轮廓、扩散环只由 `display_t` 触发。
+5. `mode=laser` 时，激光只沿实测展示事件移动：首事件前 0.25 s 出现，相邻事件坐标之间线性移动，末事件后 0.65 s 消失。部分覆盖只保留实测事件，不为缺漏岩点补造轨迹或时刻；每个缺漏点以 `no_laser_event` 进入 meta/audit 的 `missing_events`。
+6. 显式事件契约的 `events=[]` 时回退为 `mode=numbered`：按 reveal 的接触编号顺序生成全部高亮槽，`display_t` 取对应接触时刻，来源标为 `contact_order`，不画激光。meta/audit 的 `fallback_reason=no_usable_laser_events` 记录原因，生成事件的 evidence 同时保留 reveal order 与接触时刻。
+7. 轮廓优先用 holds 的像素 contours；`outline_source=bbox` 才退回矩形 mask。
 
-旧的 hue/Lab 拆簇、姿态清洗与源片身份分别归 climbing-grip-contact、climbing-pose-tracking、climbing-media-prep；旧的激光轨迹检测不再作为事实源，激光时序直接消费 reveal 事件。章节草稿装配归 climbing-jianying-draft。
+旧的 hue/Lab 拆簇、姿态清洗与源片身份分别归 climbing-grip-contact、climbing-pose-tracking、climbing-media-prep；本能力不新增通用激光点 CV 检测器，只消费可追溯事件与零事件回退。章节草稿装配归 climbing-jianying-draft。
 
 ## 输出与审计
 
-- `final.mp4`：灰度背景、线路本色与激光事件的读线段。灰度底图使用中性灰（BGR 三通道相同），不再叠加偏色 tint；黑位从 0 提升到 24，避免接近黑色时少量通道舍入差被 HSV 相对饱和度放大。这样既保留编码噪声预算，也不通过删除真实深色旁线来过门。
-- `final.meta.json`（`climbing_readline_meta_v1`）：源媒体描述、读线媒体描述、入出点、实际编码 `frames/fps/duration_s/size`、reveal 集合、基线集合与事件顺序。`reveal_hold_ids` 与 `baseline_hold_ids` 都对应输入的完整 reveal 集合；事件另列。
-- `final.audit.json`（`climbing_readline_audit_v1`）：`passed=true` 以及五门——基线等于 reveal、事件全在交集、编码帧数/fps 实测、旁线保持灰度、reveal 保持源色；`off_route_hold_ids` 留作复核清单。
+- `final.mp4`：灰度背景、线路本色与激光或编号高亮的读线段。灰度底图使用中性灰（BGR 三通道相同），不叠加偏色 tint；黑位从 0 提升到 24，避免接近黑色时少量通道舍入差被 HSV 相对饱和度放大。
+- `final.meta.json`（`climbing_readline_meta_v1`）：源媒体描述、读线媒体描述、入出点、实际编码 `frames/fps/duration_s/size`、reveal 集合、基线集合、`mode`、展示事件、`missing_events` 与 `fallback_reason`。媒体描述仍固定六字段，模式记录在 meta 顶层；`reveal_hold_ids` 与 `baseline_hold_ids` 都对应输入的完整 reveal 集合。
+- `final.audit.json`（`climbing_readline_audit_v1`）：显式记录同一 `mode/missing_events/fallback_reason`，以及 `passed=true` 和五门——基线等于 reveal、事件全在交集、编码帧数/fps 实测、旁线保持灰度、reveal 保持源色；`off_route_hold_ids` 留作复核清单。
 
-`off_route_kept_grey` 与 `reveal_kept_source_colour` 是真实像素检查，不是代码路径声明：重新解码输出 MP4 和源片，抽取首帧与首个事件后约 0.70 s 的帧，在腐蚀后的 GRIP mask 内测量，并排除当前激光圆盘。旁线平均 HSV 饱和度须 ≤36；reveal 相对源片的中位逐通道绝对误差须 ≤28。两项都在 audit 记录 `sample_frames`（帧号与源片秒）、`method`（抽样和阈值）及逐点 `results`。事件后帧不存在、mask 被叠加物覆盖或阈值失败均退出 2，不写新的 MP4/meta/audit。
+`off_route_kept_grey` 与 `reveal_kept_source_colour` 是真实像素检查，不是代码路径声明：重新解码输出 MP4 和源片，抽取首帧与首个展示事件后约 0.70 s 的帧，在腐蚀后的 GRIP mask 内测量；laser 模式排除当前激光圆盘，numbered 模式没有激光圆盘。旁线平均 HSV 饱和度须 ≤36；reveal 相对源片的中位逐通道绝对误差须 ≤28。两项都在 audit 记录 `sample_frames`（帧号与源片秒）、`method`（抽样和阈值）及逐点 `results`。事件后帧不存在、mask 被叠加物覆盖或阈值失败均退出 2，不写新的 MP4/meta/audit。
 
-meta 的帧数、fps、时长从编码后的文件重新读取，不能把预期帧数冒充实测。难度讲解清单引用的是随后由 climbing-media-prep 探测出的媒体描述，不直接拿预期时长装 plan。
+meta 的帧数、fps、时长从编码后的文件重新读取，不能把预期帧数冒充实测。难度讲解清单引用的是随后由 climbing-media-prep 探测出的媒体描述，并把本次 meta 的 `mode` 写入 `readline.mode`；numbered 不得再标成 `laser_readline`。

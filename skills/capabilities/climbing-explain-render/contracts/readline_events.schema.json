@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "climbing-explain-render/contracts/readline_events.schema.json",
+  "title": "读线展示事件",
+  "description": "与正式 reveal 分离的实测激光展示事件。contact_order 必须复制对应 reveal 事件的首次有效接触顺序；display_t 只描述激光与高亮时刻。空 events 表示没有可用激光事件，由渲染 CLI 按接触编号顺序回退。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "events"],
+  "properties": {
+    "schema": {"const": "climbing_readline_events_v1"},
+    "events": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/event"}
+    }
+  },
+  "$defs": {
+    "event": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hold_id", "contact_order", "display_t", "x", "y", "source", "evidence"],
+      "properties": {
+        "hold_id": {"type": "integer", "minimum": 0},
+        "contact_order": {"type": "integer", "minimum": 1},
+        "display_t": {"type": "number", "minimum": 0},
+        "x": {"type": "number"},
+        "y": {"type": "number"},
+        "source": {"type": "string", "minLength": 1},
+        "evidence": {
+          "type": "object",
+          "minProperties": 1,
+          "description": "可追溯的观测证据，例如帧号、人工清单引用或检测记录引用。",
+          "additionalProperties": true
+        }
+      }
+    }
+  }
+}

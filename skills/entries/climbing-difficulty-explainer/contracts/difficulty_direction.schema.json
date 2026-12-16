@@ -51,6 +51,10 @@
         "in": {"type": "number", "minimum": 0},
         "out": {"type": ["number", "null"], "exclusiveMinimum": 0},
         "speed": {"type": "number", "exclusiveMinimum": 0},
+        "mode": {
+          "enum": ["laser", "numbered"],
+          "description": "读线展示模式；省略时按旧清单兼容为 laser。laser 只含实测展示事件，numbered 用于零可用激光事件的接触编号回退。"
+        },
         "title": {"type": "string", "minLength": 1},
         "short": {"type": "string", "minLength": 1}
       }
