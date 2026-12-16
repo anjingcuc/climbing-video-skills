@@ -100,3 +100,146 @@ ValueError: operands could not be broadcast together with shapes (960,540,1) (96
 - 另一处 80.882 s 样本未被该权重检出人物，已排除，不作为通过证据；本验收不证明所有攀爬姿态都能被分割。
 - 本样本使用普通 force 与测试墙面探针；人工 facing 的证据规则由 ADR、生产者 references 与既有契约测试覆盖，本次未新增真实 facing 标注。
 - strict 安装零漂移检查、14 技能打包、关票与发布按本轮指令留待后续。
+
+## 最终真实验收（2026-12-16）
+
+### 基线、隔离与命令约定
+
+- 分支 `ticket/29-final-verification`，起点 `ee2c9146f4e941ec529aa6afa3d61ca0ca12bc86`；开始时该提交同时是 `integrate/difficulty-occlusion-readline` 的末端，工作树干净。
+- 只读项目仍是 `D:/workspace/climbing-videos/runs/mellow-green510bc-1215`，本节简称 `<项目>`。所有切片、改写夹具、审计、日志和证据帧均在本 worktree 的 `.verification/`，没有写回原项目。原源片、所用 crux 的 final/meta/audit、reveal 与 annotations 的基线哈希复算保持一致。
+- CUDA 命令使用 `C:/Users/anjing/Miniconda3/envs/climb/python.exe` 与 `D:/workspace/climbing-videos/tools/weights/yolo11x-seg.pt`；读线使用仓库默认 Python 3.13.11（OpenCV 5.0.0、jsonschema 4.26.0）。pose 环境没有 jsonschema，因此不能作为读线解释器。
+- 上一节的“未新增真实 facing”仅指上一轮；本节补齐该缺口。没有安装、打包或关票，也没有改 HyperFrames / caption-motion。
+
+### 真实 crux Guard：严格通过与故意失败
+
+从 `segments/crux_halfmoon_grip` 的 0–0.8 s 各取 `final.mp4` / `retimed.mp4` 前 24 帧，CRF 0、无音轨，保留真实 `crop_source_px`、静态机位和 `card:hook`。切片只用于小样本 Guard 验收，辅助 meta/data 的时长与 HUD 窗口同步到 0–0.8 s。制备形式：
+
+```bash
+ffmpeg -ss 0 -i <项目>/segments/crux_halfmoon_grip/final.mp4 \
+  -map 0:v:0 -frames:v 24 -an -c:v libx264 -crf 0 -preset fast \
+  -pix_fmt yuv420p -movflags +faststart .verification/crux/candidate_0000/final.mp4
+# retimed.mp4 同样取 24 帧；index/meta.draft 来自原段，输出目录彼此隔离。
+```
+
+通过与失败均执行同一公共命令，只替换 `--segment`：
+
+```bash
+C:/Users/anjing/Miniconda3/envs/climb/python.exe \
+  skills/capabilities/climbing-explain-render/scripts/climber_occlusion.py crux \
+  --segment .verification/crux/candidate_0000 \
+  --wall-frame <项目>/work/wall/wall_000_0.500s.png \
+  --seg-weights D:/workspace/climbing-videos/tools/weights/yolo11x-seg.pt
+```
+
+| 判据 | 通过样本 `candidate_0000` | 故意失败样本 `fail` |
+|---|---|---|
+| 唯一夹具差异 | 真实 `card:hook` 窗口 | 验收副本把该 HUD 审计矩形改为全画面 |
+| 退出码 / `passed` | 0 / true | 3 / false |
+| 构造墙面最大覆盖 | 0 px | 0 px |
+| 编码抽帧最大覆盖 | 0 px | 0 px |
+| HUD 窗口 | `card:hook` 0–0.8 s，0 帧重叠，max 0 px | 24/24 帧重叠，累计 4,946,727 px，max 212,301 px |
+| 完整解码 | 24/24，1080×1920，30 fps | 24/24，1080×1920，30 fps |
+| 交付发布 | final 更新为 SHA-256 `87df6b5e…facb`，audit 与 meta 哈希均匹配 | 原 final SHA-256 `a30a58b0…3b05`、meta SHA-256 `2847d90a…64d2`、retimed SHA-256 `9072931f…c3bb` 均不变；无 `_tmp_final_occ.mp4` |
+
+独立重新读取通过样本的编码帧、源帧和两张 mask，三个抽帧的测量均与审计一致：
+
+| 帧 | 人物核心像素 | 墙面 mask 像素 | 独立复算超限像素 |
+|---:|---:|---:|---:|
+| 0 | 203,105 | 41,723 | 0 |
+| 12 | 194,272 | 138,903 | 0 |
+| 23 | 196,133 | 169,600 | 0 |
+
+证据在 `.verification/crux/candidate_0000/{occlusion_audit.json,independent_verification.json,occlusion_snapshots/}`；失败保留检查在 `.verification/crux/fail/preservation_check.json`。另一个 4.0 s、CRF 16 切片出现构造 2 px / 编码 3 px 差异并被拒绝，未计入通过证据；本验收不声称任意压缩参数或任意窗口都为零。
+
+### 真实 facing：人工 `#91` 开口与右手证据
+
+人工查看 `.verification/facing/frame_3510_t117.000_crop.png`：源片帧 3510（117.000 s）右手开放手型铺在 `#91` 半月大包上方，左手仍稳在 `#231`。据此手写 `angle=90`（源图坐标向下）、`mode=push`、`limb=rh`、`evidence_frame=3510`；角度不是从 GRIP 轮廓或姿态自动推断。接触账本证明该帧 `rh/on/#91`，且 116.9、116.933、116.967、117.000 s 连续稳定，116.8–117.6 s 标注窗内没有离点。
+
+```bash
+python skills/entries/climbing-boulder-explainer/scripts/annotate.py \
+  .verification/facing/annotations.facing.json \
+  --holds <项目>/holds/holds.json --biomech <项目>/pose/biomech.json \
+  --contacts <项目>/holds/contacts.jsonl \
+  --output .verification/facing/overlay_plan.json \
+  --assets-dir .verification/facing/assets \
+  --tokens skills/capabilities/climbing-explain-render/assets/tokens.json \
+  --font C:/Windows/Fonts/msyhbd.ttc
+```
+
+真实 annotate 退出 0，产生两个 0.4 s clip、无 warning。独立几何复算：
+
+- `outline_source=pixels`，未偏移轮廓起点 `(588.995,329.397)`，输出 `p0` 完全相同；`p1=(588.995,499.397)`。
+- 向量为 `(0,170)`，反算角度 90°；标签为“开放手型下压 · 右手”，保留 `mode=push`、`limb=rh`、帧 3510。
+- 原始线已经满足零遮挡，所以净空偏移为 `(0,0)`；两个窗口中点 117.0 / 117.4 s 的 25 个线上采样点均为 0 个人物矩形命中。
+
+另把验收专用的 biomech 副本在真实窗口的 25 帧上扩大人物矩形，保持真实 contacts 和 facing 声明不变，再运行同一 annotate（`--biomech .verification/facing/biomech.blocked.json`）。退出 0、`clips=[]`，warning 明确收起该 facing；没有改画较低遮挡候选。这个失败分支是人为阻塞夹具，不冒充真实帧中天然无净空。证据与结果在 `.verification/facing/{geometry_audit.json,verification.json,frame_3510_facing_composite_crop.png}` 及 `blocked/overlay_plan.json`。
+
+### 读线公共 CLI：真实逆序、部分激光与零 events
+
+为同时容纳展示时刻与正式接触时刻，`.verification/readline/*/reveal.prefix.json` 只投影正式 reveal 的事件前缀：激光样本前 11 条，零事件样本前 2 条。事件对象、`order` 和接触时刻逐字段等于原 reveal；原 reveal SHA-256 始终为 `f949559a…36ab4`。展示事件沿用项目已有 `work/readline_event_provenance.json` 人工清单，不新增通用激光检测器；本轮没有重新完成全套激光点视觉复核。
+
+逆序 / 部分激光命令（默认 1080×1920）：
+
+```bash
+python skills/capabilities/climbing-explain-render/scripts/readline.py \
+  --holds <项目>/holds/holds.json \
+  --reveal .verification/readline/laser_1080/reveal.prefix.json \
+  --events .verification/readline/laser_1080/events.inverse.partial.json \
+  --media <项目>/work/source.media.json \
+  --out .verification/readline/laser_1080/final.mp4 --start 10.0 --end 80.0
+```
+
+结果退出 0，2103/2103 帧完整解码，fps 30.035002609843716、时长 70.018305885 s。必须覆盖最后一个接触时刻 79.767 s，所以该真实逆序样本不能任意缩短：
+
+- 展示顺序为 `#85 / contact_order=11 / display_t=10.2` → `#71 / contact_order=10 / display_t=10.9`；正式接触事实仍是 `#71@75.267` → `#85@79.767`。
+- `mode=laser`，`render_event_count=2`；其余 9 点均只写 `no_laser_event`（orders 1–9），没有补造事件或时刻，`fallback_reason=null`。
+- 激光在首事件前 0.25 s 出现，末事件后 0.651 s 已消失。独立重建无高亮基线并排除当前激光盘，测得：
+
+| 岩点 | 前一帧（dt<0）mean / p95 | 展示后一帧 mean / p95 |
+|---|---|---|
+| #85，frames 6→7 | 5.4525 / 11 | 10.4487 / 38 |
+| #71，frames 27→28 | 5.8125 / 12 | 9.0553 / 33.8 |
+
+对照缺漏 `#3` 同期均值仅 3.2722–3.5678、p95 6–7，没有补画高亮。证据图为 `.verification/readline/laser_1080/display_t_evidence_sheet.png`。
+
+- 编码像素门通过：首帧与 frame 28 共 556 个旁线测量，最大平均 HSV 饱和度 22.167（阈值 36）；22 个 reveal 测量，最大中位逐通道误差 3.0（阈值 28）。
+- 同一窗口降到 540×960 时曾在 frame 28 以旁线 `#97` 饱和度 80.967、`#71` 保色误差 38 失败，CLI 退出 2 且不发布产物。最终通过证据采用默认 1080×1920；不声称降分辨率也具有相同像素余量。
+
+零 events 命令：
+
+```bash
+python skills/capabilities/climbing-explain-render/scripts/readline.py \
+  --holds <项目>/holds/holds.json \
+  --reveal .verification/readline/zero/reveal.prefix.json \
+  --events .verification/readline/zero/events.empty.json \
+  --media <项目>/work/source.media.json \
+  --out .verification/readline/zero/final.mp4 --start 39.8 --end 43.3 --width 540
+```
+
+结果退出 0，106/106 帧，时长 3.529215608 s；`mode=numbered`、`fallback_reason=no_usable_laser_events`、`missing_events=[]`。两条高亮槽的 `display_t` 分别取真实接触时刻 39.933 / 43.167，`source=contact_order`，编号仍为 1 / 2。旁线 574 个测量最大饱和度 26.0，reveal 4 个测量最大通道误差 4.0；审计通过。对全部 106 帧的两个事件中心 5×5 区域另查亮绿激光签名（G>220 且 G-max(R,B)>30），`#3/#230` 都为 0 px，最大 G 分别只有 118 / 148。该附加检查覆盖两个中心区域，不夸大为全画面逐像素证明。证据在 `.verification/readline/zero/{independent_verification.json,evidence_sheet.png}`。
+
+### 本轮实现缺陷与 TDD
+
+真实源片的非整数 fps 首次运行均失败：激光窗实际 2102 帧而渲染请求 2103，零事件窗实际 105 帧而请求 106，CLI 拒绝发布。定位为 `readline.py` 的渲染循环按 `ceil` 生成帧，但 ffmpeg 用 `-t <秒>` 截断时少一帧。
+
+先在公共 `test_readline.py` 增加 30.03500260931554 fps、0.1–1.4 s 的 CLI 回归；修复前 14 项中该项红色（39/40 帧），日志为 `.verification/readline/regression_before.txt`。随后仅把 `-t` 改成显式 `-frames:v <渲染循环帧数>`，不改时间轴或审计阈值；同一 14 项转绿，explain-render 全量 88 项转绿。修复后的上述两个真实窗口分别得到 2103 和 106 帧。
+
+最终回归（均设 `PYTHONDONTWRITEBYTECODE=1`）：
+
+| 范围 | 数量 | 结果 |
+|---|---:|---|
+| climbing-explain-render | 88 | OK |
+| climbing-difficulty-explainer | 11 | OK |
+| climbing-boulder-explainer | 32 | OK |
+| climbing-crux-breakdown | 11 | OK |
+| climbing-narration | 95 | OK |
+| 仓库工具 `scripts/tests` | 58 | OK |
+| **合计** | **295** | **全部通过** |
+| `python scripts/check_skills.py` | 14 技能 | 0 violation |
+
+### 最终覆盖边界
+
+- crux 只覆盖真实段 24 帧与首/中/尾 3 个编码抽帧；facing 覆盖两个真实 0.4 s 窗口和一个人为阻塞反例；读线使用正式 reveal 的前缀投影，不是全部 22 点的整条线路重渲染。
+- 激光证据来自项目已有人工 provenance；本轮验证明公共 CLI 的编号、展示时序、缺漏回退和编码像素行为，不声称重新识别或复核了所有原始激光点。
+- 540×960 激光失败和 4.0 s crux 切片失败均保留为边界证据，没有用提高阈值、改审计值或修改生成后计划换取通过。
+- 未执行全片难点重渲染、完整草稿 GUI 拖查、strict 安装检查、打包或发布；这些不在本轮指令范围内。
