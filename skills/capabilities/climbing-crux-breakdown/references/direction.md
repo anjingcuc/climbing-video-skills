@@ -21,6 +21,12 @@
 5. motion 来自人体部位或重心的真实轨迹，不按 R 过滤；仍需 biomech 证据与真实位移，近零运动不画。抽帧分别核对原片保色、R 外无显色或 hold 锚定箭头、E 取景完整。
 6. 抱石主片静态 PNG 是第三路径，本次 P0 不覆盖它；难点段通过 reveal 审计不代表主片 PNG 已受控。
 
+## 核心主题与写稿复核
+
+- 一个精讲段只解释 `selected.tech` 在 `t_peak` 对应的一个核心技术主题。窗口内其它动作可以保留在原片里，但不写成完整 beta；所有 step、`zoom` 与 `principle` 只讲该主题及直接力学条件，下一动作不展开。
+- 没有同一核心机制内容时省略可选 `zoom` 或 `step3`，不为固定角色凑句。书源只支撑该主题与画面中的真实动作；写作正反例与逐句复核方法见 climbing-narration 的 `references/knowledge-schema.md`。
+- `plan.py` 只核 `principle_id=selected.tech` 并原样复制 cue。schema 与 CLI 不判断动作语义；不合题时退回 narration 改稿与重合成，不在 direction 或 beats 里改字凑门禁。生成段计划前完成写稿复核，渲染后再抽帧核对 `t_peak` 的真实动作与口播一致。
+
 ## 口播锚点
 
 - `cues[].moment` 是原片秒。优先把首句带 `focus_at=peak` 的 step 对齐 `t_peak`，否则取首句 step；没有 step 时取中间 cue。
@@ -38,5 +44,16 @@
 ## 完成与交回
 
 1. direction 过本 schema，beats 过 explain-render / beats；`--skip-ffmpeg` 的 meta.draft 不算 ready。
-2. 入口只接 `segments/<segment_id>/{final.mp4,meta.json,beats.json}`；HTML、data.js、逐句 WAV、retimed.mp4 等中间文件不交接。
-3. 合规与反例分别见 `direction.valid.json`、`direction.invalid.json`；CLI 测试另覆盖 pending、principle_id 和 review 必填项。
+2. `kind=explainer` 的真实段在 `gen_explainer.py --render` 成功后，必须再对两种 style 执行同一 Climber Occlusion Guard 后处理：
+
+   ```bash
+   python scripts/climber_occlusion.py crux \
+     --segment <项目>/segments/<crux_id> \
+     --wall-frame <空墙参考帧.png> \
+     --seg-weights <yolo11x-seg.pt>
+   ```
+
+   不能仅因生成器渲染成功就标 ready。Guard 会刷新 final 与 meta；`occlusion_audit.json` 必须属于本次处理后的 final，记录实际处理帧数与媒体 sha256。
+3. 从 Guard 后的 final.mp4 做编码后抽帧，至少覆盖 `t_peak` 与各 cue 对应画面：确认墙面叠加位于人物身后、HUD/标签不压人，原片保色、R 外无显色或 hold 锚定箭头、E 取景完整、motion 有姿态证据，并核口播仍只讲同一核心主题。构造阶段的零值声明、旧抽帧或 check 通过不能代替这次编码后抽帧；发现问题须修正、重渲染、重跑 Guard 并重抽帧。
+4. 上述门全部通过后，入口才接 ready 的 `segments/<segment_id>/{final.mp4,meta.json,beats.json}`；真实段另需同目录 `occlusion_audit.json` 与项目内最终抽帧核验记录。HTML、data.js、逐句 WAV、retimed.mp4 等中间文件不交接。
+5. 合规与反例分别见 `direction.valid.json`、`direction.invalid.json`；CLI 测试另覆盖 pending、principle_id、可选 cue 省略和 review 必填项。

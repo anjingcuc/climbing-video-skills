@@ -17,8 +17,8 @@ description: 从书源缓存检索 The Climbing Bible 原理，分层撰写口�
 1. **定名与检索词**：取上游已确认 id，`python scripts/retrieve.py --list-tech` 查现有检索词，必要时用 `--keyword` 补有依据的词。完成判据：当前显示名可追溯；用户更正没有被冒充成书源词条或英文同义词。
 2. **准备共享缓存**：`python scripts/book_pages.py extract`。完成判据：目标书均为 `extracted` 或 `cached`，且 PDF 身份与登记一致；已有有效缓存时不重提。
 3. **检索并读原文**：`python scripts/retrieve.py --tech <技术 id> [--keyword 词…] [--include 书 id…] -o <项目>/knowledge/retrieval.md`。需要核对版面时用 `book_pages.py page` 读页、用 `render` 只出所需页图。完成判据：每个候选引用都能回到书 id、PDF 页码与原文；无命中也是结果，不虚构书页。
-4. **写原理草稿**：分开书源层、教练层与通用生物力学兜底，引文逐字短引，数字只有原文明确给出才写。完成判据：每条 `note` 指明支撑的原理句；引用一般原理时不声称它鉴定了当前动作名称；`unknown` 接触不写成离地或腾空。
-5. **校验落盘**：`python scripts/write_principle.py <草稿.json> --out-dir <项目>/narration`。被拒绝就按原文与报错修正草稿。完成判据：退出码 0，`principle.json` 与 `script.json` 同时写出，cue 顺序为 hook → step1 → step2 → zoom → step3 → principle（不存在的可选项不占位）。
+4. **写原理草稿**：只围绕当前难点 `t_peak` 的一个核心技术主题，分开书源层、教练层与通用生物力学兜底，引文逐字短引，数字只有原文明确给出才写。所有 step、`zoom` 与 `principle` 只讲该主题及直接力学条件，不把下一动作扩成第二主题；没有同一机制内容时省略可选 cue。完成判据：每条 `note` 指明支撑的原理句；引用只支撑该主题与画面中的真实动作，不声称一般原理鉴定了动作名称；`unknown` 接触不写成离地或腾空。正反例与人工语义验收见 `references/knowledge-schema.md`。
+5. **校验落盘**：`python scripts/write_principle.py <草稿.json> --out-dir <项目>/narration`。被拒绝就按原文与报错修正草稿。完成判据：退出码 0，`principle.json` 与 `script.json` 同时写出，cue 顺序为 hook → step1 → step2 → zoom → step3 → principle（不存在的可选项不占位），总数仍为 2–6 句；再按核心技术主题逐句人工复核，脚本退出 0 不代替语义验收。
 6. **合成**：`python scripts/tts.py <项目>/narration/script.json --out-dir <项目>/narration`。完成判据：退出码 0，每句有交付 WAV 与实测时长；默认语速 1.15、同一参考音，文案未变的句子复用，不重合成。
 7. **排时间轴**：`python scripts/timeline.py <项目>/narration/script.json --out-dir <项目>/narration`。完成判据：`narration_timed.json` 过契约，逐句 `dur` 等于 WAV 实测，布局与预览总长规则见 `references/tts.md`。
 8. **可选教练点评**：写 `good/improve/drill` 草稿，运行 `python scripts/review_lines.py <草稿.json> --out-dir <项目>/narration/review_<crux_id>`。完成判据：`review.json`、逐句 WAV 与 kind=review 的时间轴齐；每条改进都有现状与正确做法，只说片子里量得出来的事。
@@ -36,8 +36,9 @@ description: 从书源缓存检索 The Climbing Bible 原理，分层撰写口�
 ## 核对
 
 - [ ] 名称来源与当前确认链一致；旧称留在 superseded，没有自创动作、英文技术名或书源归属。
-- [ ] `write_principle.py` 退出码 0；引用逐字对过缓存页，`basis` 与 citations 一致。
-- [ ] `script.json` 不含时长字段，role 唯一且顺序合规。
+- [ ] `write_principle.py` 退出码 0；引用逐字对过缓存页，`basis` 与 citations 一致，且只支撑当前主题与真实动作。
+- [ ] 逐句复核 step/zoom/principle 都服务 `t_peak` 的同一核心技术主题及直接力学条件；下一动作未展开，无同主题内容的可选 cue 已省略。
+- [ ] `script.json` 不含时长字段，role 唯一且顺序合规，2–6 句；最终讲解段抽帧确认口播与 `t_peak` 真实动作一致。
 - [ ] `tts.py` 与 `timeline.py` 退出码 0；逐句时长为实测，时间轴过契约。
 - [ ] 页文本与页图只留运行工作区，没有进入公开仓；改 schema 时同步更新契约夹具。
 

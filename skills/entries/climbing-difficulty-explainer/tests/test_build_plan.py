@@ -149,6 +149,8 @@ class BuildPlanCliTests(unittest.TestCase):
         self.assertEqual(sources["source"]["media"], identity[0]["media"])
         self.assertEqual(sources["readline"]["media"]["duration"], 18.0)
         self.assertEqual(sources["crux_weight"]["media"]["duration"], 22.467)
+        self.assertEqual(plan["segments"][0]["role"], "laser_readline")
+        self.assertEqual(plan["chapters"][0]["title"], "激光读线")
         self.assertEqual({caption["src"] for caption in plan["captions"]},
                          {"source", "readline", "crux_weight"})
         self.assertEqual(set(plan["breaths"]), {"source"})
@@ -178,6 +180,19 @@ class BuildPlanCliTests(unittest.TestCase):
                     self.assertEqual(image.mode, "RGBA")
                     self.assertEqual(image.size, (1080, 1920))
                     self.assertEqual(image.getpixel((540, 1000)), (0, 0, 0, 0))
+
+    def test_numbered_readline_mode_controls_role_and_default_title(self):
+        self.direction["readline"]["mode"] = "numbered"
+        del self.direction["readline"]["title"]
+        write_json(self.direction_path, self.direction)
+
+        result = self.run_cli()
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        plan = json.loads(self.plan_path.read_text(encoding="utf-8"))
+        self.assertEqual(plan["segments"][0]["role"], "numbered_readline")
+        self.assertEqual(plan["chapters"][0]["title"], "编号读线")
+        self.assertEqual(plan["chapters"][0]["short"], "读线")
 
     def test_boulder_overlay_splits_main_segments_without_splitting_chapters(self):
         image_path = self.project / "draft" / "assets" / "annotation.png"

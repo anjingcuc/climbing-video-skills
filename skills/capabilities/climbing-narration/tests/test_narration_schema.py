@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 import unittest
 from pathlib import Path
 
@@ -44,6 +45,18 @@ def general_principle(**changes) -> dict:
 
 def valid_script() -> dict:
     return copy.deepcopy(fixture("script.valid.json"))
+
+
+def writing_example(heading: str) -> dict:
+    text = (SKILL / "references" / "knowledge-schema.md").read_text(encoding="utf-8")
+    match = re.search(
+        rf"^### {re.escape(heading)}\s*$\s*```json\s*\n(.*?)\n```",
+        text,
+        flags=re.MULTILINE | re.DOTALL,
+    )
+    if not match:
+        raise AssertionError(f"knowledge-schema.md 缺少写作示例：{heading}")
+    return json.loads(match.group(1))
 
 
 class PrincipleSchemaTest(unittest.TestCase):
@@ -186,6 +199,24 @@ class ScriptSchemaTest(unittest.TestCase):
         document = valid_script()
         document["total"] = 12.0
         self.assertTrue(errors_for(SCRIPT, document))
+
+
+class CoreThemeWritingExamplesTest(unittest.TestCase):
+    def test_examples_keep_the_contract_and_leave_semantics_to_review(self) -> None:
+        positive = writing_example("正例：同一核心机制的必要支撑")
+        counterexample = writing_example("反例：把下一动作扩成第二教学主题")
+
+        for document in (positive, counterexample):
+            self.assertEqual(errors_for(SCRIPT, document), [])
+            self.assertTrue(2 <= len(document["cues"]) <= 6)
+        self.assertEqual([cue["role"] for cue in positive["cues"]],
+                         ["hook", "step1", "step2", "zoom", "principle"])
+        self.assertEqual([cue["role"] for cue in counterexample["cues"]],
+                         ["hook", "step1", "step2", "zoom", "step3", "principle"])
+
+        guidance = (SKILL / "references" / "knowledge-schema.md").read_text(encoding="utf-8")
+        self.assertIn("不判断动作语义", guidance)
+        self.assertIn("抽帧", guidance)
 
 
 if __name__ == "__main__":
