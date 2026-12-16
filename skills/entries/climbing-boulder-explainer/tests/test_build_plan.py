@@ -117,6 +117,41 @@ class BuildPlanCliTest(unittest.TestCase):
         self.assertEqual(plan["breaths"], {"v01": str(self.project / "subs" / "transcript.json")})
         self.assertEqual(len(plan["captions"]), 2)
 
+    def test_layered_overlay_exposes_only_hud_to_editable_track(self):
+        overlay = json.loads(self.overlay.read_text(encoding="utf-8"))
+        clip = overlay["clips"][0]
+        for layer in ("wall", "hud"):
+            path = self.project / "draft" / (layer + ".png")
+            Image.new("RGBA", (1080, 1920), (255, 0, 0, 255) if layer == "wall" else (0, 0, 0, 0)).save(path)
+            clip[layer + "_image"] = {
+                "path": str(path), "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                "width": 1080, "height": 1920,
+            }
+        self.overlay.write_text(json.dumps(overlay), encoding="utf-8")
+
+        result = self.run_cli(self.document())
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        plan = json.loads(self.output.read_text(encoding="utf-8"))
+        self.assertEqual(plan["overlays"][0]["clips"][0]["image"], clip["hud_image"])
+
+    def test_source_can_use_guard_derived_media_description(self):
+        derived = self.project / "derived" / "main.mp4"
+        derived.parent.mkdir(parents=True)
+        derived.write_bytes(b"guarded-main")
+        descriptor = {"path": str(derived.resolve()),
+                      "sha256": hashlib.sha256(derived.read_bytes()).hexdigest(),
+                      "duration": 90.0, "width": 1080, "height": 1920, "fps": 30.0}
+        (derived.parent / "media.json").write_text(json.dumps(descriptor), encoding="utf-8")
+        document = self.document()
+        document["sources"][0]["media"] = "derived/media.json"
+
+        result = self.run_cli(document)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        plan = json.loads(self.output.read_text(encoding="utf-8"))
+        self.assertEqual(plan["sources"][0]["media"], descriptor)
+
     def test_null_tail_is_preserved_and_hook_does_not_repeat_annotations(self):
         document = self.document()
         document.pop("explains")

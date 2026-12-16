@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""已对齐抱石标注 → 标注窗口的全画布 PNG 与叠加图层计划。
+"""已对齐抱石标注 → 标注窗口的墙面/HUD 分层 PNG 与叠加图层计划。
 
 用法：python annotate.py <annotations.aligned.json> --holds <holds.json>
        --biomech <biomech.json> --contacts <contacts.jsonl>
@@ -298,35 +298,79 @@ def opposing_feet(spec, contacts):
             if sum((f.get(foot) or {}).get("status") == "on" for f in inside) >= threshold]
 
 
-def render_facing(image, draw, spec, book, biomech, contacts, view, mid, preferred_font):
+def clear_side_facing(p0, p1, obstacles):
+    dx, dy = p1[0] - p0[0], p1[1] - p0[1]
+    length = math.hypot(dx, dy)
+    if length < 8:
+        return p0, p1
+    nx, ny = -dy / length, dx / length
+
+    def occlusion(q0, q1):
+        hits = 0
+        for index in range(25):
+            ratio = index / 24
+            x = q0[0] + (q1[0] - q0[0]) * ratio
+            y = q0[1] + (q1[1] - q0[1]) * ratio
+            if any(rect[0] <= x <= rect[2] and rect[1] <= y <= rect[3]
+                   for rect in obstacles):
+                hits += 1
+        return hits / 25
+
+    base = occlusion(p0, p1)
+    if base <= 0.35:
+        return p0, p1
+    best = (base, 0.0, p0, p1)
+    for shift in (24, -24, 44, -44, 62, -62, 82, -82):
+        q0 = p0[0] + nx * shift, p0[1] + ny * shift
+        q1 = p1[0] + nx * shift, p1[1] + ny * shift
+        if not all(20 <= point[0] <= W - 20 and 20 <= point[1] <= H - 40
+                   for point in (q0, q1)):
+            continue
+        score = occlusion(q0, q1)
+        candidate = score, abs(shift), q0, q1
+        if candidate < best:
+            best = candidate
+        if score == 0:
+            break
+    return best[2], best[3]
+
+
+def render_facing(image, draw, label_image, label_draw, spec, book, biomech, contacts, view, mid, preferred_font):
     hold = book.get(spec["hold"])
     if hold is None:
         raise AnnotationError("facing %s 的岩点 %s 不存在" % (spec["id"], spec["hold"]))
-    frame = contact_at(contacts, mid)
-    declared = spec.get("limb")
-    hands = [hand for hand in ("lh", "rh")
-             if (frame.get(hand) or {}).get("status") == "on"
-             and (frame.get(hand) or {}).get("hold_id") == spec["hold"]]
-    if declared:
-        if declared not in hands:
-            return None
-        hand = declared
-    elif hands:
-        hand = hands[0]
-    else:
+    if any(field not in spec for field in ("angle", "mode", "limb", "evidence_frame")):
         return None
-    mode = spec.get("mode", "pull")
+    evidence = next((row for row in contacts if row.get("i") == spec["evidence_frame"]), None)
+    if evidence is None:
+        return None
+    proved = evidence.get(spec["limb"]) or {}
+    if proved.get("status") != "on" or proved.get("hold_id") != spec["hold"]:
+        return None
+    frame = contact_at(contacts, mid)
+    declared = spec["limb"]
+    history = [row for row in contacts
+               if mid - 0.1 - 1e-9 <= float(row["t"]) <= mid + 1e-9]
+    stable = (len(history) >= 2
+              and float(history[-1]["t"]) - float(history[0]["t"]) >= 0.09
+              and all((row.get(declared) or {}).get("status") == "on"
+                      and (row.get(declared) or {}).get("hold_id") == spec["hold"]
+                      for row in history))
+    if not stable:
+        return None
+    hand = declared
+    mode = spec["mode"]
     color = AMBER if mode == "push" else CYAN
     label = spec.get("label", "")
     if LIMB_CN[hand] not in label:
         label = (label + " · " if label else "") + LIMB_CN[hand]
     pose = frame_at(biomech, mid)
-    box = scaled_box(hold["bbox"], view)
-    rim = max(18.0, min(box[2] - box[0], box[3] - box[1]) * .62)
-    centre = scaled_point((hold["x"], hold["y"]), view)
     radians = math.radians(spec["angle"])
     unit = math.cos(radians), math.sin(radians)
-    p0 = centre[0] + unit[0] * rim, centre[1] + unit[1] * rim
+    length = float(spec.get("length", 170))
+    target_source = (hold["x"] + unit[0] * length / view[0],
+                     hold["y"] + unit[1] * length / view[0])
+    p0 = scaled_point(nearest_outline(hold, target_source), view)
     endpoints = []
     if mode == "opposed":
         feet = spec.get("against") or opposing_feet(spec, contacts)
@@ -349,15 +393,18 @@ def render_facing(image, draw, spec, book, biomech, contacts, view, mid, preferr
         label = "%s ↔ %s" % (LIMB_CN[hand], "双脚" if len(names) == 2 else " / ".join(names))
         p1 = endpoints[0][1]
     else:
-        p1 = p0[0] + unit[0] * float(spec.get("length", 170)), p0[1] + unit[1] * float(spec.get("length", 170))
+        p1 = p0[0] + unit[0] * length, p0[1] + unit[1] * length
+        p0, p1 = clear_side_facing(p0, p1, labels.body_rectangles(pose, view[0]))
         draw_arrow(draw, p0, p1, color)
     label_spec = dict(spec, label=label, force={"from_hold": spec["hold"]})
-    draw_arrow_label(image, draw, label_spec, p0, p1, book, biomech, view, mid, preferred_font, color)
+    draw_arrow_label(label_image, label_draw, label_spec, p0, p1, book, biomech, view, mid, preferred_font, color)
     return {"id": spec["_uid"], "kind": "facing", "p0": [round(v, 3) for v in p0],
-            "p1": [round(v, 3) for v in p1], "from_hold": spec["hold"], "label": label}
+            "p1": [round(v, 3) for v in p1], "from_hold": spec["hold"], "label": label,
+            "angle": spec["angle"], "mode": mode, "limb": hand,
+            "evidence_frame": spec["evidence_frame"]}
 
 
-def render_tension(image, draw, spec, biomech, contacts, view, mid, preferred_font):
+def render_tension(image, draw, label_image, label_draw, spec, biomech, contacts, view, mid, preferred_font):
     frame = contact_at(contacts, mid)
     if any((frame.get(limb) or {}).get("status") != "on" for limb in spec["limbs"]):
         return None
@@ -382,7 +429,7 @@ def render_tension(image, draw, spec, biomech, contacts, view, mid, preferred_fo
         draw.ellipse((point[0] - 13, point[1] - 13, point[0] + 13, point[1] + 13),
                      fill=color + (255,), outline=HALO + (230,), width=3)
     if spec.get("label"):
-        draw_arrow_label(image, draw, spec, p0, p1, {}, biomech, view, mid, preferred_font, color)
+        draw_arrow_label(label_image, label_draw, spec, p0, p1, {}, biomech, view, mid, preferred_font, color)
     record = {"id": spec["_uid"], "kind": "tension",
               "p0": [round(v, 3) for v in p0], "p1": [round(v, 3) for v in p1]}
     if spec.get("label"):
@@ -499,7 +546,7 @@ def render_window(notes, active, mid, book, biomech, contacts, view, preferred_f
             if geometry:
                 p0, p1 = geometry
                 draw_arrow(draw, p0, p1, CYAN if spec.get("motion") else AMBER)
-                draw_arrow_label(image, draw, spec, p0, p1, book, biomech, view, mid, preferred_font)
+                draw_arrow_label(hud_image, hud_draw, spec, p0, p1, book, biomech, view, mid, preferred_font)
                 record = {"id": spec["_uid"], "kind": "motion" if spec.get("motion") else "force",
                           "p0": [round(v, 3) for v in p0], "p1": [round(v, 3) for v in p1]}
                 if spec.get("force"):
@@ -512,12 +559,12 @@ def render_window(notes, active, mid, book, biomech, contacts, view, preferred_f
         elif kind == "principle":
             draw_principle(hud_draw, spec, preferred_font)
         elif kind == "facing":
-            record = render_facing(image, draw, spec, book, biomech, contacts,
+            record = render_facing(image, draw, hud_image, hud_draw, spec, book, biomech, contacts,
                                    view, mid, preferred_font)
             if record:
                 arrows.append(record)
         elif kind == "tension":
-            record = render_tension(image, draw, spec, biomech, contacts, view, mid, preferred_font)
+            record = render_tension(image, draw, hud_image, hud_draw, spec, biomech, contacts, view, mid, preferred_font)
             if record:
                 arrows.append(record)
         elif kind == "contact":
@@ -531,8 +578,8 @@ def render_window(notes, active, mid, book, biomech, contacts, view, preferred_f
         shifted = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         shifted.alpha_composite(hud_image, (0, int(hud_offset_y)))
         hud_image = shifted
-    image = Image.alpha_composite(image, hud_image)
-    return image, arrows, extra
+    legacy_image = Image.alpha_composite(image, hud_image)
+    return image, hud_image, legacy_image, arrows, extra
 
 
 def annotate(notes, holds_doc, biomech, contacts, assets_dir, preferred_font=None, hud_offset_y=0):
@@ -557,15 +604,27 @@ def annotate(notes, holds_doc, biomech, contacts, assets_dir, preferred_font=Non
         active = [s for s in specs if s["t0"] <= mid < s["t1"]]
         if not active:
             continue
-        image, arrows, extra = render_window(notes, active, mid, book, biomech, contacts, view, preferred_font, hud_offset_y)
+        wall_image, hud_image, image, arrows, extra = render_window(
+            notes, active, mid, book, biomech, contacts, view, preferred_font, hud_offset_y)
         if image.getbbox() is None:
             continue
-        path = assets_dir / ("boulder_%03d.png" % len(clips))
+        stem = "boulder_%03d" % len(clips)
+        path = assets_dir / (stem + ".png")
+        wall_path = assets_dir / (stem + ".wall.png")
+        hud_path = assets_dir / (stem + ".hud.png")
         image.save(path)
-        clip = {"id": "boulder_%03d" % len(clips), "src": notes["src"],
+        wall_image.save(wall_path)
+        hud_image.save(hud_path)
+
+        def descriptor(image_path):
+            return {"path": str(image_path.resolve()), "sha256": sha256(image_path),
+                    "width": W, "height": H}
+
+        clip = {"id": stem, "src": notes["src"],
                 "t0": round(t0, 3), "t1": round(t1, 3),
-                "image": {"path": str(path.resolve()), "sha256": sha256(path),
-                          "width": W, "height": H},
+                "image": descriptor(path),
+                "wall_image": descriptor(wall_path),
+                "hud_image": descriptor(hud_path),
                 "annotation_ids": [s["_uid"] for s in active], "arrows": arrows}
         clip.update(extra)
         clips.append(clip)
@@ -574,7 +633,7 @@ def annotate(notes, holds_doc, biomech, contacts, assets_dir, preferred_font=Non
         if spec["_kind"] == "tension" and ("tension", spec["_uid"]) not in drawn:
             raise AnnotationError("tension %s 的两端没有同时接触，不能画张力线" % spec["_uid"])
         if spec["_kind"] == "facing" and ("facing", spec["_uid"]) not in drawn:
-            raise AnnotationError("facing %s 没有手部接触证据，不能画抓握箭头" % spec["_uid"])
+            warnings.append("facing %s 缺少人工开口证据或稳定手部接触，已收起" % spec["_uid"])
     return {"schema": "climbing_boulder_overlay_plan_v1", "route_id": notes["route_id"],
             "src": notes["src"], "clips": clips, "warnings": warnings}
 

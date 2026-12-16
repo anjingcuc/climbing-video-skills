@@ -6,16 +6,16 @@
   1. 墙面叠加层（岩点高亮、力/拉向箭头、张力虚线、细重心流动线）属于岩壁空间，
      经 30 fps 混合人像前景抠像（YOLO-seg retina_masks + 固定机位空墙 CIE-LAB
      边缘精细化 + 轻度羽化）乘以 (1 - alpha_climber) 合成到攀岩者身后；
-     若抓握拉力箭头被躯干遮挡 >35%，自动沿法向微移至净空墙面（保持精确拉力方向）。
+     facing 箭头由上游 annotate 在躯干遮挡 >35% 时等向移至净空墙面，保持人工确证方向。
   2. 屏幕 HUD 与文字标签层（N 点支撑、技术卡、原理条、图例、箭头标签）属于 UI 空间，
-     以窗口全帧膨胀联合掩码 U_climber([t0, t1]) 作硬碰撞约束求解，输出逐窗像素级
-     审计 occlusion_audit.json（硬门 max_hud_on_climber_px == 0）。
+     主片保持可编辑 PNG，不随墙面层烘焙；按窗口人物掩码实测 HUD 重叠并拒绝超阈值产物。
+     主片与难点段均记录构造证据、编码后像素、抽帧和完整解码结果，不写固定零值。
 
 两个子命令：
   crux  对已渲染的 segments/<crux_id>/ 执行 30 fps 攀岩者前景还原（支持静态与追踪机位
         B.cam_dx），更新 final.mp4 与 meta.json 的媒体描述，并写出 occlusion_audit.json。
-  main  对主片（含可选横屏→9:16 解析平滑追踪裁剪）执行 30 fps 墙面防遮挡合成与零遮挡
-        屏幕 HUD 图层生成，产出 overlay_plan、HUD PNGs 与 occlusion_audit.json。
+  main  按源片帧率与尺寸只烘焙 overlay_plan 的 wall_image，保留 hud_image 可编辑，
+        产出派生 main.mp4、六字段 media.json、HUD-only overlay_plan 与 occlusion_audit.json。
 
 权重与解释器通过参数或环境变量给出，不写死机器路径：
   --seg-weights / CLIMBING_YOLO_SEG_WEIGHTS
@@ -28,8 +28,10 @@ import json
 import math
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -340,11 +342,17 @@ def occlude_crux_segment(seg_dir: Path, wall_frame: Path, seg_weights: Path,
     n_fin = int(cap_fin.get(cv2.CAP_PROP_FRAME_COUNT))
 
     tmp_out = seg_dir / "_tmp_final_occ.mp4"
+    temp_snapshots = Path(tempfile.mkdtemp(prefix=".crux-occlusion-", dir=seg_dir))
+    sample_indices = {0, max(0, n_fin // 2), max(0, n_fin - 1)}
+    samples = []
+    construction_max = 0
+    construction_total = 0
+    rendered_sha256 = sha256_file(seg_dir / "final.mp4")
     ff_cmd = [
         "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
         "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", f"{fps:.6f}", "-i", "pipe:0",
         "-i", str(seg_dir / "final.mp4"),
-        "-map", "0:v:0", "-map", "1:a:0",
+        "-map", "0:v:0", "-map", "1:a:0?",
         "-c:v", "libx264", "-crf", "16", "-preset", "fast", "-pix_fmt", "yuv420p",
         "-c:a", "copy", "-movflags", "+faststart", "-shortest",
         str(tmp_out),
@@ -367,7 +375,23 @@ def occlude_crux_segment(seg_dir: Path, wall_frame: Path, seg_weights: Path,
         alpha_c = matte.extract_alpha(ret_w, bg)
         a3 = alpha_c[:, :, None]
         comp = fin.astype(np.float32) * (1.0 - a3) + ret_w.astype(np.float32) * a3
-        proc.stdin.write(np.clip(comp, 0, 255).astype(np.uint8).tobytes())
+        constructed = np.clip(comp, 0, 255).astype(np.uint8)
+        wall_mask = np.max(np.abs(
+            fin.astype(np.int16) - ret_w.astype(np.int16)), axis=2) > 12
+        changed = np.max(np.abs(
+            constructed.astype(np.int16) - ret_w.astype(np.int16)), axis=2) > 1
+        covered = int(np.count_nonzero((alpha_c >= 0.99) & wall_mask & changed))
+        construction_max = max(construction_max, covered)
+        construction_total += covered
+        if idx in sample_indices:
+            stem = f"frame_{idx:06d}"
+            cv2.imwrite(str(temp_snapshots / (stem + ".source.png")), ret_w)
+            cv2.imwrite(str(temp_snapshots / (stem + ".constructed.png")), constructed)
+            cv2.imwrite(str(temp_snapshots / (stem + ".climber.png")),
+                        (alpha_c >= 0.99).astype(np.uint8) * 255)
+            cv2.imwrite(str(temp_snapshots / (stem + ".wall.png")), wall_mask.astype(np.uint8) * 255)
+            samples.append({"frame": idx, "t": idx / fps, "stem": stem})
+        proc.stdin.write(constructed.tobytes())
         idx += 1
 
     cap_ret.release()
@@ -375,6 +399,49 @@ def occlude_crux_segment(seg_dir: Path, wall_frame: Path, seg_weights: Path,
     proc.stdin.close()
     if proc.wait() != 0:
         raise SystemExit("climber_occlusion: ffmpeg mux failed")
+
+    encoded_cap = cv2.VideoCapture(str(tmp_out))
+    decoded_frames = 0
+    encoded_max = 0
+    encoded_total = 0
+    by_frame = {sample["frame"]: sample for sample in samples}
+    while True:
+        ok, encoded = encoded_cap.read()
+        if not ok:
+            break
+        sample = by_frame.get(decoded_frames)
+        if sample is not None:
+            stem = sample["stem"]
+            cv2.imwrite(str(temp_snapshots / (stem + ".encoded.png")), encoded)
+            source = cv2.imread(str(temp_snapshots / (stem + ".source.png")), cv2.IMREAD_COLOR)
+            climber = cv2.imread(str(temp_snapshots / (stem + ".climber.png")), cv2.IMREAD_GRAYSCALE) > 127
+            wall_mask = cv2.imread(str(temp_snapshots / (stem + ".wall.png")), cv2.IMREAD_GRAYSCALE) > 12
+            difference = np.max(np.abs(
+                encoded.astype(np.int16) - source.astype(np.int16)), axis=2)
+            covered = int(np.count_nonzero(climber & wall_mask & (difference > 24)))
+            sample["wall_overlay_on_climber_px"] = covered
+            encoded_max = max(encoded_max, covered)
+            encoded_total += covered
+        decoded_frames += 1
+    encoded_cap.release()
+    decode_complete = decoded_frames == idx and (n_fin <= 0 or idx == n_fin)
+    snapshot_root = seg_dir / "occlusion_snapshots"
+    if snapshot_root.exists():
+        shutil.rmtree(snapshot_root)
+    shutil.copytree(temp_snapshots, snapshot_root)
+    public_samples = []
+    for sample in samples:
+        stem = sample["stem"]
+        public_samples.append({
+            "frame": sample["frame"], "t": sample["t"],
+            "source_path": str((snapshot_root / (stem + ".source.png")).resolve()),
+            "constructed_path": str((snapshot_root / (stem + ".constructed.png")).resolve()),
+            "encoded_path": str((snapshot_root / (stem + ".encoded.png")).resolve()),
+            "climber_mask_path": str((snapshot_root / (stem + ".climber.png")).resolve()),
+            "wall_mask_path": str((snapshot_root / (stem + ".wall.png")).resolve()),
+            "wall_overlay_on_climber_px": sample.get("wall_overlay_on_climber_px"),
+        })
+    shutil.rmtree(temp_snapshots, ignore_errors=True)
 
     final_mp4 = seg_dir / "final.mp4"
     tmp_out.replace(final_mp4)
@@ -392,14 +459,300 @@ def occlude_crux_segment(seg_dir: Path, wall_frame: Path, seg_weights: Path,
     audit = {
         "schema": "climbing_occlusion_audit_v1",
         "mode": "crux",
+        "passed": (decode_complete and construction_max == 0 and encoded_max == 0),
         "segment": seg_dir.name,
         "camera_mode": "track" if cam_dx else "static",
         "frames": idx,
-        "wall_overlay_on_climber_px": 0,
+        "source_sha256": sha256_file(seg_dir / "retimed.mp4"),
+        "rendered_sha256": rendered_sha256,
+        "wall_overlay_on_climber_px": encoded_max,
         "method": "30fps_yolo_seg_retina_plus_clean_plate_lab_matte",
         "video_sha256": media["sha256"],
+        "construction": {
+            "frames": idx,
+            "wall_overlay_on_climber_px": construction_total,
+            "max_wall_overlay_on_climber_px": construction_max,
+        },
+        "encoded": {
+            "decoded_frames": decoded_frames,
+            "sampled_frames": len(samples),
+            "measurement_scope": "sampled_frames",
+            "pixel_difference_threshold": 24,
+            "wall_overlay_on_climber_px": encoded_total,
+            "max_wall_overlay_on_climber_px": encoded_max,
+        },
+        "decode": {
+            "expected_frames": idx, "frames": decoded_frames,
+            "width": W, "height": H, "fps": fps,
+            "complete": decode_complete,
+        },
+        "samples": public_samples,
     }
     (seg_dir / "occlusion_audit.json").write_text(json.dumps(audit, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return audit
+
+
+def _read_layer(descriptor, label):
+    import cv2
+    import numpy as np
+
+    if not isinstance(descriptor, dict):
+        raise SystemExit(f"climber_occlusion: {label} must be an image descriptor")
+    path = Path(descriptor.get("path", ""))
+    if not path.is_file():
+        raise SystemExit(f"climber_occlusion: {label} not found: {path}")
+    if descriptor.get("sha256") != sha256_file(path):
+        raise SystemExit(f"climber_occlusion: {label} sha256 mismatch: {path}")
+    image = cv2.imread(str(path), cv2.IMREAD_UNCHANGED)
+    if image is None:
+        raise SystemExit(f"climber_occlusion: cannot decode {label}: {path}")
+    if image.ndim != 3 or image.shape[2] not in (3, 4):
+        raise SystemExit(f"climber_occlusion: {label} must be RGB/RGBA: {path}")
+    if image.shape[2] == 3:
+        image = np.dstack([image, np.full(image.shape[:2], 255, dtype=np.uint8)])
+    if [image.shape[1], image.shape[0]] != [descriptor.get("width"), descriptor.get("height")]:
+        raise SystemExit(f"climber_occlusion: {label} dimensions disagree with descriptor: {path}")
+    return image
+
+
+def _publish_snapshots(temp_snapshots, output):
+    destination = output / "snapshots"
+    if destination.exists():
+        shutil.rmtree(destination)
+    shutil.copytree(temp_snapshots, destination)
+
+
+def occlude_main_video(video_path: Path, overlay_plan_path: Path, wall_frame: Path,
+                       seg_weights: Path, output: Path, ffmpeg: str = "ffmpeg",
+                       ffprobe: str = "ffprobe", pixel_threshold: int = 24,
+                       max_wall_on_climber_px: int = 0, max_hud_on_climber_px: int = 0) -> dict:
+    import cv2
+    import numpy as np
+
+    video_path = Path(video_path).resolve()
+    overlay_plan_path = Path(overlay_plan_path).resolve()
+    output = Path(output).resolve()
+    if not video_path.is_file():
+        raise SystemExit(f"climber_occlusion: source video not found: {video_path}")
+    wall_bgr = cv2.imread(str(wall_frame), cv2.IMREAD_COLOR)
+    if wall_bgr is None:
+        raise SystemExit(f"climber_occlusion: cannot read wall frame {wall_frame}")
+    plan = json.loads(overlay_plan_path.read_text(encoding="utf-8"))
+    clips = plan.get("clips")
+    if not isinstance(clips, list):
+        raise SystemExit("climber_occlusion: overlay_plan.clips must be an array")
+    for clip in clips:
+        if "wall_image" not in clip or "hud_image" not in clip:
+            raise SystemExit(
+                "climber_occlusion: main requires wall_image + hud_image; regenerate legacy image plans with annotate.py")
+
+    cap = cv2.VideoCapture(str(video_path))
+    if not cap.isOpened():
+        raise SystemExit(f"climber_occlusion: cannot decode source video {video_path}")
+    fps = float(cap.get(cv2.CAP_PROP_FPS))
+    width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+    height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    expected_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+    if fps <= 0 or width <= 0 or height <= 0 or width % 2 or height % 2:
+        cap.release()
+        raise SystemExit("climber_occlusion: source must have positive fps and even encoded dimensions")
+    duration = expected_frames / fps if expected_frames > 0 else float("inf")
+    clean_bg = cv2.resize(wall_bgr, (width, height), interpolation=cv2.INTER_AREA)
+    loaded = []
+    for clip in clips:
+        t0, t1 = float(clip["t0"]), float(clip["t1"])
+        if t0 < 0 or t1 <= t0 or t0 >= duration or t1 > duration + 1.0 / fps:
+            cap.release()
+            raise SystemExit(f"climber_occlusion: overlay window outside source: {clip.get('id')}")
+        wall = _read_layer(clip["wall_image"], f"{clip.get('id')}.wall_image")
+        hud = _read_layer(clip["hud_image"], f"{clip.get('id')}.hud_image")
+        loaded.append({
+            "id": clip["id"], "t0": t0, "t1": t1,
+            "wall": cv2.resize(wall, (width, height), interpolation=cv2.INTER_AREA),
+            "hud": cv2.resize(hud, (width, height), interpolation=cv2.INTER_AREA),
+        })
+    sample_indices = {0, max(0, expected_frames // 2), max(0, expected_frames - 1)}
+    for clip in loaded:
+        sample_indices.add(min(expected_frames - 1, max(0, int(((clip["t0"] + clip["t1"]) / 2) * fps))))
+    sample_indices.discard(-1)
+
+    output.parent.mkdir(parents=True, exist_ok=True)
+    temp = Path(tempfile.mkdtemp(prefix=".main-occlusion-", dir=output.parent))
+    temp_main = temp / "main.mp4"
+    temp_snapshots = temp / "snapshots"
+    temp_snapshots.mkdir()
+    matte = ClimberMatteExtractor(seg_weights)
+    command = [
+        ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+        "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{width}x{height}",
+        "-r", f"{fps:.6f}", "-i", "pipe:0", "-i", str(video_path),
+        "-map", "0:v:0", "-map", "1:a:0?", "-c:v", "libx264", "-crf", "16",
+        "-preset", "fast", "-pix_fmt", "yuv420p", "-c:a", "copy",
+        "-movflags", "+faststart", "-shortest", str(temp_main),
+    ]
+    proc = subprocess.Popen(command, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+    hud_stats = {clip["id"]: {
+        "clip_id": clip["id"], "frames_with_overlap": 0,
+        "total_hud_on_climber_px": 0, "max_hud_on_climber_px": 0,
+        "max_frame": None,
+    } for clip in loaded}
+    construction_max = 0
+    construction_total = 0
+    samples = []
+    index = 0
+    try:
+        while True:
+            ok, source = cap.read()
+            if not ok:
+                break
+            t = index / fps
+            active = [clip for clip in loaded if clip["t0"] <= t < clip["t1"]]
+            alpha = matte.extract_alpha(source, clean_bg)
+            climber_mask = alpha > 0.5
+            composite = source.astype(np.float32)
+            wall_union = np.zeros((height, width), dtype=np.uint8)
+            for clip in active:
+                wall = clip["wall"]
+                wall_alpha = wall[:, :, 3].astype(np.float32) / 255.0
+                wall_union = np.maximum(wall_union, wall[:, :, 3])
+                effective = wall_alpha * (1.0 - alpha)
+                e3 = effective[:, :, None]
+                composite = wall[:, :, :3].astype(np.float32) * e3 + composite * (1.0 - e3)
+
+                hud_alpha = clip["hud"][:, :, 3]
+                overlap = int(np.count_nonzero(climber_mask & (hud_alpha > 12)))
+                stat = hud_stats[clip["id"]]
+                stat["total_hud_on_climber_px"] += overlap
+                if overlap:
+                    stat["frames_with_overlap"] += 1
+                if overlap > stat["max_hud_on_climber_px"]:
+                    stat["max_hud_on_climber_px"] = overlap
+                    stat["max_frame"] = index
+
+            constructed = np.clip(composite, 0, 255).astype(np.uint8)
+            changed = np.max(np.abs(
+                constructed.astype(np.int16) - source.astype(np.int16)), axis=2) > 1
+            covered = int(np.count_nonzero((alpha >= 0.99) & (wall_union > 12) & changed))
+            construction_max = max(construction_max, covered)
+            construction_total += covered
+            if index in sample_indices:
+                stem = f"frame_{index:06d}"
+                cv2.imwrite(str(temp_snapshots / (stem + ".source.png")), source)
+                cv2.imwrite(str(temp_snapshots / (stem + ".constructed.png")), constructed)
+                cv2.imwrite(str(temp_snapshots / (stem + ".climber.png")), (alpha >= 0.99).astype(np.uint8) * 255)
+                cv2.imwrite(str(temp_snapshots / (stem + ".wall.png")), wall_union)
+                samples.append({"frame": index, "t": t, "stem": stem})
+            proc.stdin.write(constructed.tobytes())
+            index += 1
+    finally:
+        cap.release()
+        if proc.stdin and not proc.stdin.closed:
+            proc.stdin.close()
+    encode_error = proc.stderr.read().decode("utf-8", errors="replace") if proc.stderr else ""
+    encode_return = proc.wait()
+    if encode_return != 0:
+        shutil.rmtree(temp, ignore_errors=True)
+        raise SystemExit(f"climber_occlusion: ffmpeg main encode failed: {encode_error.strip()}")
+    if index == 0:
+        shutil.rmtree(temp, ignore_errors=True)
+        raise SystemExit("climber_occlusion: source decoded zero frames")
+
+    encoded_cap = cv2.VideoCapture(str(temp_main))
+    decoded_frames = 0
+    encoded_max = 0
+    encoded_total = 0
+    by_frame = {sample["frame"]: sample for sample in samples}
+    while True:
+        ok, encoded = encoded_cap.read()
+        if not ok:
+            break
+        sample = by_frame.get(decoded_frames)
+        if sample is not None:
+            stem = sample["stem"]
+            encoded_path = temp_snapshots / (stem + ".encoded.png")
+            cv2.imwrite(str(encoded_path), encoded)
+            source = cv2.imread(str(temp_snapshots / (stem + ".source.png")), cv2.IMREAD_COLOR)
+            climber = cv2.imread(str(temp_snapshots / (stem + ".climber.png")), cv2.IMREAD_GRAYSCALE) > 127
+            wall_mask = cv2.imread(str(temp_snapshots / (stem + ".wall.png")), cv2.IMREAD_GRAYSCALE) > 12
+            difference = np.max(np.abs(
+                encoded.astype(np.int16) - source.astype(np.int16)), axis=2)
+            covered = int(np.count_nonzero(climber & wall_mask & (difference > pixel_threshold)))
+            encoded_max = max(encoded_max, covered)
+            encoded_total += covered
+            sample["wall_overlay_on_climber_px"] = covered
+        decoded_frames += 1
+    encoded_cap.release()
+
+    max_hud = max((stat["max_hud_on_climber_px"] for stat in hud_stats.values()), default=0)
+    decode_complete = decoded_frames == index and (expected_frames <= 0 or index == expected_frames)
+    passed = (decode_complete and construction_max <= max_wall_on_climber_px
+              and encoded_max <= max_wall_on_climber_px and max_hud <= max_hud_on_climber_px)
+    video_sha256 = sha256_file(temp_main)
+    public_samples = []
+    for sample in samples:
+        stem = sample["stem"]
+        public_samples.append({
+            "frame": sample["frame"], "t": sample["t"],
+            "source_path": str((output / "snapshots" / (stem + ".source.png")).resolve()),
+            "constructed_path": str((output / "snapshots" / (stem + ".constructed.png")).resolve()),
+            "encoded_path": str((output / "snapshots" / (stem + ".encoded.png")).resolve()),
+            "climber_mask_path": str((output / "snapshots" / (stem + ".climber.png")).resolve()),
+            "wall_mask_path": str((output / "snapshots" / (stem + ".wall.png")).resolve()),
+            "wall_overlay_on_climber_px": sample.get("wall_overlay_on_climber_px"),
+        })
+    audit = {
+        "schema": "climbing_occlusion_audit_v1", "mode": "main", "passed": passed,
+        "frames": index, "source_sha256": sha256_file(video_path),
+        "derived_from": {"path": str(video_path), "sha256": sha256_file(video_path)},
+        "derivative": {"path": str((output / "main.mp4").resolve()), "sha256": video_sha256},
+        "wall_frame_sha256": sha256_file(Path(wall_frame)),
+        "seg_weights_sha256": sha256_file(Path(seg_weights)),
+        "video_sha256": video_sha256,
+        "wall_overlay_on_climber_px": encoded_max,
+        "method": "source_fps_yolo_seg_retina_plus_clean_plate_lab_matte",
+        "construction": {
+            "frames": index,
+            "wall_overlay_on_climber_px": construction_total,
+            "max_wall_overlay_on_climber_px": construction_max,
+            "hud_windows": list(hud_stats.values()),
+            "max_hud_on_climber_px": max_hud,
+        },
+        "encoded": {
+            "decoded_frames": decoded_frames,
+            "sampled_frames": len(samples),
+            "measurement_scope": "sampled_frames",
+            "pixel_difference_threshold": pixel_threshold,
+            "wall_overlay_on_climber_px": encoded_total,
+            "max_wall_overlay_on_climber_px": encoded_max,
+        },
+        "decode": {
+            "expected_frames": index, "frames": decoded_frames,
+            "width": width, "height": height, "fps": fps,
+            "complete": decode_complete,
+        },
+        "samples": public_samples,
+    }
+    output.mkdir(parents=True, exist_ok=True)
+    _publish_snapshots(temp_snapshots, output)
+    if passed:
+        final_main = output / "main.mp4"
+        os.replace(temp_main, final_main)
+        media = probe_video_meta(final_main, ffprobe=ffprobe)
+        (output / "media.json").write_text(
+            json.dumps(media, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        output_plan = json.loads(overlay_plan_path.read_text(encoding="utf-8"))
+        for clip in output_plan["clips"]:
+            clip["image"] = dict(clip["hud_image"])
+        (output / "overlay_plan.json").write_text(
+            json.dumps(output_plan, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    else:
+        for name in ("main.mp4", "media.json", "overlay_plan.json"):
+            path = output / name
+            if path.exists():
+                path.unlink()
+    (output / "occlusion_audit.json").write_text(
+        json.dumps(audit, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    shutil.rmtree(temp, ignore_errors=True)
     return audit
 
 
@@ -426,7 +779,37 @@ def main(argv=None) -> int:
     p_crux.add_argument("--seg-weights", default=None, help=f"YOLO-seg 权重路径（缺省读 {ENV_SEG_WEIGHTS}）")
     p_crux.add_argument("--ffprobe", default="ffprobe")
 
+    p_main = sub.add_parser("main", help="烘焙主片墙面层并保留可编辑 HUD，输出派生媒体与实测遮挡审计")
+    p_main.add_argument("--video", required=True, help="项目内本地源片")
+    p_main.add_argument("--overlay-plan", required=True, help="含 wall_image/hud_image 的 overlay_plan.json")
+    p_main.add_argument("--wall-frame", required=True, help="固定机位空墙参考帧 PNG")
+    p_main.add_argument("--seg-weights", default=None, help=f"YOLO-seg 权重路径（缺省读 {ENV_SEG_WEIGHTS}）")
+    p_main.add_argument("--output", required=True, help="派生主片输出目录")
+    p_main.add_argument("--ffmpeg", default="ffmpeg")
+    p_main.add_argument("--ffprobe", default="ffprobe")
+    p_main.add_argument("--pixel-threshold", type=int, default=24,
+                        help="编码帧与源帧的最大通道差阈值，默认 24")
+    p_main.add_argument("--max-wall-on-climber-px", type=int, default=0)
+    p_main.add_argument("--max-hud-on-climber-px", type=int, default=0)
+
     args = ap.parse_args(argv)
+    if args.cmd == "main":
+        try:
+            weights = resolve_seg_weights(args.seg_weights)
+            audit = occlude_main_video(
+                Path(args.video), Path(args.overlay_plan), Path(args.wall_frame), weights,
+                Path(args.output), ffmpeg=args.ffmpeg, ffprobe=args.ffprobe,
+                pixel_threshold=args.pixel_threshold,
+                max_wall_on_climber_px=args.max_wall_on_climber_px,
+                max_hud_on_climber_px=args.max_hud_on_climber_px,
+            )
+        except SystemExit as exc:
+            if isinstance(exc.code, str):
+                print(exc.code, file=sys.stderr)
+                return 2
+            raise
+        print(json.dumps(audit, ensure_ascii=False))
+        return 0 if audit["passed"] else 3
     if args.cmd == "crux":
         weights = resolve_seg_weights(args.seg_weights)
         audit = occlude_crux_segment(Path(args.segment), Path(args.wall_frame), weights, ffprobe=args.ffprobe)

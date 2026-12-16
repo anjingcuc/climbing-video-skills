@@ -89,6 +89,46 @@ class AnnotateCliTest(unittest.TestCase):
             self.assertEqual(image.size, (1080, 1920))
             self.assertIsNotNone(image.getbbox())
 
+    def test_writes_wall_and_hud_layers_and_legacy_composite(self):
+        result = self.run_cli({
+            "schema": "climbing_boulder_annotations_v1", "route_id": "black-v3", "src": "v01",
+            "prompts": [{"id": "raise", "t0": 10.0, "t1": 11.2,
+                         "label": "左脚提高", "sub": "脚高了才够得着"}],
+            "highlights": [{"id": "target", "t0": 10.0, "t1": 11.2,
+                            "holds": [[57, "origin"]]}],
+        })
+        self.assertEqual(result.returncode, 0, result.stderr)
+        plan = json.loads(self.output.read_text(encoding="utf-8"))
+        schema = json.loads((SKILL / "contracts" / "overlay_plan.schema.json").read_text(encoding="utf-8"))
+        jsonschema.Draft202012Validator(schema).validate(plan)
+        clip = plan["clips"][0]
+        with Image.open(clip["wall_image"]["path"]).convert("RGBA") as wall, \
+                Image.open(clip["hud_image"]["path"]).convert("RGBA") as hud, \
+                Image.open(clip["image"]["path"]).convert("RGBA") as legacy:
+            self.assertIsNotNone(wall.getbbox())
+            self.assertIsNotNone(hud.getbbox())
+            self.assertEqual(legacy, Image.alpha_composite(wall, hud))
+            self.assertEqual(wall.getpixel((680, 60))[3], 0)
+            self.assertGreater(hud.getpixel((680, 60))[3], 0)
+
+    def test_arrow_labels_live_only_in_editable_hud_layer(self):
+        document = {
+            "schema": "climbing_boulder_annotations_v1", "route_id": "black-v3", "src": "v01",
+            "arrows": [{"id": "raise_foot", "t0": 10.0, "t1": 11.2,
+                        "label": "左脚提高", "force": {"from_hold": 57, "to_hold": 63}}],
+        }
+        labelled = self.run_cli(document, assets_name="assets_labelled", output_name="labelled.json")
+        self.assertEqual(labelled.returncode, 0, labelled.stderr)
+        labelled_plan = json.loads(self.output.read_text(encoding="utf-8"))
+        wall_labelled = Path(labelled_plan["clips"][0]["wall_image"]["path"]).read_bytes()
+        hud_labelled = Path(labelled_plan["clips"][0]["hud_image"]["path"]).read_bytes()
+        document["arrows"][0].pop("label")
+        plain = self.run_cli(document, assets_name="assets_plain", output_name="plain.json")
+        self.assertEqual(plain.returncode, 0, plain.stderr)
+        plain_plan = json.loads(self.output.read_text(encoding="utf-8"))
+        self.assertEqual(Path(plain_plan["clips"][0]["wall_image"]["path"]).read_bytes(), wall_labelled)
+        self.assertNotEqual(Path(plain_plan["clips"][0]["hud_image"]["path"]).read_bytes(), hud_labelled)
+
     def test_external_tokens_drive_annotation_palette_and_arrow_width(self):
         custom = json.loads(TOKENS.read_text(encoding="utf-8"))
         custom["palette"]["force"] = "#010203"
@@ -143,16 +183,89 @@ class AnnotateCliTest(unittest.TestCase):
         result = self.run_cli({
             "schema": "climbing_boulder_annotations_v1", "route_id": "black-v3", "src": "v01",
             "flow": {"facing": [{"id": "side", "t0": 10.0, "t1": 11.2,
-                                 "hold": 57, "angle": 0, "mode": "pull", "label": "侧拉"}]},
+                                 "hold": 57, "angle": 0, "mode": "pull", "limb": "rh",
+                                 "evidence_frame": 300, "label": "侧拉"}]},
         })
         self.assertEqual(result.returncode, 0, result.stderr)
         plan = json.loads(self.output.read_text(encoding="utf-8"))
         arrow = plan["clips"][0]["arrows"][0]
         self.assertEqual(arrow["kind"], "facing")
-        self.assertEqual(arrow["p0"], [562.0, 1000.0])
-        self.assertEqual(arrow["p1"], [732.0, 1000.0])
+        self.assertEqual(arrow["p0"], [550.0, 1000.0])
+        self.assertEqual(arrow["p1"], [720.0, 1000.0])
+        self.assertEqual(arrow["mode"], "pull")
+        self.assertEqual(arrow["limb"], "rh")
+        self.assertEqual(arrow["evidence_frame"], 300)
         self.assertIn("右手", arrow["label"])
         self.assertTrue(all(c["t1"] - c["t0"] >= 0.4 - 1e-9 for c in plan["clips"]))
+
+    def test_facing_hides_when_manual_opening_evidence_is_incomplete(self):
+        complete = {"id": "side", "t0": 10.0, "t1": 11.2,
+                    "hold": 57, "angle": 0, "mode": "pull", "limb": "rh",
+                    "evidence_frame": 300, "label": "侧拉"}
+        for missing in ("angle", "mode", "limb", "evidence_frame"):
+            with self.subTest(missing=missing):
+                spec = dict(complete)
+                del spec[missing]
+                result = self.run_cli({
+                    "schema": "climbing_boulder_annotations_v1", "route_id": "black-v3", "src": "v01",
+                    "flow": {"facing": [spec]},
+                })
+                self.assertEqual(result.returncode, 0, result.stderr)
+                plan = json.loads(self.output.read_text(encoding="utf-8"))
+                self.assertEqual(plan["clips"], [])
+                self.assertTrue(any("side" in warning for warning in plan["warnings"]))
+
+    def test_facing_hides_when_evidence_frame_does_not_prove_declared_contact(self):
+        rows = [json.loads(line) for line in self.contacts.read_text(encoding="utf-8").splitlines()]
+        rows[301]["rh"] = {"status": "off", "hold_id": None}
+        self.contacts.write_text("\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8")
+        result = self.run_cli({
+            "schema": "climbing_boulder_annotations_v1", "route_id": "black-v3", "src": "v01",
+            "flow": {"facing": [{"id": "side", "t0": 10.0, "t1": 11.2,
+                                 "hold": 57, "angle": 0, "mode": "pull", "limb": "rh",
+                                 "evidence_frame": 300}]},
+        })
+        self.assertEqual(result.returncode, 0, result.stderr)
+        plan = json.loads(self.output.read_text(encoding="utf-8"))
+        self.assertEqual(plan["clips"], [])
+        self.assertTrue(any("side" in warning for warning in plan["warnings"]))
+
+    def test_facing_waits_for_stable_contact_instead_of_single_frame_touch(self):
+        rows = [json.loads(line) for line in self.contacts.read_text(encoding="utf-8").splitlines()]
+        for row in rows[1:]:
+            row["rh"] = {"status": "on" if row.get("i") in (300, 306) else "off",
+                         "hold_id": 57 if row.get("i") in (300, 306) else None}
+        self.contacts.write_text("\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8")
+        result = self.run_cli({
+            "schema": "climbing_boulder_annotations_v1", "route_id": "black-v3", "src": "v01",
+            "flow": {"facing": [{"id": "side", "t0": 10.0, "t1": 11.2,
+                                 "hold": 57, "angle": 0, "mode": "pull", "limb": "rh",
+                                 "evidence_frame": 300}]},
+        })
+        self.assertEqual(result.returncode, 0, result.stderr)
+        plan = json.loads(self.output.read_text(encoding="utf-8"))
+        self.assertEqual(plan["clips"], [])
+        self.assertTrue(any("side" in warning for warning in plan["warnings"]))
+
+    def test_facing_shifts_to_clear_wall_side_without_changing_direction(self):
+        document = json.loads(self.biomech.read_text(encoding="utf-8"))
+        for frame in document["frames"]:
+            frame["kpts"] = [[1200.0 if index % 2 == 0 else 1400.0, 2000.0]
+                             for index in range(17)]
+        self.biomech.write_text(json.dumps(document), encoding="utf-8")
+        result = self.run_cli({
+            "schema": "climbing_boulder_annotations_v1", "route_id": "black-v3", "src": "v01",
+            "flow": {"facing": [{"id": "side", "t0": 10.0, "t1": 11.2,
+                                 "hold": 57, "angle": 0, "mode": "pull", "limb": "rh",
+                                 "evidence_frame": 300}]},
+        })
+        self.assertEqual(result.returncode, 0, result.stderr)
+        plan = json.loads(self.output.read_text(encoding="utf-8"))
+        arrow = plan["clips"][0]["arrows"][0]
+        self.assertEqual(arrow["p0"], [550.0, 1024.0])
+        self.assertEqual(arrow["p1"], [720.0, 1024.0])
+        self.assertEqual(arrow["p1"][0] - arrow["p0"][0], 170.0)
+        self.assertEqual(arrow["p1"][1] - arrow["p0"][1], 0.0)
 
     def test_tension_rejects_unknown_instead_of_treating_it_as_contact(self):
         rows = self.contacts.read_text(encoding="utf-8").splitlines()

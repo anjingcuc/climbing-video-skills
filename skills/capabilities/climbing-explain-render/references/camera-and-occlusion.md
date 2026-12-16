@@ -1,29 +1,57 @@
 # 追踪机位与攀岩者防遮挡
 
-本页只记录两个已验证工程能力的第一性原理边界与用法：横向大跨度难点的**平滑追踪机位**，以及岩点高亮与 HUD 的**攀岩者零遮挡（Climber Occlusion Guard）**。
+本页记录横向大跨度难点的平滑追踪机位，以及主片/难点段共用的攀岩者防遮挡（Climber Occlusion Guard）。
 
 ## 1. 追踪机位（`camera=auto|static|track`）
 
-- **第一性原理判据**：竖屏 9:16 讲解段的视口宽度为 `ww = wh × 9/16`。
-  - 动作紧凑或纵向攀爬（场景水平跨度 `Sw ≤ 0.96 × ww`）：保持 **locked-off 静态机位**，给观众稳定的空间参照。
-  - 横向跑跳、横移或大摆荡（`Sw > 0.96 × ww`）：缩远成宽画幅会把人物压小并留下大面积黑边；`camera=auto`（`style=boulder` 默认）自动切到**水平平滑追踪机位**，保持满高 9:16 人物比例，在宽裁剪上按高斯平滑重心轨迹输出逐帧水平平移 `boulder.cam_dx`，同步平移 `<video>`、`#g-hl` 与 `#g-ar`，标签按视口坐标实时避让。
+- 竖屏 9:16 讲解段的视口宽度为 `ww = wh × 9/16`。
+  - 动作紧凑或纵向攀爬（场景水平跨度 `Sw ≤ 0.96 × ww`）：保持 locked-off 静态机位。
+  - 横向跑跳、横移或大摆荡（`Sw > 0.96 × ww`）：`camera=auto`（`style=boulder` 默认）切到水平平滑追踪机位，按高斯平滑重心轨迹输出逐帧 `boulder.cam_dx`，同步平移影像、岩点与箭头，标签按视口坐标避让。
 - 可在 `beats.json` 写 `"camera": "static" | "track" | "auto"`，或命令行显式传 `--camera`。
-- **横屏原片转 9:16 主片追踪**：优先先脱旋生成解析平滑（C² smoothstep / 三脚架分区）的 9:16 母带，以 `scale=1`、零关键帧接入剪映；切勿直接对带 `-180°` 旋转元数据的横屏原片单写 `KFTypePositionX` 而不配套 `KFTypePositionY` 与 `uniform_scale.value`，否则剪映会触发纵向跳变与横移反向。
+- 横屏原片转 9:16 主片时，先脱旋生成解析平滑的 9:16 母带，再以 `scale=1`、零关键帧接入剪映。不要只对带旋转元数据的横屏原片写 `KFTypePositionX`，否则纵向位置与横移方向会不一致。
 
-## 2. 攀岩者防遮挡（Climber Occlusion Guard）
+## 2. 双层 Climber Occlusion Guard
 
-两类叠加物分属不同深度层，用不同工程机制消除遮挡：
+墙面与屏幕 UI 不共用一种合成方式：
 
-1. **墙面叠加层（岩点高亮、力/拉向箭头、张力虚线、细重心轨迹）→ 深度合成到攀岩者身后**：
-   - `scripts/climber_occlusion.py` 用 `YOLO-seg`（`retina_masks=True`，权重由 `--seg-weights` 或环境变量 `CLIMBING_YOLO_SEG_WEIGHTS` 指定）+ 固定机位空墙参考帧 CIE-LAB 边界精细化（抑墙面投影、保黑裤跨黑点内部）生成 30 fps 羽化前景遮罩 `alpha_climber`，墙面图层乘以 `(1 - alpha_climber)`。
-   - **净空侧偏移（Clear-Side Arrow Offset）**：抓握拉力箭头若被躯干/手臂遮挡超过 35%，沿垂直法向微移至手臂旁净空墙面，保持精确物理拉力方向且 100% 可见。
-2. **屏幕 HUD 与标签层（技术卡、支撑药丸、原理条、图例、箭头标签）→ 碰撞求解零重叠**：
-   - 原理条（`boulder_style.py`）：大字 `.pr-t` 必须写**原理正文**（`principle_short`），小字 `.pr-c` 写「核心原理 · 出处页码」；若原理条在顶部压到攀岩者头部，自动迁至字幕带上方空墙槽位。
-   - 图例与标签按窗口全帧膨胀联合掩码求解 `overlap_px == 0` 槽位，输出 `occlusion_audit.json` 机检门禁。
+1. **墙面层**：岩点高亮、force/facing/motion 箭头、张力线和细重心轨迹属于岩壁空间。`climber_occlusion.py` 用 YOLO-seg（`retina_masks=True`）加固定机位空墙帧的 CIE-LAB 边界精细化生成人物 alpha，墙面层乘以 `(1 - alpha_climber)` 后烘焙到人物身后。
+2. **HUD 层**：技术卡、支撑药丸、原理条、图例和箭头文字标签属于屏幕空间，保留为剪映可编辑 PNG，不随墙面层烘焙。`annotate.py` 先用姿态矩形避让标签和 HUD；主片 Guard 再按每个标注窗口的人物掩码实测重叠，超过阈值就失败，不能靠把 HUD 藏到人物身后来通过。
+3. **facing 净空侧偏移**：静态标注中的开口法向箭头被躯干/手臂遮挡超过 35% 时，沿箭头法向在 ±24/44/62/82 px 候选中选择遮挡最小且最近的净空侧，方向向量不变。普通 force 不使用 facing 的人工开口字段。
 
-## 3. 难点段执行命令
+权重由 `--seg-weights` 或 `CLIMBING_YOLO_SEG_WEIGHTS` 指定，不写个人路径。
 
-先完成 `gen_explainer.py --style boulder --reveal ... --principle <principle.json> --render`，再对 ready 段目录执行前景防遮挡（自动兼容静态与 `cam_dx` 追踪机位并刷新 `meta.json` 哈希）：
+## 3. 主片公共命令与派生身份
+
+先用抱石入口 `annotate.py` 生成含 `wall_image`、`hud_image` 和兼容 `image` 的 overlay_plan，再执行：
+
+```bash
+python scripts/climber_occlusion.py main \
+  --video <项目内本地副本.mp4> \
+  --overlay-plan <draft/overlay_plan.json> \
+  --wall-frame <空墙参考帧.png> \
+  --seg-weights <yolo11x-seg.pt> \
+  --output <项目>/derived/main
+```
+
+输入保留源片帧率和尺寸；旧计划只有 `image` 时，旧入口仍能读取，但 `main` 会拒绝，必须先重新生成双层计划，避免把 HUD 一起烘焙。成功输出：
+
+| 产物 | 用途 |
+|---|---|
+| `main.mp4` | 只烘焙墙面层的派生主片 |
+| `media.json` | 六字段媒体描述，路径、时长、宽高、fps 来自实际编码文件，SHA-256 来自最终字节 |
+| `overlay_plan.json` | 保留 `wall_image` / `hud_image`，兼容字段 `image` 指向 `hud_image`，供现有装配只叠加 HUD |
+| `occlusion_audit.json` | `derived_from` / `derivative` 路径与 SHA-256、构造证据、编码像素、逐窗 HUD、抽帧位置及完整解码记录 |
+| `snapshots/` | 首/中/尾帧与各标注窗口中点的源帧、构造帧、编码帧、人物核心掩码和墙面掩码 |
+
+审计分两部分：`construction` 逐帧比较构造图与源片，并记录每窗 HUD 重叠；`encoded` 重新解码整片，在抽帧的人物核心（alpha ≥ 0.99）与墙面掩码交集内，比较编码帧和源帧。最大通道差默认阈值 24，可用 `--pixel-threshold` 调整；像素阈值不是固定零值声明，所有计数都可由保存的帧与掩码独立重算。
+
+默认墙面和 HUD 重叠硬门均为 0，可分别用 `--max-wall-on-climber-px`、`--max-hud-on-climber-px` 显式调整。退出码：0 通过并交出派生主片；2 输入或编解码失败；3 审计失败，只保留审计与证据，不写 `main.mp4` / `media.json` / `overlay_plan.json`。
+
+难度或抱石清单的 `source.media` 可指向上述 `media.json`，`overlay_plan` 指向 Guard 输出计划。两个入口会核对派生文件 SHA-256，再只把 `hud_image` 接入可编辑叠加轨。
+
+## 4. 难点段执行命令
+
+先完成 `gen_explainer.py --style boulder --reveal ... --principle <principle.json> --render`，再对段目录执行前景防遮挡（兼容静态与 `cam_dx` 追踪机位并刷新 `meta.json` 哈希）：
 
 ```bash
 python scripts/climber_occlusion.py crux \
@@ -31,3 +59,5 @@ python scripts/climber_occlusion.py crux \
   --wall-frame <空墙参考帧.png> \
   --seg-weights <yolo11x-seg.pt>
 ```
+
+`occlusion_audit.json` 同样包含 `construction`、`encoded`、`decode` 与 `samples`，`wall_overlay_on_climber_px` 是编码抽帧实测最大值，不再固定写零；证据图保存在 `occlusion_snapshots/`。

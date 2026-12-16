@@ -1,0 +1,328 @@
+# -*- coding: utf-8 -*-
+"""Public main Guard CLI on tiny encoded media and independent pixel evidence."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+import cv2
+import jsonschema
+import numpy as np
+from PIL import Image
+
+
+SKILL = Path(__file__).resolve().parents[1]
+SCRIPT = SKILL / "scripts" / "climber_occlusion.py"
+REPO = SKILL.parents[2]
+
+
+def sha256(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def descriptor(path):
+    with Image.open(path) as image:
+        width, height = image.size
+    return {"path": str(path.resolve()), "sha256": sha256(path),
+            "width": width, "height": height}
+
+
+FAKE_YOLO = r'''
+import cv2
+import numpy as np
+
+class Tensor:
+    def __init__(self, value):
+        self.value = np.asarray(value)
+    def cpu(self):
+        return self
+    def numpy(self):
+        return self.value
+    def __len__(self):
+        return len(self.value)
+    def __getitem__(self, item):
+        return Tensor(self.value[item])
+
+class YOLO:
+    def __init__(self, weights):
+        self.weights = weights
+    def predict(self, frame, **kwargs):
+        import os
+        from types import SimpleNamespace
+        if os.environ.get("FAKE_NO_PERSON"):
+            return [SimpleNamespace(masks=None, boxes=SimpleNamespace(xyxy=Tensor([]), conf=Tensor([])))]
+        mask = (frame.min(axis=2) > 150).astype(np.float32)
+        ys, xs = np.nonzero(mask)
+        if not len(xs):
+            return [SimpleNamespace(masks=None, boxes=SimpleNamespace(xyxy=Tensor([]), conf=Tensor([])))]
+        box = [[float(xs.min()), float(ys.min()), float(xs.max() + 1), float(ys.max() + 1)]]
+        result = SimpleNamespace(
+            masks=SimpleNamespace(data=Tensor(mask[None, :, :])),
+            boxes=SimpleNamespace(xyxy=Tensor(box), conf=Tensor([1.0])),
+        )
+        return [result]
+'''
+
+
+class MainOcclusionCliTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.video = self.root / "source.mp4"
+        width, height = 90, 160
+        background = np.full((height, width, 3), (30, 40, 50), dtype=np.uint8)
+        writer = cv2.VideoWriter(
+            str(self.video), cv2.VideoWriter_fourcc(*"mp4v"), 5.0, (width, height))
+        self.assertTrue(writer.isOpened())
+        for _ in range(6):
+            frame = background.copy()
+            cv2.rectangle(frame, (30, 50), (42, 100), (220, 220, 220), -1)
+            writer.write(frame)
+        writer.release()
+        self.wall_frame = self.root / "clean.png"
+        cv2.imwrite(str(self.wall_frame), background)
+        self.weights = self.root / "weights.pt"
+        self.weights.write_bytes(b"external-test-weights")
+        self.fake_modules = self.root / "fake_modules"
+        self.fake_modules.mkdir()
+        (self.fake_modules / "ultralytics.py").write_text(FAKE_YOLO, encoding="utf-8")
+
+        wall = Image.new("RGBA", (1080, 1920), (255, 0, 0, 255))
+        hud = Image.new("RGBA", (1080, 1920), (0, 0, 0, 0))
+        for x in range(120):
+            for y in range(120):
+                hud.putpixel((x, y), (0, 255, 0, 255))
+        legacy = Image.alpha_composite(wall, hud)
+        self.paths = {}
+        for name, image in (("wall", wall), ("hud", hud), ("legacy", legacy)):
+            path = self.root / (name + ".png")
+            image.save(path)
+            self.paths[name] = path
+        self.overlay_plan = self.root / "overlay_plan.json"
+        self.overlay_plan.write_text(json.dumps({
+            "schema": "climbing_boulder_overlay_plan_v1", "route_id": "tiny", "src": "source",
+            "clips": [{
+                "id": "tiny_000", "src": "source", "t0": 0.0, "t1": 1.2,
+                "image": descriptor(self.paths["legacy"]),
+                "wall_image": descriptor(self.paths["wall"]),
+                "hud_image": descriptor(self.paths["hud"]),
+                "annotation_ids": ["wall", "hud"], "arrows": [],
+            }],
+            "warnings": [],
+        }), encoding="utf-8")
+        self.output = self.root / "guarded"
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def run_main(self, extra_env=None, plan=None, extra_args=()):
+        env = dict(os.environ)
+        env["PYTHONPATH"] = str(self.fake_modules) + os.pathsep + env.get("PYTHONPATH", "")
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+        if extra_env:
+            env.update(extra_env)
+        return subprocess.run([
+            sys.executable, str(SCRIPT), "main",
+            "--video", str(self.video), "--overlay-plan", str(plan or self.overlay_plan),
+            "--wall-frame", str(self.wall_frame), "--seg-weights", str(self.weights),
+            "--output", str(self.output), *extra_args,
+        ], capture_output=True, text=True, env=env, check=False)
+
+    def test_main_bakes_only_wall_behind_climber_and_writes_measured_identity(self):
+        result = self.run_main()
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        video = self.output / "main.mp4"
+        media_path = self.output / "media.json"
+        plan_path = self.output / "overlay_plan.json"
+        audit_path = self.output / "occlusion_audit.json"
+        for path in (video, media_path, plan_path, audit_path):
+            self.assertTrue(path.is_file(), path)
+        media = json.loads(media_path.read_text(encoding="utf-8"))
+        self.assertEqual(set(media), {"path", "sha256", "duration", "width", "height", "fps"})
+        self.assertEqual(media["path"], str(video.resolve()))
+        self.assertEqual(media["sha256"], sha256(video))
+        self.assertEqual((media["width"], media["height"], media["fps"]), (90, 160, 5.0))
+        self.assertAlmostEqual(media["duration"], 1.2, places=2)
+
+        output_plan = json.loads(plan_path.read_text(encoding="utf-8"))
+        clip = output_plan["clips"][0]
+        self.assertEqual(clip["image"], clip["hud_image"])
+        schema = json.loads((REPO / "skills" / "entries" / "climbing-boulder-explainer" /
+                             "contracts" / "overlay_plan.schema.json").read_text(encoding="utf-8"))
+        jsonschema.Draft202012Validator(schema).validate(output_plan)
+
+        capture = cv2.VideoCapture(str(video))
+        ok, encoded = capture.read()
+        capture.release()
+        self.assertTrue(ok)
+        person = encoded[75, 36].astype(int)
+        wall = encoded[80, 10].astype(int)
+        hud_region = encoded[5, 5].astype(int)
+        self.assertTrue(all(person > 130), person)
+        self.assertGreater(int(wall[2]), 130, wall)
+        self.assertLess(int(wall[1]), 100, wall)
+        self.assertGreater(int(hud_region[2]), int(hud_region[1]) + 60, hud_region)
+
+        audit = json.loads(audit_path.read_text(encoding="utf-8"))
+        self.assertTrue(audit["passed"])
+        self.assertEqual(audit["video_sha256"], media["sha256"])
+        self.assertEqual(audit["source_sha256"], sha256(self.video))
+        self.assertEqual(audit["derived_from"], {
+            "path": str(self.video.resolve()), "sha256": sha256(self.video),
+        })
+        self.assertEqual(audit["derivative"], {
+            "path": str(video.resolve()), "sha256": media["sha256"],
+        })
+        self.assertEqual(audit["construction"]["frames"], 6)
+        self.assertEqual(audit["encoded"]["decoded_frames"], 6)
+        self.assertGreaterEqual(len(audit["samples"]), 2)
+        threshold = audit["encoded"]["pixel_difference_threshold"]
+        for sample in audit["samples"]:
+            self.assertTrue(Path(sample["constructed_path"]).is_file())
+            self.assertTrue(Path(sample["encoded_path"]).is_file())
+            constructed = cv2.imread(sample["constructed_path"])
+            source = cv2.imread(sample["source_path"])
+            encoded_sample = cv2.imread(sample["encoded_path"])
+            climber = cv2.imread(sample["climber_mask_path"], cv2.IMREAD_GRAYSCALE) > 127
+            wall_mask = cv2.imread(sample["wall_mask_path"], cv2.IMREAD_GRAYSCALE) > 12
+            difference = np.max(np.abs(
+                encoded_sample.astype(np.int16) - source.astype(np.int16)), axis=2)
+            expected = int(np.count_nonzero(climber & wall_mask & (difference > threshold)))
+            self.assertEqual(sample["wall_overlay_on_climber_px"], expected)
+        self.assertLessEqual(audit["encoded"]["max_wall_overlay_on_climber_px"], 4)
+
+    def test_main_encoding_pixel_gate_measures_nonzero_differences(self):
+        result = self.run_main(extra_args=("--pixel-threshold", "0"))
+
+        self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+        self.assertFalse((self.output / "main.mp4").exists())
+        self.assertFalse((self.output / "media.json").exists())
+        self.assertFalse((self.output / "overlay_plan.json").exists())
+        audit = json.loads((self.output / "occlusion_audit.json").read_text(encoding="utf-8"))
+        self.assertFalse(audit["passed"])
+        self.assertEqual(audit["construction"]["max_wall_overlay_on_climber_px"], 0)
+        self.assertGreater(audit["encoded"]["max_wall_overlay_on_climber_px"], 0)
+        sample = next(sample for sample in audit["samples"]
+                      if sample["wall_overlay_on_climber_px"] > 0)
+        source = cv2.imread(sample["source_path"])
+        encoded = cv2.imread(sample["encoded_path"])
+        climber = cv2.imread(sample["climber_mask_path"], cv2.IMREAD_GRAYSCALE) > 127
+        wall = cv2.imread(sample["wall_mask_path"], cv2.IMREAD_GRAYSCALE) > 12
+        difference = np.max(np.abs(encoded.astype(np.int16) - source.astype(np.int16)), axis=2)
+        expected = int(np.count_nonzero(
+            climber & wall & (difference > audit["encoded"]["pixel_difference_threshold"])))
+        self.assertEqual(sample["wall_overlay_on_climber_px"], expected)
+
+    def test_main_rejects_hud_overlap_and_keeps_hud_out_of_derived_video(self):
+        plan = json.loads(self.overlay_plan.read_text(encoding="utf-8"))
+        hud_path = self.root / "hud_on_person.png"
+        Image.new("RGBA", (1080, 1920), (0, 255, 0, 255)).save(hud_path)
+        plan["clips"][0]["hud_image"] = descriptor(hud_path)
+        overlapping_plan = self.root / "overlapping_plan.json"
+        overlapping_plan.write_text(json.dumps(plan), encoding="utf-8")
+
+        result = self.run_main(plan=overlapping_plan)
+
+        self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+        self.assertFalse((self.output / "main.mp4").exists())
+        self.assertFalse((self.output / "media.json").exists())
+        audit = json.loads((self.output / "occlusion_audit.json").read_text(encoding="utf-8"))
+        window = audit["construction"]["hud_windows"][0]
+        self.assertGreater(window["max_hud_on_climber_px"], 0)
+        self.assertGreater(window["frames_with_overlap"], 0)
+        self.assertIsNotNone(window["max_frame"])
+
+
+    def test_main_rejects_legacy_single_image_instead_of_baking_hud(self):
+        plan = json.loads(self.overlay_plan.read_text(encoding="utf-8"))
+        for clip in plan["clips"]:
+            del clip["wall_image"]
+            del clip["hud_image"]
+        legacy_plan = self.root / "legacy_plan.json"
+        legacy_plan.write_text(json.dumps(plan), encoding="utf-8")
+
+        result = self.run_main(plan=legacy_plan)
+
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("wall_image", result.stderr)
+        self.assertFalse((self.output / "main.mp4").exists())
+        self.assertFalse((self.output / "media.json").exists())
+
+
+class CruxOcclusionCliTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.segment = self.root / "segment"
+        self.segment.mkdir()
+        clean = np.full((1920, 1080, 3), (30, 40, 50), dtype=np.uint8)
+        for name in ("retimed", "final"):
+            writer = cv2.VideoWriter(
+                str(self.segment / (name + ".mp4")), cv2.VideoWriter_fourcc(*"mp4v"),
+                5.0, (1080, 1920))
+            self.assertTrue(writer.isOpened())
+            for _ in range(3):
+                frame = clean.copy() if name == "retimed" else np.full_like(clean, (0, 0, 255))
+                if name == "retimed":
+                    cv2.rectangle(frame, (400, 600), (500, 1000), (220, 220, 220), -1)
+                writer.write(frame)
+            writer.release()
+        self.wall = self.root / "clean.png"
+        cv2.imwrite(str(self.wall), clean)
+        (self.segment / "index.html").write_text(
+            '<div id="film" style="left: 0px; top: 0px; width: 1080px; height: 1920px"></div>',
+            encoding="utf-8")
+        (self.segment / "meta.draft.json").write_text(json.dumps({
+            "crop_source_px": [0, 0, 1080, 1920],
+        }), encoding="utf-8")
+        (self.segment / "meta.json").write_text(json.dumps({
+            "video": {"path": "final.mp4"},
+        }), encoding="utf-8")
+        self.weights = self.root / "weights.pt"
+        self.weights.write_bytes(b"external-test-weights")
+        self.fake_modules = self.root / "fake_modules"
+        self.fake_modules.mkdir()
+        (self.fake_modules / "ultralytics.py").write_text(FAKE_YOLO, encoding="utf-8")
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_crux_writes_constructed_and_encoded_pixel_evidence(self):
+        env = dict(os.environ)
+        env["PYTHONPATH"] = str(self.fake_modules) + os.pathsep + env.get("PYTHONPATH", "")
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+        result = subprocess.run([
+            sys.executable, str(SCRIPT), "crux", "--segment", str(self.segment),
+            "--wall-frame", str(self.wall), "--seg-weights", str(self.weights),
+        ], capture_output=True, text=True, env=env, check=False)
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        audit = json.loads((self.segment / "occlusion_audit.json").read_text(encoding="utf-8"))
+        self.assertEqual(audit["construction"]["frames"], 3)
+        self.assertEqual(audit["encoded"]["decoded_frames"], 3)
+        self.assertTrue(audit["decode"]["complete"])
+        self.assertEqual(audit["video_sha256"], sha256(self.segment / "final.mp4"))
+        self.assertGreaterEqual(len(audit["samples"]), 2)
+        for sample in audit["samples"]:
+            source = cv2.imread(sample["source_path"])
+            encoded = cv2.imread(sample["encoded_path"])
+            climber = cv2.imread(sample["climber_mask_path"], cv2.IMREAD_GRAYSCALE) > 127
+            wall = cv2.imread(sample["wall_mask_path"], cv2.IMREAD_GRAYSCALE) > 12
+            difference = np.max(np.abs(encoded.astype(np.int16) - source.astype(np.int16)), axis=2)
+            expected = int(np.count_nonzero(
+                climber & wall & (difference > audit["encoded"]["pixel_difference_threshold"])))
+            self.assertEqual(sample["wall_overlay_on_climber_px"], expected)
+        capture = cv2.VideoCapture(str(self.segment / "final.mp4"))
+        ok, frame = capture.read()
+        capture.release()
+        self.assertTrue(ok)
+        self.assertTrue(all(frame[800, 450].astype(int) > 130))
+
+
+if __name__ == "__main__":
+    unittest.main()

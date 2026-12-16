@@ -3,11 +3,12 @@
 
 用法：python build_plan.py <项目>/draft/boulder.json [--project DIR] [--output plan.json]
 
-只读 climbing-media-prep 的身份记录、climbing-transcribe 的字幕产物、本入口的
-overlay_plan 与 climbing-explain-render 的 ready meta；不探测媒体、不 import 其它技能。
+只读 climbing-media-prep 的身份记录与媒体描述、climbing-transcribe 的字幕产物、本入口的
+overlay_plan 与 climbing-explain-render 的 ready meta / Guard 派生媒体；不探测媒体、不 import 其它技能。
 退出码：0 写出；1 清单或引用不合规（什么都不写）；2 输入读不了。
 """
 import argparse
+import hashlib
 import json
 import os
 import sys
@@ -93,15 +94,43 @@ def identity_for(records, media, project):
     raise PlanError("%s 没有身份记录；先调 climbing-media-prep copy" % media)
 
 
+def derived_media(path):
+    import jsonschema
+
+    descriptor = load_json(path, "Guard 派生媒体描述")
+    schema_path = (Path(__file__).resolve().parents[3] / "capabilities" /
+                   "climbing-media-prep" / "contracts" / "media_description.schema.json")
+    schema = load_json(schema_path, "媒体描述契约")
+    errors = sorted(jsonschema.Draft202012Validator(schema).iter_errors(descriptor),
+                    key=lambda e: list(e.absolute_path))
+    if errors:
+        raise PlanError("%s 不符合媒体描述契约：%s" % (path, errors[0].message))
+    media_path = Path(descriptor["path"])
+    if not media_path.is_file():
+        raise PlanError("Guard 派生主片不存在：%s" % media_path)
+    digest = hashlib.sha256()
+    with media_path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    if descriptor["sha256"] != digest.hexdigest():
+        raise PlanError("Guard 派生主片的 sha256 与媒体描述不一致：%s" % media_path)
+    return descriptor
+
+
 def source_entries(doc, records, project):
     entries = []
     for source in doc["sources"]:
-        record = identity_for(records, source["media"], project)
+        media_path = resolve(source["media"], project)
+        if media_path.suffix.lower() == ".json":
+            media = derived_media(media_path)
+        else:
+            record = identity_for(records, source["media"], project)
+            media = dict(record["media"])
         subs = resolve(source["subs"], project)
         for name in ("cues.json", "transcript.json"):
             if not (subs / name).is_file():
                 raise PlanError("%s 缺少 %s；先调 climbing-transcribe" % (subs, name))
-        entries.append({"id": source["id"], "kind": "source", "media": dict(record["media"]),
+        entries.append({"id": source["id"], "kind": "source", "media": media,
                         "cues": str(subs / "cues.json"),
                         "transcript": str(subs / "transcript.json")})
     return entries
@@ -208,7 +237,8 @@ def assemble(doc, sources, explains, overlay, project):
                        if segment["role"] == "main" and t1 is not None else None)
                 if hit:
                     overlay_clips.append({"id": "overlay_%s_%s" % (segment_id, hit["id"]),
-                                          "chapter": segment_id, "image": dict(hit["image"])})
+                                          "chapter": segment_id,
+                                          "image": dict(hit.get("hud_image", hit["image"]))})
             if not chapter_has_overlay:
                 expanded.append(segment_id)
         if not chapter_has_overlay:

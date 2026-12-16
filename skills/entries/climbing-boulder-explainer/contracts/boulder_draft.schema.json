@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "climbing-boulder-explainer/contracts/boulder_draft.schema.json",
   "title": "climbing_boulder_draft_v1",
-  "description": "抱石草稿清单：源片本地副本、原始章节切点、可选叠加图层计划与 ready 难点精讲段。由智能体写 draft/boulder.json，build_plan.py 据此写 chapter_plan_v1；不重定义章节计划字段。",
+  "description": "抱石草稿清单：源片本地副本或主片 Guard 派生媒体描述、原始章节切点、可选双层叠加图层计划与 ready 难点精讲段。由智能体写 draft/boulder.json，build_plan.py 据此写 chapter_plan_v1；不重定义章节计划字段。",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "route_id", "sources", "chapters"],
@@ -23,7 +23,7 @@
       "required": ["id", "media", "subs"],
       "properties": {
         "id": {"$ref": "#/$defs/id"},
-        "media": {"$ref": "#/$defs/path", "description": "assets/identity.json 里某条记录的 local_copy。"},
+        "media": {"$ref": "#/$defs/path", "description": "assets/identity.json 里某条记录的 local_copy，或 climber_occlusion.py main 生成且经字节核对的 media.json。"},
         "subs": {"$ref": "#/$defs/path", "description": "含 cues.json 与 transcript.json 的字幕目录。"}
       }
     },

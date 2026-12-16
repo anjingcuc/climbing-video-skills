@@ -2,8 +2,9 @@
 """Assemble difficulty_direction_v1 into chapter_plan_v1 and blueprint HUD PNGs.
 
 The script consumes contract artifacts only: it neither probes media nor imports
-another skill. A direction names the original local copy plus media-description
-JSON files for the rendered readline/explainer segments. All outputs are staged
+another skill. A direction names the original local copy or a Guard-derived
+media-description JSON, plus media-description JSON files for rendered
+readline/explainer segments. All outputs are staged
 in a temporary draft directory and published only after every check passes.
 
 Exit codes: 0 written; 1 invalid direction/plan (nothing written); 2 unreadable
@@ -68,6 +69,14 @@ def require_file(path, label):
     if not Path(path).is_file():
         raise UpstreamError("%s 不存在：%s" % (label, path))
     return str(Path(path).resolve())
+
+
+def file_sha256(path):
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def repeated(values):
@@ -185,7 +194,7 @@ def annotation_overlay(segments, clips, source_map):
         if hits:
             overlay_clips.append({
                 "id": "overlay_%s_%s" % (segment["id"], hits[0]["id"]),
-                "segment": segment["id"], "image": dict(hits[0]["image"]),
+                "segment": segment["id"], "image": dict(hits[0].get("hud_image", hits[0]["image"])),
             })
     if clips and not overlay_clips:
         raise DirectionError("实攀标注叠加计划没有落入任何 main 时间线段")
@@ -193,6 +202,15 @@ def annotation_overlay(segments, clips, source_map):
 
 
 def identity_source(direction, project):
+    media_reference = resolve(direction["source"]["media"], project)
+    if media_reference.suffix.lower() == ".json":
+        source = described_source(
+            {"id": direction["source"]["id"], "media": direction["source"]["media"]},
+            "source", project)
+        media_path = require_file(source["media"]["path"], "Guard 派生主片")
+        if source["media"]["sha256"] != file_sha256(media_path):
+            raise UpstreamError("Guard 派生主片的 sha256 与媒体描述不一致")
+        return source
     records = load_json(project / "assets" / "identity.json")
     if not isinstance(records, list):
         raise UpstreamError("assets/identity.json 不是身份记录数组")

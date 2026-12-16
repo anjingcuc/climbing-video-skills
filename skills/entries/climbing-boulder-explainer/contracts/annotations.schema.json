@@ -132,9 +132,10 @@
       "unevaluatedProperties": false
     },
     "facing": {
+      "description": "人工开口法向箭头；angle/mode/limb/evidence_frame 缺一即在 annotate 中收起并写 warning。evidence_frame 是源片帧号，该帧必须证明 limb 在 hold 上真实接触。",
       "allOf": [
         {"$ref": "#/$defs/timing"},
-        {"type": "object", "required": ["id", "hold", "angle"],
+        {"type": "object", "required": ["id", "hold"],
          "properties": {
            "id": {"$ref": "#/$defs/id"},
            "hold": {"type": "integer", "minimum": 0},
@@ -146,6 +147,7 @@
                        {"type": "array", "minItems": 1, "uniqueItems": true,
                         "items": {"enum": ["lf", "rf"]}}]
            },
+           "evidence_frame": {"type": "integer", "minimum": 0},
            "length": {"type": "number", "exclusiveMinimum": 0},
            "label": {"type": "string", "maxLength": 80}
          }}

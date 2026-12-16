@@ -9,10 +9,10 @@
 | 字段 | 内容 |
 |---|---|
 | `route_id` / `series` | 线路身份与给人看的系列名 |
-| `source` | 原始源片 id、本地副本路径、本片 `cues.json` 与 `transcript.json`；副本必须在 `assets/identity.json` 有核对通过的记录 |
+| `source` | 原始源片 id、本地副本路径或 Guard 派生 `media.json`、本片 `cues.json` 与 `transcript.json`；本地副本必须在 `assets/identity.json` 有核对通过的记录，派生媒体由 build_plan 核对描述与实际 SHA-256 |
 | `readline` | **必填首章**：读线媒体描述 JSON、字幕 JSON（无口播用空数组）、入出点、可选 speed / title / short |
 | `explains` | 可选难点精讲段：id、final.mp4 的媒体描述 JSON、段自带字幕 |
-| `overlay_plan` | 可选：climbing-boulder-explainer 的已对齐标注叠加计划；只切分并标注 source 的 main 段，原章节与进度分宽不变；不足 0.4 s 的标注切片自动合并并记入 plan notes |
+| `overlay_plan` | 可选：climbing-boulder-explainer 的双层标注计划或 Guard 输出计划；分层时只把 `hud_image` 叠加到 source 的 main 段，原章节与进度分宽不变；不足 0.4 s 的标注切片自动合并并记入 plan notes |
 | `chapters` | 读线之后的章节与时间线段；`main/replay/hook` 只引用 source，`explain/review` 只引用 explains 中的段 |
 | `explain_subtitle_y` | 可选讲解段字幕线偏移，原样交给章节计划 |
 
@@ -23,7 +23,16 @@ python scripts/build_plan.py <项目>/draft/difficulty.json \
   --project <项目> [--out <项目>/draft/plan.json] [--font <中文字体>]
 ```
 
-退出码：0 写出；1 清单或计划不合规；2 输入、上游产物、字体或输出读不了。失败不写新 plan 或 HUD。脚本不探测媒体、不 import 别的技能，也不建 / 装草稿。
+退出码：0 写出；1 清单或计划不合规；2 输入、上游产物、字体或输出读不了。失败不写新 plan 或 HUD。脚本不探测媒体、不 import 别的技能，也不建 / 装草稿；引用 Guard `media.json` 时只按既有媒体描述核对实际文件字节。
+
+## 主片双层 Guard 交接
+
+有岩点、箭头或技术卡的主片，先由抱石入口生成含 `wall_image` / `hud_image` 的 overlay_plan，再调用 climbing-explain-render 的 `climber_occlusion.py main`。难度入口只消费生产者产物，不复制分割、合成或遮挡审计规则：
+
+1. `source.media = <Guard输出>/media.json`，让 main/hook/replay 使用只烘焙墙面层的派生主片；字幕仍来自原源片同一时间轴。
+2. `overlay_plan = <Guard输出>/overlay_plan.json`，其兼容 `image` 与装配选取的 `hud_image` 相同，因此墙面不会重复叠加，HUD 与蓝图进度条保持可编辑。
+3. 旧项目只有 `image` 时仍可装配旧静态图；不要把它交给 main Guard 整体烘焙。新分层计划即使未经 Guard，装配也只读 HUD，墙面必须通过 Guard 派生主片进入画面。
+4. `occlusion_audit.json` 必须来自本次派生片，包含构造/编码像素、逐窗 HUD、抽帧和完整解码记录；审计失败时不使用派生媒体。难点 ready 的执行编排由难点技能自己的门禁决定。
 
 ## 四层无网格 HUD
 
@@ -31,7 +40,7 @@ python scripts/build_plan.py <项目>/draft/difficulty.json \
 
 | 图层 | 铺设 | 内容 |
 |---|---|---|
-| `boulder-annotations` | 可选 `segment=<实攀片段>` | 抱石样式的岩点高亮、同步发力/运动箭头、技术卡与原理条；不拆分原章节 |
+| `boulder-annotations` | 可选 `segment=<实攀片段>` | 分层计划的 `hud_image`：技术卡、原理条、图例与箭头文字标签；墙面岩点和箭头已在 Guard 派生主片中，旧单 `image` 项目除外 |
 | `hud-base` | `span=all` | 顶部半透明深蓝带、一条细线、两个定位十字、各章未播进度轨与系列名 |
 | `hud-cum` | 第二章起按章 | 当前章之前已经完成的进度轨 |
 | `hud-fill` | 每章 | 当前章进度轨；带 `sweep_left`，由草稿装配写原生 ScaleX / PositionX 关键帧 |

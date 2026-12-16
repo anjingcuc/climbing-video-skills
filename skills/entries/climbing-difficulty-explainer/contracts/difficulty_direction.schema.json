@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "climbing-difficulty-explainer/contracts/difficulty_direction.schema.json",
   "title": "难度讲解清单",
-  "description": "入口自己的编排输入：源片用本地副本路径引用，读线与难点精讲段用 climbing-media-prep 探测出的媒体描述 JSON 引用；build_plan.py 负责换成 chapter_plan_v1 内嵌媒体描述并生成蓝图 HUD。读线是必填的首章。",
+  "description": "入口自己的编排输入：源片用本地副本路径或主片 Guard 的派生媒体描述 JSON 引用，读线与难点精讲段用 climbing-media-prep 探测出的媒体描述 JSON 引用；build_plan.py 负责换成 chapter_plan_v1 内嵌媒体描述并生成蓝图 HUD。读线是必填的首章。",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "route_id", "source", "readline", "chapters"],
@@ -36,7 +36,7 @@
       "required": ["id", "media", "captions", "breaths"],
       "properties": {
         "id": {"$ref": "#/$defs/id"},
-        "media": {"$ref": "#/$defs/path", "description": "本地副本路径；在 assets/identity.json 里找它的媒体描述。"},
+        "media": {"$ref": "#/$defs/path", "description": "本地副本路径（在 assets/identity.json 查媒体描述），或 climber_occlusion.py main 生成且经字节核对的派生 media.json。"},
         "captions": {"$ref": "#/$defs/path"},
         "breaths": {"$ref": "#/$defs/path"}
       }
