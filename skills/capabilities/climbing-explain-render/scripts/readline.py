@@ -112,7 +112,7 @@ def validate_reveal(holds, reveal, media, start, end, width):
 def prepare_display_events(document, reveal_events, start, end):
     contact_by_hold = {int(event["hold_id"]): event for event in reveal_events}
     if document is None:
-        return "laser", [{
+        return "numbered", [{
             "hold_id": int(event["hold_id"]),
             "contact_order": int(event["order"]),
             "display_t": float(event["t"]),
@@ -506,7 +506,7 @@ def build_parser():
     parser.add_argument("--holds", required=True, type=Path)
     parser.add_argument("--reveal", required=True, type=Path)
     parser.add_argument("--events", type=Path,
-                        help="climbing_readline_events_v1；省略时保留旧 reveal 展示语义")
+                        help="climbing_readline_events_v1；省略时按 legacy_reveal 证据使用 numbered 模式")
     parser.add_argument("--media", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--start", type=float, default=0.0)

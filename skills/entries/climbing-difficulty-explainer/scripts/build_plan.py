@@ -194,7 +194,8 @@ def annotation_overlay(segments, clips, source_map):
         if hits:
             overlay_clips.append({
                 "id": "overlay_%s_%s" % (segment["id"], hits[0]["id"]),
-                "segment": segment["id"], "image": dict(hits[0].get("hud_image", hits[0]["image"])),
+                "segment": segment["id"],
+                "image": dict(hits[0]["hud_image"] if "hud_image" in hits[0] else hits[0]["image"]),
             })
     if clips and not overlay_clips:
         raise DirectionError("实攀标注叠加计划没有落入任何 main 时间线段")
@@ -208,8 +209,17 @@ def identity_source(direction, project):
             {"id": direction["source"]["id"], "media": direction["source"]["media"]},
             "source", project)
         media_path = require_file(source["media"]["path"], "Guard 派生主片")
-        if source["media"]["sha256"] != file_sha256(media_path):
+        actual_sha256 = file_sha256(media_path)
+        if source["media"]["sha256"] != actual_sha256:
             raise UpstreamError("Guard 派生主片的 sha256 与媒体描述不一致")
+        audit_path = media_reference.parent / "occlusion_audit.json"
+        audit = load_json(audit_path)
+        if audit.get("passed") is not True:
+            raise UpstreamError("Guard 防遮挡实测审计未通过：%s" % audit_path)
+        if not isinstance(audit.get("decode"), dict) or audit["decode"].get("complete") is not True:
+            raise UpstreamError("Guard 派生主片没有完整解码记录：%s" % audit_path)
+        if audit.get("video_sha256") != actual_sha256:
+            raise UpstreamError("Guard 防遮挡实测审计的 video_sha256 与实际派生主片不一致")
         return source
     records = load_json(project / "assets" / "identity.json")
     if not isinstance(records, list):

@@ -206,6 +206,24 @@ class MainOcclusionCliTest(unittest.TestCase):
             self.assertEqual(sample["wall_overlay_on_climber_px"], expected)
         self.assertLessEqual(audit["encoded"]["max_wall_overlay_on_climber_px"], 4)
 
+    def test_main_input_and_ffmpeg_errors_return_two_without_traceback_or_temp_files(self):
+        bad_json = self.root / "bad.json"
+        bad_json.write_text("{not-json", encoding="utf-8")
+        missing_field = self.root / "missing-field.json"
+        plan = json.loads(self.overlay_plan.read_text(encoding="utf-8"))
+        del plan["clips"][0]["t0"]
+        missing_field.write_text(json.dumps(plan), encoding="utf-8")
+        for case, path, extra in (
+            ("bad_json", bad_json, ()),
+            ("missing_field", missing_field, ()),
+            ("missing_ffmpeg", self.overlay_plan, ("--ffmpeg", "climbing-test-no-such-ffmpeg")),
+        ):
+            with self.subTest(case=case):
+                result = self.run_main(plan=path, extra_args=extra)
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+                self.assertEqual(list(self.root.glob(".main-occlusion-*")), [])
+
     def test_main_supports_ultralytics_singleton_channel_grayscale_reads(self):
         result = self.run_main(extra_env={"FAKE_WRAP_CV2_IMREAD": "1"})
 
@@ -310,14 +328,17 @@ class CruxOcclusionCliTest(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def test_crux_writes_constructed_and_encoded_pixel_evidence(self):
+    def run_crux(self):
         env = dict(os.environ)
         env["PYTHONPATH"] = str(self.fake_modules) + os.pathsep + env.get("PYTHONPATH", "")
         env["PYTHONDONTWRITEBYTECODE"] = "1"
-        result = subprocess.run([
+        return subprocess.run([
             sys.executable, str(SCRIPT), "crux", "--segment", str(self.segment),
             "--wall-frame", str(self.wall), "--seg-weights", str(self.weights),
         ], capture_output=True, text=True, env=env, check=False)
+
+    def test_crux_writes_constructed_and_encoded_pixel_evidence(self):
+        result = self.run_crux()
 
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         audit = json.loads((self.segment / "occlusion_audit.json").read_text(encoding="utf-8"))
@@ -340,6 +361,34 @@ class CruxOcclusionCliTest(unittest.TestCase):
         capture.release()
         self.assertTrue(ok)
         self.assertTrue(all(frame[800, 450].astype(int) > 130))
+
+    def test_crux_failed_hud_audit_preserves_final_and_meta_and_returns_nonzero(self):
+        final_before = (self.segment / "final.mp4").read_bytes()
+        meta_before = (self.segment / "meta.json").read_bytes()
+        (self.segment / "data.js").write_text(
+            "window.__EXPL = " + json.dumps({
+                "top_offset": 0,
+                "boulder": {
+                    "cam_dx": None,
+                    "cards": [],
+                    "layout": {"margin_x": 48, "card_y": 44, "card_h": 120},
+                    "principle": {"x": 400, "y": 600, "w": 200, "h": 500, "t0": 0.0},
+                    "speed_pill": False,
+                },
+            }) + ";", encoding="utf-8")
+
+        result = self.run_crux()
+
+        self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+        self.assertEqual((self.segment / "final.mp4").read_bytes(), final_before)
+        self.assertEqual((self.segment / "meta.json").read_bytes(), meta_before)
+        audit = json.loads((self.segment / "occlusion_audit.json").read_text(encoding="utf-8"))
+        self.assertFalse(audit["passed"])
+        window = next(item for item in audit["construction"]["hud_windows"]
+                      if item["clip_id"] == "principle")
+        self.assertGreater(window["max_hud_on_climber_px"], 0)
+        self.assertGreater(window["frames_with_overlap"], 0)
+        self.assertIsNotNone(window["max_frame"])
 
 
 if __name__ == "__main__":

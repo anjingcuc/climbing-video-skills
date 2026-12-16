@@ -267,6 +267,66 @@ class AnnotateCliTest(unittest.TestCase):
         self.assertEqual(arrow["p1"][0] - arrow["p0"][0], 170.0)
         self.assertEqual(arrow["p1"][1] - arrow["p0"][1], 0.0)
 
+    def test_opposed_facing_also_shifts_to_zero_occlusion_wall_side(self):
+        document = json.loads(self.biomech.read_text(encoding="utf-8"))
+        for frame in document["frames"]:
+            frame["kpts"] = [[1200.0 if index % 2 == 0 else 1400.0, 2000.0]
+                             for index in range(17)]
+            frame["limbs"]["lf"]["xy"] = [1400.0, 2000.0]
+        self.biomech.write_text(json.dumps(document), encoding="utf-8")
+        result = self.run_cli({
+            "schema": "climbing_boulder_annotations_v1", "route_id": "black-v3", "src": "v01",
+            "flow": {"facing": [{"id": "opposed", "t0": 10.0, "t1": 11.2,
+                                 "hold": 57, "angle": 0, "mode": "opposed", "limb": "rh",
+                                 "against": "lf", "evidence_frame": 300}]},
+        })
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        plan = json.loads(self.output.read_text(encoding="utf-8"))
+        arrow = plan["clips"][0]["arrows"][0]
+        self.assertEqual(arrow["mode"], "opposed")
+        self.assertEqual(arrow["p0"], [550.0, 1024.0])
+        self.assertEqual(arrow["p1"], [700.0, 1024.0])
+
+    def test_facing_hides_with_warning_when_no_zero_occlusion_candidate_exists(self):
+        document = json.loads(self.biomech.read_text(encoding="utf-8"))
+        for frame in document["frames"]:
+            frame["kpts"] = [None] * 17
+            for index, point in ((5, [1000.0, 1800.0]), (6, [1400.0, 2200.0]),
+                                 (11, [1000.0, 1800.0]), (12, [1400.0, 2200.0])):
+                frame["kpts"][index] = point
+        self.biomech.write_text(json.dumps(document), encoding="utf-8")
+        result = self.run_cli({
+            "schema": "climbing_boulder_annotations_v1", "route_id": "black-v3", "src": "v01",
+            "flow": {"facing": [{"id": "blocked", "t0": 10.0, "t1": 11.2,
+                                 "hold": 57, "angle": 0, "mode": "pull", "limb": "rh",
+                                 "evidence_frame": 300}]},
+        })
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        plan = json.loads(self.output.read_text(encoding="utf-8"))
+        self.assertEqual(plan["clips"], [])
+        self.assertTrue(any("blocked" in warning and "净空" in warning
+                            for warning in plan["warnings"]), plan["warnings"])
+
+    def test_short_facing_cannot_bypass_zero_occlusion_requirement(self):
+        document = json.loads(self.biomech.read_text(encoding="utf-8"))
+        for frame in document["frames"]:
+            frame["kpts"] = [[1100.0, 2000.0]] * 17
+        self.biomech.write_text(json.dumps(document), encoding="utf-8")
+        result = self.run_cli({
+            "schema": "climbing_boulder_annotations_v1", "route_id": "black-v3", "src": "v01",
+            "flow": {"facing": [{"id": "short", "t0": 10.0, "t1": 11.2,
+                                 "hold": 57, "angle": 0, "mode": "pull", "limb": "rh",
+                                 "length": 4, "evidence_frame": 300}]},
+        })
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        plan = json.loads(self.output.read_text(encoding="utf-8"))
+        self.assertEqual(plan["clips"], [])
+        self.assertTrue(any("short" in warning and "净空" in warning
+                            for warning in plan["warnings"]), plan["warnings"])
+
     def test_tension_rejects_unknown_instead_of_treating_it_as_contact(self):
         rows = self.contacts.read_text(encoding="utf-8").splitlines()
         with self.contacts.open("w", encoding="utf-8") as handle:

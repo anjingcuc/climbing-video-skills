@@ -301,9 +301,6 @@ def opposing_feet(spec, contacts):
 def clear_side_facing(p0, p1, obstacles):
     dx, dy = p1[0] - p0[0], p1[1] - p0[1]
     length = math.hypot(dx, dy)
-    if length < 8:
-        return p0, p1
-    nx, ny = -dy / length, dx / length
 
     def occlusion(q0, q1):
         hits = 0
@@ -316,23 +313,20 @@ def clear_side_facing(p0, p1, obstacles):
                 hits += 1
         return hits / 25
 
-    base = occlusion(p0, p1)
-    if base <= 0.35:
+    if length < 8:
+        return (p0, p1) if occlusion(p0, p1) == 0 else None
+    nx, ny = -dy / length, dx / length
+    if occlusion(p0, p1) == 0:
         return p0, p1
-    best = (base, 0.0, p0, p1)
     for shift in (24, -24, 44, -44, 62, -62, 82, -82):
         q0 = p0[0] + nx * shift, p0[1] + ny * shift
         q1 = p1[0] + nx * shift, p1[1] + ny * shift
         if not all(20 <= point[0] <= W - 20 and 20 <= point[1] <= H - 40
                    for point in (q0, q1)):
             continue
-        score = occlusion(q0, q1)
-        candidate = score, abs(shift), q0, q1
-        if candidate < best:
-            best = candidate
-        if score == 0:
-            break
-    return best[2], best[3]
+        if occlusion(q0, q1) == 0:
+            return q0, q1
+    return None
 
 
 def render_facing(image, draw, label_image, label_draw, spec, book, biomech, contacts, view, mid, preferred_font):
@@ -386,15 +380,25 @@ def render_facing(image, draw, label_image, label_draw, spec, book, biomech, con
                 endpoints.append((foot, scaled_point(point, view)))
         if not endpoints:
             raise AnnotationError("facing %s 的对抗脚没有姿态位置" % spec["id"])
-        for _foot, p1 in endpoints:
-            draw_arrow(draw, p0, p1, color)
-            draw_arrow(draw, p1, p0, color)
+        obstacles = labels.body_rectangles(pose, view[0])
+        shifted_endpoints = []
+        for foot, endpoint in endpoints:
+            shifted = clear_side_facing(p0, endpoint, obstacles)
+            if shifted is None:
+                return None
+            shifted_endpoints.append((foot, *shifted))
+        for _foot, q0, q1 in shifted_endpoints:
+            draw_arrow(draw, q0, q1, color)
+            draw_arrow(draw, q1, q0, color)
         names = [LIMB_CN[f] for f, _p in endpoints]
         label = "%s ↔ %s" % (LIMB_CN[hand], "双脚" if len(names) == 2 else " / ".join(names))
-        p1 = endpoints[0][1]
+        _foot, p0, p1 = shifted_endpoints[0]
     else:
         p1 = p0[0] + unit[0] * length, p0[1] + unit[1] * length
-        p0, p1 = clear_side_facing(p0, p1, labels.body_rectangles(pose, view[0]))
+        shifted = clear_side_facing(p0, p1, labels.body_rectangles(pose, view[0]))
+        if shifted is None:
+            return None
+        p0, p1 = shifted
         draw_arrow(draw, p0, p1, color)
     label_spec = dict(spec, label=label, force={"from_hold": spec["hold"]})
     draw_arrow_label(label_image, label_draw, label_spec, p0, p1, book, biomech, view, mid, preferred_font, color)
@@ -633,7 +637,7 @@ def annotate(notes, holds_doc, biomech, contacts, assets_dir, preferred_font=Non
         if spec["_kind"] == "tension" and ("tension", spec["_uid"]) not in drawn:
             raise AnnotationError("tension %s 的两端没有同时接触，不能画张力线" % spec["_uid"])
         if spec["_kind"] == "facing" and ("facing", spec["_uid"]) not in drawn:
-            warnings.append("facing %s 缺少人工开口证据或稳定手部接触，已收起" % spec["_uid"])
+            warnings.append("facing %s 缺少人工开口证据、稳定手部接触或零遮挡净空候选，已收起" % spec["_uid"])
     return {"schema": "climbing_boulder_overlay_plan_v1", "route_id": notes["route_id"],
             "src": notes["src"], "clips": clips, "warnings": warnings}
 

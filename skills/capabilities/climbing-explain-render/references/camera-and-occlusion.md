@@ -16,7 +16,7 @@
 
 1. **墙面层**：岩点高亮、force/facing/motion 箭头、张力线和细重心轨迹属于岩壁空间。`climber_occlusion.py` 用 YOLO-seg（`retina_masks=True`）加固定机位空墙帧的 CIE-LAB 边界精细化生成人物 alpha，墙面层乘以 `(1 - alpha_climber)` 后烘焙到人物身后。
 2. **HUD 层**：技术卡、支撑药丸、原理条、图例和箭头文字标签属于屏幕空间，保留为剪映可编辑 PNG，不随墙面层烘焙。`annotate.py` 先用姿态矩形避让标签和 HUD；主片 Guard 再按每个标注窗口的人物掩码实测重叠，超过阈值就失败，不能靠把 HUD 藏到人物身后来通过。
-3. **facing 净空侧偏移**：静态标注中的开口法向箭头被躯干/手臂遮挡超过 35% 时，沿箭头法向在 ±24/44/62/82 px 候选中选择遮挡最小且最近的净空侧，方向向量不变。普通 force 不使用 facing 的人工开口字段。
+3. **facing 净空侧偏移**：静态标注中的 pull/push/opposed 开口法向箭头被躯干/手臂遮挡时，沿箭头法向在 ±24/44/62/82 px 候选中只接受零遮挡净空侧，方向向量不变；找不到零遮挡候选即收起并写 warning，不采用较少遮挡候选。普通 force 不使用 facing 的人工开口字段。
 
 权重由 `--seg-weights` 或 `CLIMBING_YOLO_SEG_WEIGHTS` 指定，不写个人路径。
 
@@ -47,11 +47,11 @@ python scripts/climber_occlusion.py main \
 
 默认墙面和 HUD 重叠硬门均为 0，可分别用 `--max-wall-on-climber-px`、`--max-hud-on-climber-px` 显式调整。退出码：0 通过并交出派生主片；2 输入或编解码失败；3 审计失败，只保留审计与证据，不写 `main.mp4` / `media.json` / `overlay_plan.json`。
 
-难度或抱石清单的 `source.media` 可指向上述 `media.json`，`overlay_plan` 指向 Guard 输出计划。两个入口会核对派生文件 SHA-256，再只把 `hud_image` 接入可编辑叠加轨。
+难度或抱石清单的 `source.media` 可指向上述 `media.json`，`overlay_plan` 指向 Guard 输出计划。两个入口会核对派生文件 SHA-256，并要求同目录 `occlusion_audit.json` 的 `passed=true`、`decode.complete=true`、`video_sha256` 等于实际派生文件 SHA-256；缺审计、失败审计或自写不匹配哈希都拒绝。核验后只把 `hud_image` 接入可编辑叠加轨。
 
 ## 4. 难点段执行命令
 
-先完成 `gen_explainer.py --style boulder --reveal ... --principle <principle.json> --render`，再对段目录执行前景防遮挡（兼容静态与 `cam_dx` 追踪机位并刷新 `meta.json` 哈希）：
+先完成 `gen_explainer.py --style boulder --reveal ... --principle <principle.json> --render`，再对段目录执行前景防遮挡（兼容静态与 `cam_dx` 追踪机位；审计通过才刷新 `final.mp4` 与 `meta.json` 哈希）：
 
 ```bash
 python scripts/climber_occlusion.py crux \
@@ -60,4 +60,4 @@ python scripts/climber_occlusion.py crux \
   --seg-weights <yolo11x-seg.pt>
 ```
 
-`occlusion_audit.json` 同样包含 `construction`、`encoded`、`decode` 与 `samples`，`wall_overlay_on_climber_px` 是编码抽帧实测最大值，不再固定写零；证据图保存在 `occlusion_snapshots/`。
+`occlusion_audit.json` 同样包含 `construction`、`encoded`、`decode` 与 `samples`，并记录技术卡/原理条等逐窗 HUD 重叠；main/crux 共用同一编码抽帧测量与发布门禁。`wall_overlay_on_climber_px` 是编码抽帧实测最大值，不再固定写零；证据图保存在 `occlusion_snapshots/`。退出码 0 通过并发布；2 输入或编解码失败；3 审计失败，候选成片被清理，原 `final.mp4` 与 `meta.json` 保持原字节，不得继续按本次 ready 交付。
