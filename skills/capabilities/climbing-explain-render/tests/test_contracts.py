@@ -113,6 +113,35 @@ class OcclusionAuditContractTests(unittest.TestCase):
                 invalid[key] = value
                 validate_json(invalid, schema)
 
+    def test_crux_measured_hud_cannot_be_empty_but_failed_or_main_empty_hud_can(self):
+        schema = SKILL / "contracts" / "occlusion_audit.schema.json"
+        valid = load_json(FIXTURES / "occlusion_audit.valid.json")
+        forged = copy.deepcopy(valid)
+        forged["construction"]["hud_windows"] = []
+        with self.assertRaises(jsonschema.ValidationError):
+            validate_json(forged, schema)
+
+        failed = copy.deepcopy(valid)
+        failed["passed"] = False
+        failed["construction"].update({
+            "hud_status": "unknown", "hud_missing_reason": "data.js 缺少 boulder HUD 数据",
+            "hud_windows": [],
+        })
+        validate_json(failed, schema)
+
+        main = copy.deepcopy(valid)
+        for key in ("segment", "camera_mode", "rendered_sha256"):
+            del main[key]
+        main.update({
+            "mode": "main",
+            "derived_from": {"path": "source.mp4", "sha256": "1" * 64},
+            "derivative": {"path": "main.mp4", "sha256": "3" * 64},
+            "wall_frame_sha256": "4" * 64,
+            "seg_weights_sha256": "5" * 64,
+        })
+        main["construction"]["hud_windows"] = []
+        validate_json(main, schema)
+
 
 class UpstreamFixtureTests(unittest.TestCase):
     def test_pose_contract_fixtures(self):

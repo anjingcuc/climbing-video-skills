@@ -47,7 +47,7 @@ python scripts/climber_occlusion.py main \
 
 默认墙面和 HUD 重叠硬门均为 0，可分别用 `--max-wall-on-climber-px`、`--max-hud-on-climber-px` 显式调整。退出码：0 通过并交出派生主片；2 输入或编解码失败；3 审计失败，只保留审计与证据，不写 `main.mp4` / `media.json` / `overlay_plan.json`。
 
-入口按 `occlusion_audit.schema.json` 核验 main 审计与媒体 SHA-256；媒体描述按 JSON 内容识别。缺失、失败或哈希不匹配均拒绝，只装配 `hud_image`。抱石读取失败退出 2。
+入口按 `occlusion_audit.schema.json` 核验 main 审计与媒体 SHA-256；媒体描述按 JSON 内容识别。缺失、失败或哈希不匹配均拒绝，只装配 `hud_image`。抱石读取失败退出 2。main 输入 `clips=[]` 时没有可测 HUD，`hud_status=measured` 与空 `hud_windows` 合法；该例外不适用于 crux。
 
 ## 4. 难点段执行命令
 
@@ -60,4 +60,4 @@ python scripts/climber_occlusion.py crux \
   --seg-weights <yolo11x-seg.pt>
 ```
 
-完整审计结构见 `occlusion_audit.schema.json`；crux 逐窗实测技术卡、支撑/速度药丸、原理条和箭头标签 `home/moves`。缺少或无法解析 boulder HUD 时写 `construction.hud_status=unknown` 与缺失原因，且 `passed=false`，空窗口不算完成。`wall_overlay_on_climber_px` 是编码抽帧实测最大值，证据图在 `occlusion_snapshots/`。退出码 0 发布；2 输入或编解码失败；3 审计失败并保留原 final/meta。入口装配前还核验 ready meta、final 实际字节和匹配 crux 审计。
+完整审计结构见 `occlusion_audit.schema.json`；crux 逐窗实测技术卡、支撑/速度药丸、原理条和箭头标签 `home/moves`。技术卡审计矩形取实际 `y=14→0→-8` 的保守并集，原理条取 `y=16→0` 的并集，不能只测静止位。缺少、无法解析或未产生 boulder HUD 窗时写 `construction.hud_status=unknown` 与缺失原因，且 `passed=false`；crux 的 `hud_status=measured` 必须至少有一个实际窗口，伪造空窗同时被契约与入口拒绝。`wall_overlay_on_climber_px` 是编码抽帧实测最大值，证据图在 `occlusion_snapshots/`。退出码 0 发布；2 输入或编解码失败；3 审计失败并保留原 final/meta。入口装配前还核验 ready meta、final 实际字节和匹配 crux 审计。

@@ -28,7 +28,7 @@ description: 为已确认难点或难度读线渲染讲解段：真实影像慢�
    判据：预检成功；check/render 同版本且无页面异常；final/meta/beats 写出且 meta 过 segment 契约。
 3. 抽帧：`python scripts/hf.py --cwd <项目>/segments/<crux_id> -- snapshot --at 0.5,1.5,2.5 -o <项目>/segments/<crux_id>/snapshots`。
    判据：逐项目检人物、R 内岩点、骨架/触点/箭头/HUD/来源条，确认无旁线叠加或遮挡；check 不能代替看图。
-4. 只交接 ready 段目录；retimed/data.js/index.html 等是工作文件。判据：final/meta/beats 齐备，媒体 sha256、1080×1920、30 fps 与实测时长一致，源时间单调；crux 审计匹配 final。
+4. 只交接 ready 段目录。判据：final/meta/beats 齐，媒体六字段正确、源时间单调；crux 审计匹配 final，动态 HUD 实测非空。
 
 ## 契约与分支
 

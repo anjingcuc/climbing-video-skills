@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "climbing-explain-render/contracts/occlusion_audit.schema.json",
   "title": "防遮挡实测审计",
-  "description": "climber_occlusion.py main/crux 的构造、编码、逐窗 HUD、抽帧与完整解码证据。passed=true 必须同时具有完整解码和已测量 HUD；失败审计仍保留同一结构。",
+  "description": "climber_occlusion.py main/crux 的构造、编码、逐窗 HUD、抽帧与完整解码证据。passed=true 必须同时具有完整解码和已测量 HUD；crux 的 measured 至少要有一个实际 HUD 窗，main 的空 overlay_plan 可保留空数组；失败审计仍保留同一结构。",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "mode", "passed", "frames", "source_sha256", "video_sha256", "wall_overlay_on_climber_px", "method", "construction", "encoded", "decode", "samples"],
@@ -39,6 +39,23 @@
     {
       "if": {"properties": {"mode": {"const": "crux"}}, "required": ["mode"]},
       "then": {"required": ["segment", "camera_mode", "rendered_sha256"]}
+    },
+    {
+      "if": {
+        "properties": {
+          "mode": {"const": "crux"},
+          "construction": {
+            "properties": {"hud_status": {"const": "measured"}},
+            "required": ["hud_status"]
+          }
+        },
+        "required": ["mode", "construction"]
+      },
+      "then": {
+        "properties": {
+          "construction": {"properties": {"hud_windows": {"minItems": 1}}}
+        }
+      }
     },
     {
       "if": {"properties": {"passed": {"const": true}}, "required": ["passed"]},
