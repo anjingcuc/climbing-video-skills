@@ -279,3 +279,19 @@ python skills/capabilities/climbing-explain-render/scripts/readline.py \
 | `python scripts/check_skills.py` | 14 技能 | 0 violation |
 
 SKILL 精简后 `difficulty-with-boulder-crux` 操作上下文为 51,352 字节，低于 51,361 字节门禁。完整草稿 GUI、strict 安装检查、14 技能打包与关票仍留待主代理后续执行，本轮未执行。
+
+## 读线媒体时长对齐（2026-12-16）
+
+### 真实小样本差异
+
+`<项目>` 的 106 帧读线样本中，readline 曾写出 `final.meta.json` 的 `media.duration=3.52921560810051`；media-prep 对同一 `final.mp4` 的 probe 返回 `duration=3.529216`，其余 path/sha/width/height/fps 全同。ffprobe 实测 `stream.duration=format.duration=3.529216`、`nb_frames=106`、`fps=978210/32569`。难度入口逐字段严格比较，因此退出 2 并拒绝装配。
+
+原因是 readline 把 `actual_frames/actual_fps` 同时用于帧窗 `duration_s` 和媒体描述 `media.duration`。media-prep 契约明确 `format.duration` 优先、视频流时长回退，不存在需要放宽容差的舍入差异。
+
+### TDD 与修复证据
+
+- 红：非整数 fps + 4 秒音轨的公共 readline CLI 样例得到 `media.duration=1.3317795904777758`，同一文件 `format.duration=1.332`；新增断言失败。另两个公共用例分别因缺少 `--ffprobe` 参数而红，覆盖 format 优先、stream 回退及失败不发布。
+- 绿：readline 复用本技能 `probe_video_meta` 读取临时编码 MP4，helper 改为 format 优先；输出 path 改为正式 final 路径。40 帧样例中 `media.duration` 与真实 ffprobe format 完全相同，`duration_s` 仍严格等于 `frames/fps`，解码 40/40 帧且音轨终点门禁保持通过。
+- 同一公共测试再调用真实 media-prep `probe`，`meta.media` 与其六字段逐值相等。format/stream 两个人工 ffprobe 边界用例通过；ffprobe 不存在时退出 2、无 traceback，final/meta/audit 均不发布。main/crux 的实际编码身份回归也通过。
+
+本轮自动回归（均设 `PYTHONDONTWRITEBYTECODE=1`）：explain-render 97、boulder 39、difficulty 16、crux 11、narration 95、scripts 58，合计 316 项全部通过；`python scripts/check_skills.py` 检查 14 技能为 0 violation。

@@ -61,7 +61,7 @@ def probe_video_meta(path: Path, ffprobe: str = "ffprobe") -> dict:
     rate = str(stream.get("avg_frame_rate") or "30/1")
     num, den = rate.split("/", 1) if "/" in rate else (rate, "1")
     fps = float(num) / float(den) if float(den) else 30.0
-    duration = float(stream.get("duration") or (doc.get("format") or {}).get("duration") or 0.0)
+    duration = float((doc.get("format") or {}).get("duration") or stream.get("duration") or 0.0)
     return {
         "path": str(Path(path).resolve()),
         "sha256": sha256_file(Path(path)),
