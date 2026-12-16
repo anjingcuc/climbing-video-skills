@@ -265,7 +265,11 @@ class BuildPlanCliTests(unittest.TestCase):
 
                 result = self.run_cli()
 
-                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                if case == "failed":
+                    self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                    self.assertIn("Guard 防遮挡实测审计未通过", result.stdout + result.stderr)
+                else:
+                    self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertFalse(self.plan_path.exists())
                 self.assertEqual((segment / "final.mp4").read_bytes(), final_before)
                 if case == "missing":
@@ -494,6 +498,44 @@ class BuildPlanCliTests(unittest.TestCase):
 
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         plan = json.loads(self.plan_path.read_text(encoding="utf-8"))
+        self.assertEqual(plan["overlays"][0]["clips"][0]["image"], clip["hud_image"])
+
+    def test_source_tail_overlay_precision_does_not_create_out_of_bounds_tail(self):
+        identity_path = self.project / "assets" / "identity.json"
+        identity = json.loads(identity_path.read_text(encoding="utf-8"))
+        identity[0]["media"]["duration"] = 0.766667
+        write_json(identity_path, identity)
+        clip = {"id": "note_tail", "src": "source", "t0": 0.0,
+                "t1": 0.7666666666666667, "annotation_ids": ["tail"], "arrows": []}
+        for layer in ("wall_image", "hud_image"):
+            image_path = self.project / "draft" / "assets" / ("tail_" + layer + ".png")
+            image_path.parent.mkdir(parents=True, exist_ok=True)
+            Image.new("RGBA", (1080, 1920), (0, 0, 0, 0)).save(image_path)
+            clip[layer] = {"path": str(image_path.resolve()), "sha256": sha(image_path),
+                           "width": 1080, "height": 1920}
+        write_json(self.project / "draft" / "overlay_plan.json", {
+            "schema": "climbing_boulder_overlay_plan_v1", "route_id": "white-test",
+            "src": "source", "clips": [clip], "warnings": [],
+        })
+        self.direction["overlay_plan"] = "draft/overlay_plan.json"
+        self.direction.pop("explains")
+        self.direction["chapters"] = [{
+            "id": "main_sample", "title": "主片", "segments": [{
+                "id": "main_sample_segment", "src": "source", "in": 0.0,
+                "out": None, "role": "main",
+            }],
+        }]
+        write_json(self.direction_path, self.direction)
+
+        result = self.run_cli()
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        plan = json.loads(self.plan_path.read_text(encoding="utf-8"))
+        main = [segment for segment in plan["segments"] if segment["role"] == "main"]
+        self.assertEqual(len(main), 1)
+        self.assertEqual(main[0]["id"], "main_sample_segment")
+        self.assertEqual(main[0]["in"], 0.0)
+        self.assertIsNone(main[0]["out"])
         self.assertEqual(plan["overlays"][0]["clips"][0]["image"], clip["hud_image"])
 
     def test_short_overlay_gaps_are_compacted_and_recorded(self):

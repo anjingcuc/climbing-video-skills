@@ -151,16 +151,14 @@ def read_overlay_clips(direction, project):
     return overlay["clips"]
 
 
-def expand_segment(raw, clips, compacted):
+def expand_segment(raw, clips, compacted, duration):
     segment = dict(raw)
     segment.setdefault("speed", 1)
     if raw["role"] != "main":
         return [segment]
     tail = raw["out"] is None
-    limit = float("inf") if tail else raw["out"]
-    points = {float(raw["in"])}
-    if not tail:
-        points.add(float(raw["out"]))
+    limit = float(duration) if tail else raw["out"]
+    points = {float(raw["in"]), float(limit)}
     points.update(float(t) for clip in clips if clip["src"] == raw["src"]
                   for t in (clip["t0"], clip["t1"])
                   if raw["in"] < t < limit)
@@ -182,8 +180,10 @@ def expand_segment(raw, clips, compacted):
         removed = points.pop(boundary)
         compacted.append({"segment": raw["id"], "t": round(removed, 3)})
     intervals = list(zip(points, points[1:]))
+    if not intervals:
+        return [segment]
     if tail:
-        intervals.append((points[-1], None))
+        intervals[-1] = (intervals[-1][0], None)
     if len(intervals) == 1:
         return [segment]
     expanded = []
@@ -326,7 +326,8 @@ def assemble(direction, project):
     for chapter in direction["chapters"]:
         ids = []
         for raw in chapter["segments"]:
-            for segment in expand_segment(raw, clips, compacted):
+            for segment in expand_segment(
+                    raw, clips, compacted, source_map[raw["src"]]["media"]["duration"]):
                 body_segments.append(segment)
                 ids.append(segment["id"])
         body_chapters.append({"id": chapter["id"], "title": chapter["title"],
