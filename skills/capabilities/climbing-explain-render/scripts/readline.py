@@ -390,7 +390,7 @@ def render(args):
             command += ["-ss", "%.8f" % args.start]
         command += [
             "-i", str(source_path), "-map", "0:v:0", "-map", "1:a:0?",
-            "-t", "%.8f" % (args.end - args.start),
+            "-frames:v", str(frame_count),
             "-c:v", "libx264", "-preset", "fast", "-crf", "18",
             "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
             "-movflags", "+faststart", str(temp_video),

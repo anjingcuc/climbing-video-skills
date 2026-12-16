@@ -406,6 +406,36 @@ class ReadlineCliTests(unittest.TestCase):
         self.assertEqual({row["frame"] for row in reveal_check["sample_frames"]}, {0, 5})
         self.assertTrue(reveal_check["results"])
 
+    def test_noninteger_fps_encodes_every_frame_requested_by_the_render_loop(self):
+        import math
+
+        fps = 30.03500260931554
+        writer = cv2.VideoWriter(
+            str(self.video), cv2.VideoWriter_fourcc(*"mp4v"), fps, (160, 240))
+        self.assertTrue(writer.isOpened())
+        for _ in range(75):
+            frame = np.full((240, 160, 3), 40, dtype=np.uint8)
+            cv2.rectangle(frame, (38, 68), (62, 92), (30, 140, 240), -1)
+            cv2.rectangle(frame, (98, 148), (122, 172), (40, 220, 40), -1)
+            writer.write(frame)
+        writer.release()
+        media = media_description(self.video)
+        media.update(fps=fps, duration=75.0 / fps)
+        write_json(self.media_path, media)
+        expected = math.ceil((1.4 - 0.1) * fps - 1e-9)
+
+        result = self.run_cli("--width", "160", "--start", "0.1", "--end", "1.4")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        meta = json.loads(self.out.with_suffix(".meta.json").read_text(encoding="utf-8"))
+        self.assertEqual(meta["frames"], expected)
+        capture = cv2.VideoCapture(str(self.out))
+        decoded = 0
+        while capture.read()[0]:
+            decoded += 1
+        capture.release()
+        self.assertEqual(decoded, expected)
+
     def test_encoded_all_grey_output_is_rejected_instead_of_claiming_pixel_pass(self):
         ffmpeg = shutil.which("ffmpeg")
         self.assertTrue(ffmpeg)
