@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "principle.schema.json",
   "title": "climbing_principle_v1",
-  "description": "书源口播的原理（项目 narration/principle.json）。分三层：书源层（citations：书 id + PDF 页码 + 原文引文）、教练层（coach：提示、常见错误、练习，不冒充书源）、兜底层（basis = general_biomechanics：合法书源没有覆盖时用，不带任何书页）。citation 是给 HUD 原理来源条显示的来源串，由 write_principle.py 按 citations 生成。字段含义与旧契约的取舍见 references/knowledge-schema.md。",
+  "description": "书源口播的原理（项目 narration/principle.json）。一个难点只写 t_peak 对应的一个核心技术主题：steps、coach.cue 与 principle 只讲该主题及直接力学条件，下一动作不展开，无同一机制内容的可选 cue 省略；书源只支撑该主题与真实动作。动作语义由写稿复核与最终抽帧验收，schema 不作语义判断。分三层：书源层（citations：书 id + PDF 页码 + 原文引文）、教练层（coach：提示、常见错误、练习，不冒充书源）、兜底层（basis = general_biomechanics：合法书源没有覆盖时用，不带任何书页）。citation 是给 HUD 原理来源条显示的来源串，由 write_principle.py 按 citations 生成。字段含义与旧契约的取舍见 references/knowledge-schema.md。",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "id", "name_zh", "hook", "principle_short", "principle", "steps", "basis", "citations", "citation"],
@@ -17,12 +17,12 @@
     "name_en": {"$ref": "#/$defs/line", "maxLength": 60, "description": "英文名，可省。"},
     "hook": {"$ref": "#/$defs/line", "maxLength": 40, "description": "口播开场的一句问句。版面建议不超过 18 字。"},
     "principle_short": {"$ref": "#/$defs/line", "maxLength": 30, "description": "HUD 原理来源条上的一句话原理。版面建议不超过 22 字。"},
-    "principle": {"$ref": "#/$defs/line", "maxLength": 150, "description": "口播收尾的原理句，一句话。版面建议不超过 60 字。"},
+    "principle": {"$ref": "#/$defs/line", "maxLength": 150, "description": "口播收尾的原理句，一句话，只收束 t_peak 核心技术主题及其直接力学条件，不展开下一动作。版面建议不超过 60 字。"},
     "steps": {
       "type": "array",
       "maxItems": 3,
       "items": {"$ref": "#/$defs/step"},
-      "description": "动作要点，最多三条；顺序就是口播顺序。"
+      "description": "同一 t_peak 核心技术主题的必要动作与直接力学条件，最多三条；顺序就是口播顺序。没有同一主题内容时省略后续 step，不把下一动作凑成新主题。"
     },
     "basis": {
       "enum": ["book", "general_biomechanics"],
@@ -32,16 +32,16 @@
       "type": "array",
       "maxItems": 8,
       "items": {"$ref": "#/$defs/citation"},
-      "description": "书源层：每条引用都能回到书 id 与 PDF 页码，原文引文必须真的在那一页上（write_principle.py 对照缓存核对）。"
+      "description": "书源层：每条引用都能回到书 id 与 PDF 页码，原文引文必须真的在那一页上（write_principle.py 对照缓存核对）；内容只支撑当前核心技术主题与真实动作。"
     },
     "citation": {"$ref": "#/$defs/line", "maxLength": 160, "description": "HUD 原理来源条显示的来源串（书名 + 页码），由脚本按 citations 生成，不手写。"},
     "coach": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "cue": {"$ref": "#/$defs/line", "maxLength": 40, "description": "一句可执行的本体感觉提示。写了它，口播稿里就有 zoom 这一句。"},
-        "common_error": {"$ref": "#/$defs/line", "maxLength": 80, "description": "这个动作最高频的错误及其力学后果。"},
-        "drill": {"$ref": "#/$defs/line", "maxLength": 80, "description": "一个能落地的对比或训练练习，不虚构训练疗效。"}
+        "cue": {"$ref": "#/$defs/line", "maxLength": 40, "description": "一句可执行的本体感觉提示，只服务当前核心技术主题；写了它，口播稿里就有 zoom 这一句，没有同一机制内容时省略。"},
+        "common_error": {"$ref": "#/$defs/line", "maxLength": 80, "description": "当前核心技术主题最高频的错误及其直接力学后果。"},
+        "drill": {"$ref": "#/$defs/line", "maxLength": 80, "description": "一个针对当前核心技术主题的对比或训练练习，不虚构训练疗效。"}
       },
       "description": "教练层：以通用生物力学与书源原理为依据的演绎，不冒充书源；与书源冲突时以书源为准。"
     }
@@ -77,8 +77,8 @@
       "additionalProperties": false,
       "required": ["t", "d"],
       "properties": {
-        "t": {"$ref": "#/$defs/line", "maxLength": 16, "description": "步骤短标题，不进口播。版面建议不超过 8 字。"},
-        "d": {"$ref": "#/$defs/line", "maxLength": 60, "description": "这一步的完整口播句。版面建议不超过 20 字。"},
+        "t": {"$ref": "#/$defs/line", "maxLength": 16, "description": "同一核心技术主题的步骤短标题，不进口播。版面建议不超过 8 字。"},
+        "d": {"$ref": "#/$defs/line", "maxLength": 60, "description": "这一步的完整口播句，只讲当前主题及直接力学条件，不展开下一动作。版面建议不超过 20 字。"},
         "focus": {
           "description": "这一步特写对准的身体部位：一个，或最多四个。",
           "oneOf": [

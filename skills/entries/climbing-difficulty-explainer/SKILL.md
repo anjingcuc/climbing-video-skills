@@ -19,7 +19,7 @@ description: 难度/顶绳线路的零转码剪映草稿：默认从激光读线
 2. **岩点与 reveal**：调 grip-contact 完成 holds → contacts → reveal → check；每条新线从当前源片重算。判据：三项检查通过，`reveal_hold_ids` 非空。
 3. **读线段**：调 explain-render 的读线渲染，随后用 media-prep 探测读线 MP4。**非 reveal 灰度只属于读线**。判据：meta/audit 通过，编码帧数与 fps 经实测，R 外保持灰度。
 4. **边爬边讲**：main 使用原片与教练原声，字幕和切点分别来自本片 cues/transcript。可选同步标注按 climbing-boulder-explainer 的 annotations 契约对齐并生成 overlay_plan，在 difficulty.json 引用；只落 main，按时间线段铺设且不拆原章节。判据：主跟踪、字幕与动作属于同一攀岩者，标注有口播或接触锚点。
-5. **可选难点精讲**：调 crux-breakdown 完成候选、复核与**用户确认**，再出 narration 和段计划；explain-render 的真实 explainer/boulder 均显式传当前线路 `--reveal`。原片保色，R 限制叠加，E 服务证据与取景；规则见 crux-breakdown 的 direction。判据：只消费 ready 的 `segments/<crux_id>/`，旁线无显色或 hold 锚定箭头。
+5. **可选难点精讲**：调 crux-breakdown 完成候选、复核与**用户确认**，再出 narration 和段计划；每段只讲 `t_peak` 的一个核心技术主题及直接力学条件，step/zoom/principle 不展开下一动作，无同主题内容的可选 cue 省略。explain-render 的真实 explainer/boulder 均显式传当前线路 `--reveal`，随后必须执行 `climber_occlusion.py crux` 并对处理后的 final 做编码后抽帧。原片保色，R 限制叠加，E 服务证据与取景；规则见 crux-breakdown 的 direction。判据：写稿语义复核、Guard 审计与最终抽帧均通过，只消费 ready 的 `segments/<crux_id>/`，旁线无显色或 hold 锚定箭头。
 6. **计划与装配**：按本技能契约写 `draft/difficulty.json`，用 `scripts/build_plan.py` 生成 `draft/plan.json` 与 HUD，再交 jianying-draft 依次 audit plan → build → audit staging → install。判据：读线为首章，时间线不重不漏，审计全过。
 7. **人工验收**：请用户在剪映拖查读线顺序、切点、字幕、难点与进度条，由用户导出。判据：GUI 内容与可编辑性经用户确认；自动审计不代替这一步。
 
@@ -38,7 +38,7 @@ description: 难度/顶绳线路的零转码剪映草稿：默认从激光读线
 
 - 读线 R 从首帧保色，非 R 灰度，事件不越界；难点原片保色，未把 gray 套给 crux。
 - 媒体描述与章节覆盖完整；原生字幕与关键帧可编辑，无 KFTypeAlpha。
-- 难点已确认且 ready，旁线无显色或 hold 锚定箭头，motion 有姿态证据；草稿用新名安装并经用户拖查。
+- 难点已确认且只讲 `t_peak` 的一个核心技术主题，未展开下一动作；Guard 后处理、审计与编码后抽帧通过后才 ready，旁线无显色或 hold 锚定箭头，motion 有姿态证据；草稿用新名安装并经用户拖查。
 
 ## 排错
 
