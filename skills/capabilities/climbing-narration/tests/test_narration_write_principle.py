@@ -176,6 +176,16 @@ class WritePrincipleTest(WorkspaceCase):
         self.assertEqual(code, 0, out + err)
         self.assertEqual([cue["role"] for cue in self.script()["cues"]], ["hook", "step1", "zoom", "principle"])
 
+    def test_all_optional_cues_can_be_omitted_together(self) -> None:
+        draft = sample_principle()
+        draft["steps"] = draft["steps"][:1]
+        draft.pop("coach")
+        code, out, err = self.write(draft)
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual([cue["role"] for cue in self.script()["cues"]],
+                         ["hook", "step1", "principle"])
+        self.assertEqual(len(self.script()["cues"]), 3)
+
     def test_general_biomechanics_fallback_needs_no_cache_and_no_page(self) -> None:
         """兜底稿没有引用可核：缓存删了也照样落盘，citation 固定写通用生物力学。"""
         shutil.rmtree(self.ws.cache_dir)

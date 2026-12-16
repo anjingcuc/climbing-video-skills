@@ -83,6 +83,28 @@ class PlanCliTest(unittest.TestCase):
             self.assertNotEqual(blocked.returncode, 0)
             self.assertFalse(blocked_output.exists())
 
+    def test_omitted_optional_cues_keep_the_existing_peak_anchor_math(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            manifest_path = tmp / "crux" / "manifest.json"
+            manifest_path.parent.mkdir(parents=True)
+            manifest_path.write_text(json.dumps(manifest()), encoding="utf-8")
+            output = tmp / "crux" / "plan" / "crux_drop_knee" / "direction.json"
+            result = subprocess.run(
+                [sys.executable, str(SKILL / "scripts" / "plan.py"), str(manifest_path),
+                 "--crux-id", "crux_drop_knee", "--narration", str(TIMED), "--output", str(output)],
+                text=True, capture_output=True, check=False,
+            )
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            direction = json.loads(output.read_text(encoding="utf-8"))
+            self.assertEqual([cue["role"] for cue in direction["cues"]],
+                             ["hook", "step1", "principle"])
+            self.assertEqual([cue["moment"] for cue in direction["cues"]], [1.5, 2.0, 2.5])
+            self.assertEqual(direction["cues"][1]["moment"], 2.0)
+            self.assertEqual([cue["slow_motion"]["src"] for cue in direction["cues"]],
+                             [[1.0, 1.75], [1.75, 2.25], [2.25, 3.0]])
+
     def test_review_direction_enforces_good_fix_structure(self):
         content = {
             "g1": {"label": "脚点稳定", "source": "通用生物力学"},
