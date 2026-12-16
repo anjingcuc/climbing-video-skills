@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "climbing-boulder-explainer/contracts/overlay_plan.schema.json",
   "title": "climbing_boulder_overlay_plan_v1",
-  "description": "抱石叠加图层计划：已对齐标注在源片时间上的标注窗口。新窗口分别保存 1080×1920 的 wall_image（墙面标注）与 hud_image（文字和屏幕 HUD），并保留 image 兼容旧项目；Guard 后的 image 指向 hud_image。由 annotate.py / climber_occlusion.py main 产出，build_plan.py 消费。",
+  "description": "抱石叠加图层计划：已对齐标注在源片时间上的标注窗口。旧项目可只有 image；新窗口必须有 1080×1920 的 wall_image 与 hud_image，image 可兼容共存但不能掩盖缺层。Guard 后的 image 指向 hud_image。由 annotate.py / climber_occlusion.py main 产出，build_plan.py 消费。",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "route_id", "src", "clips", "warnings"],
@@ -16,9 +16,15 @@
         "type": "object",
         "additionalProperties": false,
         "required": ["id", "src", "t0", "t1", "annotation_ids", "arrows"],
-        "anyOf": [
-          {"required": ["image"]},
-          {"required": ["wall_image", "hud_image"]}
+        "oneOf": [
+          {"required": ["wall_image", "hud_image"]},
+          {
+            "required": ["image"],
+            "not": {"anyOf": [
+              {"required": ["wall_image"]},
+              {"required": ["hud_image"]}
+            ]}
+          }
         ],
         "properties": {
           "id": {"$ref": "#/$defs/id"},

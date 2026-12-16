@@ -125,7 +125,7 @@ class BuildPlanCliTest(unittest.TestCase):
         self.assertEqual(len(plan["captions"]), 2)
 
     def test_ready_explain_requires_complete_matching_occlusion_audit(self):
-        for case in ("missing", "failed", "incomplete", "wrong_video_sha"):
+        for case in ("missing", "failed", "incomplete", "wrong_video_sha", "empty_measured_hud"):
             with self.subTest(case=case):
                 document = self.document()
                 segment = self.project / "segments" / "crux_raise"
@@ -139,6 +139,10 @@ class BuildPlanCliTest(unittest.TestCase):
                         audit["passed"] = False
                     elif case == "incomplete":
                         del audit["samples"]
+                    elif case == "empty_measured_hud":
+                        audit["construction"]["hud_status"] = "measured"
+                        audit["construction"]["hud_missing_reason"] = None
+                        audit["construction"]["hud_windows"] = []
                     else:
                         audit["video_sha256"] = "f" * 64
                     audit_path.write_text(json.dumps(audit), encoding="utf-8")
@@ -149,6 +153,29 @@ class BuildPlanCliTest(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertFalse(self.output.exists())
                 self.assertEqual((segment / "final.mp4").read_bytes(), final_before)
+
+    def test_missing_explain_video_returns_two_but_hash_conflict_returns_one(self):
+        document = self.document()
+        segment = self.project / "segments" / "crux_raise"
+        (segment / "final.mp4").unlink()
+
+        missing = self.run_cli(document)
+
+        self.assertEqual(missing.returncode, 2, missing.stdout + missing.stderr)
+        self.assertNotIn("Traceback", missing.stderr)
+        self.assertFalse(self.output.exists())
+
+        document = self.document()
+        meta_path = segment / "meta.json"
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        meta["video"]["sha256"] = "f" * 64
+        meta_path.write_text(json.dumps(meta), encoding="utf-8")
+
+        conflict = self.run_cli(document)
+
+        self.assertEqual(conflict.returncode, 1, conflict.stdout + conflict.stderr)
+        self.assertNotIn("Traceback", conflict.stderr)
+        self.assertFalse(self.output.exists())
 
     def test_layered_overlay_exposes_only_hud_to_editable_track(self):
         overlay = json.loads(self.overlay.read_text(encoding="utf-8"))
@@ -186,6 +213,30 @@ class BuildPlanCliTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         plan = json.loads(self.output.read_text(encoding="utf-8"))
         self.assertEqual(plan["overlays"][0]["clips"][0]["image"], clip["hud_image"])
+
+    def test_overlay_contract_and_assembly_reject_incomplete_layered_images(self):
+        schema = json.loads((SKILL / "contracts" / "overlay_plan.schema.json")
+                            .read_text(encoding="utf-8"))
+        fixtures = SKILL / "tests" / "fixtures"
+        valid = json.loads((fixtures / "overlay_plan.valid.json").read_text(encoding="utf-8"))
+        invalid = json.loads((fixtures / "overlay_plan.invalid.json").read_text(encoding="utf-8"))
+        jsonschema.Draft202012Validator(schema).validate(valid)
+        with self.assertRaises(jsonschema.ValidationError):
+            jsonschema.Draft202012Validator(schema).validate(invalid)
+
+        original_overlay = self.overlay.read_text(encoding="utf-8")
+        for present_layer in ("wall_image", "hud_image"):
+            with self.subTest(present_layer=present_layer):
+                overlay = json.loads(original_overlay)
+                clip = overlay["clips"][0]
+                clip[present_layer] = dict(clip["image"])
+                self.overlay.write_text(json.dumps(overlay), encoding="utf-8")
+                self.output.unlink(missing_ok=True)
+
+                result = self.run_cli(self.document())
+
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertFalse(self.output.exists())
 
     def make_derived_source(self):
         derived = self.project / "derived" / "main.mp4"

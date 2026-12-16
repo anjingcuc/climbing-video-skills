@@ -3,6 +3,7 @@
 import hashlib
 import copy
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -406,12 +407,13 @@ class ReadlineCliTests(unittest.TestCase):
         self.assertEqual({row["frame"] for row in reveal_check["sample_frames"]}, {0, 5})
         self.assertTrue(reveal_check["results"])
 
-    def test_noninteger_fps_encodes_every_frame_requested_by_the_render_loop(self):
+    def test_noninteger_fps_preserves_frames_and_limits_audio_to_frame_window(self):
         import math
 
         fps = 30.03500260931554
+        video_only = self.root / "video-only.mp4"
         writer = cv2.VideoWriter(
-            str(self.video), cv2.VideoWriter_fourcc(*"mp4v"), fps, (160, 240))
+            str(video_only), cv2.VideoWriter_fourcc(*"mp4v"), fps, (160, 240))
         self.assertTrue(writer.isOpened())
         for _ in range(75):
             frame = np.full((240, 160, 3), 40, dtype=np.uint8)
@@ -419,12 +421,39 @@ class ReadlineCliTests(unittest.TestCase):
             cv2.rectangle(frame, (98, 148), (122, 172), (40, 220, 40), -1)
             writer.write(frame)
         writer.release()
+        ffmpeg = os.environ.get("READLINE_TEST_FFMPEG") or shutil.which("ffmpeg")
+        ffprobe = shutil.which("ffprobe")
+        self.assertTrue(ffmpeg)
+        self.assertTrue(ffprobe)
+        subprocess.run([
+            ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+            "-i", str(video_only), "-f", "lavfi", "-i",
+            "sine=frequency=440:sample_rate=48000:duration=4",
+            "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac",
+            str(self.video),
+        ], check=True)
+        command_log = self.root / "ffmpeg-command.json"
+        recorder = self.root / "record_ffmpeg.py"
+        recorder.write_text(
+            "import json, pathlib, subprocess, sys\n"
+            "args = sys.argv[1:]\n"
+            "pathlib.Path(%r).write_text(json.dumps(args), encoding='utf-8')\n"
+            "raise SystemExit(subprocess.call([%r, *args]))\n" % (str(command_log), ffmpeg),
+            encoding="utf-8")
+        if sys.platform == "win32":
+            wrapper = self.root / "record_ffmpeg.cmd"
+            wrapper.write_text('@echo off\r\n"%s" "%s" %%*\r\n' % (sys.executable, recorder),
+                               encoding="utf-8")
+        else:
+            wrapper = recorder
+            wrapper.chmod(0o755)
         media = media_description(self.video)
         media.update(fps=fps, duration=75.0 / fps)
         write_json(self.media_path, media)
         expected = math.ceil((1.4 - 0.1) * fps - 1e-9)
 
-        result = self.run_cli("--width", "160", "--start", "0.1", "--end", "1.4")
+        result = self.run_cli("--width", "160", "--start", "0.1", "--end", "1.4",
+                              "--ffmpeg", str(wrapper))
 
         self.assertEqual(result.returncode, 0, result.stderr)
         meta = json.loads(self.out.with_suffix(".meta.json").read_text(encoding="utf-8"))
@@ -435,6 +464,18 @@ class ReadlineCliTests(unittest.TestCase):
             decoded += 1
         capture.release()
         self.assertEqual(decoded, expected)
+        probe = json.loads(subprocess.check_output([
+            ffprobe, "-v", "error", "-show_entries",
+            "stream=codec_type,duration:format=duration", "-of", "json", str(self.out),
+        ], text=True))
+        audio = next(stream for stream in probe["streams"] if stream["codec_type"] == "audio")
+        expected_duration = expected / fps
+        self.assertAlmostEqual(float(audio["duration"]), expected_duration, delta=0.04)
+        self.assertAlmostEqual(float(probe["format"]["duration"]), expected_duration, delta=0.04)
+        command = json.loads(command_log.read_text(encoding="utf-8"))
+        self.assertIn("-t", command)
+        self.assertAlmostEqual(float(command[command.index("-t") + 1]), expected_duration,
+                               delta=1e-6)
 
     def test_encoded_all_grey_output_is_rejected_instead_of_claiming_pixel_pass(self):
         ffmpeg = shutil.which("ffmpeg")

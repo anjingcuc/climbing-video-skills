@@ -277,6 +277,23 @@ class MainOcclusionCliTest(unittest.TestCase):
         self.assertIsNotNone(window["max_frame"])
 
 
+    def test_main_empty_overlay_plan_has_legal_empty_hud_audit(self):
+        plan = json.loads(self.overlay_plan.read_text(encoding="utf-8"))
+        plan["clips"] = []
+        empty_plan = self.root / "empty_plan.json"
+        empty_plan.write_text(json.dumps(plan), encoding="utf-8")
+
+        result = self.run_main(plan=empty_plan)
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        audit = json.loads((self.output / "occlusion_audit.json").read_text(encoding="utf-8"))
+        self.assertTrue(audit["passed"])
+        self.assertEqual(audit["construction"]["hud_status"], "measured")
+        self.assertEqual(audit["construction"]["hud_windows"], [])
+        audit_schema = json.loads((SKILL / "contracts" / "occlusion_audit.schema.json")
+                                  .read_text(encoding="utf-8"))
+        jsonschema.Draft202012Validator(audit_schema).validate(audit)
+
     def test_main_rejects_legacy_single_image_instead_of_baking_hud(self):
         plan = json.loads(self.overlay_plan.read_text(encoding="utf-8"))
         for clip in plan["clips"]:
@@ -437,6 +454,32 @@ class CruxOcclusionCliTest(unittest.TestCase):
                 window = next((item for item in audit["construction"]["hud_windows"]
                                if item["clip_id"].startswith(prefix)), None)
                 self.assertIsNotNone(window, audit["construction"]["hud_windows"])
+                self.assertGreater(window["max_hud_on_climber_px"], 0)
+                self.assertGreater(window["frames_with_overlap"], 0)
+
+    def test_crux_rejects_overlap_only_reached_by_card_or_principle_animation(self):
+        cases = {
+            "card:hook": {
+                "cards": [{"role": "hook", "t0": 0.0, "t1": 0.2, "w": 200}],
+                "layout": {"margin_x": 400, "card_y": 490, "card_h": 100,
+                           "row_y": 230, "row_h": 48, "speed_pill_w": 360},
+            },
+            "principle": {
+                "principle": {"x": 400, "y": 490, "w": 200, "h": 100, "t0": 0.0},
+            },
+        }
+        for clip_id, updates in cases.items():
+            with self.subTest(clip_id=clip_id):
+                self.write_boulder_data(**updates)
+
+                result = self.run_crux()
+
+                self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+                audit = json.loads((self.segment / "occlusion_audit.json").read_text(encoding="utf-8"))
+                window = next(item for item in audit["construction"]["hud_windows"]
+                              if item["clip_id"] == clip_id)
+                self.assertLessEqual(490 + 100, 600)
+                self.assertGreater(window["rect"][3], 600)
                 self.assertGreater(window["max_hud_on_climber_px"], 0)
                 self.assertGreater(window["frames_with_overlap"], 0)
 

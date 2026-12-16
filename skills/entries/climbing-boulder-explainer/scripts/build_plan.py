@@ -225,7 +225,7 @@ def read_explain(explain, project):
         raise PlanError("%s 的 video.path 不是 final.mp4" % meta_path)
     final_path = directory / "final.mp4"
     if not final_path.is_file():
-        raise PlanError("讲解段 final.mp4 不存在：%s" % final_path)
+        raise UpstreamReadError("讲解段 final.mp4 不存在：%s" % final_path)
     actual_sha256 = file_sha256(final_path)
     if video.get("sha256") != actual_sha256:
         raise PlanError("讲解段 meta 的 sha256 与 final.mp4 不一致：%s" % meta_path)

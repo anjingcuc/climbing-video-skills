@@ -395,13 +395,15 @@ def _crux_hud_windows(document: dict, duration: float, fps: float, frame_count: 
         for index, card in enumerate(boulder["cards"]):
             add("card:%s" % card.get("role", index), float(card["t0"]) - 0.15,
                 float(card["t1"]) + 0.45,
-                (margin, card_y, margin + float(card["w"]), card_y + card_h))
+                (margin, card_y - 8.0, margin + float(card["w"]),
+                 card_y + card_h + 14.0))
         principle = boulder.get("principle")
         if principle:
+            principle_y = top + float(principle["y"])
             add("principle", principle["t0"], duration,
-                (principle["x"], top + float(principle["y"]),
+                (principle["x"], principle_y,
                  float(principle["x"]) + float(principle["w"]),
-                 top + float(principle["y"]) + float(principle["h"])))
+                 principle_y + float(principle["h"]) + 16.0))
 
         for arrow in boulder["arrows"]:
             if not arrow.get("label") or "home" not in arrow:
@@ -577,6 +579,8 @@ def occlude_crux_segment(seg_dir: Path, wall_frame: Path, seg_weights: Path,
 
     final_mp4 = seg_dir / "final.mp4"
     media = probe_video_meta(tmp_out, ffprobe=ffprobe)
+    if hud_missing_reason is None and not hud_stats:
+        hud_missing_reason = "boulder HUD 未产生可测量窗口"
     public_hud_windows = list(hud_stats)
     max_hud = max((window["max_hud_on_climber_px"] for window in hud_stats), default=0)
     decode_complete, passed = evaluate_occlusion_gate(

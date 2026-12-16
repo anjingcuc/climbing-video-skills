@@ -35,7 +35,7 @@ python scripts/readline.py \
 
 ## 输出与审计
 
-- `final.mp4`：灰度背景、线路本色与激光或编号高亮的读线段。灰度底图使用中性灰（BGR 三通道相同），不叠加偏色 tint；黑位从 0 提升到 24，避免接近黑色时少量通道舍入差被 HSV 相对饱和度放大。
+- `final.mp4`：灰度背景、线路本色与激光或编号高亮的读线段。灰度底图使用中性灰（BGR 三通道相同），不叠加偏色 tint；黑位从 0 提升到 24，避免接近黑色时少量通道舍入差被 HSV 相对饱和度放大。视频 `-frames:v=<ceil帧数>` 保末帧，音轨/容器 `-t=<frames/fps>` 截止，禁用 `-t=<end-start>`。
 - `final.meta.json`（`climbing_readline_meta_v1`）：源媒体描述、读线媒体描述、入出点、实际编码 `frames/fps/duration_s/size`、reveal 集合、基线集合、`mode`、展示事件、`missing_events` 与 `fallback_reason`。媒体描述仍固定六字段，模式记录在 meta 顶层；`reveal_hold_ids` 与 `baseline_hold_ids` 都对应输入的完整 reveal 集合。
 - `final.audit.json`（`climbing_readline_audit_v1`）：显式记录同一 `mode/missing_events/fallback_reason`，以及 `passed=true` 和五门——基线等于 reveal、事件全在交集、编码帧数/fps 实测、旁线保持灰度、reveal 保持源色；`off_route_hold_ids` 留作复核清单。
 

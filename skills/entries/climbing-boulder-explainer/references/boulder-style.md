@@ -51,11 +51,11 @@
 ## 草稿拼装
 
 1. `align_narration.py` 只改 arrows 与 flow.facing/tension/flow 的锚点时间；prompts/highlights/contact/principle 是整段窗口，直接写源片秒。
-2. `annotate.py` 把每个标注边界切成**标注窗口**：同屏墙面与 HUD 分别合成 `boulder_NNN.wall.png`、`boulder_NNN.hud.png`，并保留旧 `boulder_NNN.png` 合成图；overlay_plan 同时写 `wall_image`、`hud_image` 与兼容 `image`，箭头端点及 facing 人工证据也落盘。annotate 本身不做视频转码。
+2. `annotate.py` 把每个标注边界切成**标注窗口**：同屏墙面与 HUD 分别合成 `boulder_NNN.wall.png`、`boulder_NNN.hud.png`，并保留旧 `boulder_NNN.png` 合成图；overlay_plan 同时写 `wall_image`、`hud_image` 与兼容 `image`，箭头端点及 facing 人工证据也落盘。契约只接受真正旧单 `image`，或双层齐全的 `wall_image + hud_image`（可带兼容 `image`）；`image + 仅 wall/hud` 均拒绝。annotate 本身不做视频转码。
 3. 需要人物防遮挡时，把分层计划交给 climbing-explain-render 的 `climber_occlusion.py main`；它只烘焙墙面层，输出派生 `main.mp4`、六字段 `media.json`、HUD-only 兼容计划与实测审计。命令和门禁见该技能的 camera-and-occlusion。
 4. `build_plan.py` 读 draft/boulder.json（contracts/boulder_draft.schema.json）：sources 指身份记录的 local_copy，或 Guard 派生媒体描述（按 JSON 内容识别，不看扩展名）；chapters.cuts 保留原剪辑；overlay_plan 指原分层计划或 Guard 输出计划；explains 只指 ready 段目录与字幕。派生媒体描述与同目录 occlusion_audit 都会核对实际文件 SHA-256，审计必须通过 climbing-explain-render 的 `occlusion_audit` 完整契约且 passed、完整解码；描述或审计读取失败退出 2。
 5. 标注窗口映射成 chapter_plan_v1 的章与叠加图层片段。分层计划只把 `hud_image` 接入可编辑叠加轨，旧单 `image` 项目保持原行为。只有 role=main 切窗，hook/replay 不重复标注；out=null 保留到源尾。无标注的原始章节不拆。
-6. explains[].after 是原始章节 id；普通精讲 role=explain 且 meta.style 必须为 boulder。review 的先后顺序由 chapter_plan_v1 与装配审计把关。ready meta.video 的 sha256/duration/width/height/fps 原样内嵌，path 落到该目录 final.mp4；入口核对 meta 契约、final 实际 SHA-256 以及 mode=crux、segment id 匹配的完整 occlusion_audit，缺失或失败均不装配。
+6. explains[].after 是原始章节 id；普通精讲 role=explain 且 meta.style 必须为 boulder。review 的先后顺序由 chapter_plan_v1 与装配审计把关。ready meta.video 的 sha256/duration/width/height/fps 原样内嵌，path 落到该目录 final.mp4；入口核对 meta 契约、final 实际 SHA-256 以及 mode=crux、segment id 匹配的完整 occlusion_audit，缺失或失败均不装配。final/审计读取失败退出 2，哈希、mode、segment 等语义冲突退出 1；`hud_status=measured` 的空 crux HUD 不是完整证据。
 7. 当前 chapter_plan_v1 的叠加图层是静态 PNG，不含任意 Position/Rotation/ScaleX 箭头轨；因此主片用标注窗口静态图层，不冒充旧的逐帧原生箭头关键帧。需要那种能力时应另开契约变更，不在入口偷写字段。
 8. R/E 白名单仍只约束真实 `segments/<crux_id>/` explainer/boulder：它们必须传 `--reveal`、原片保色，R 限制叠加，E 服务证据与取景。主片双层 Guard 负责墙面/HUD 深度与可编辑性，不扩张或替代 reveal 的接触定义。
 

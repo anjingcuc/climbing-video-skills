@@ -1,0 +1,28 @@
+{
+  "schema": "climbing_boulder_overlay_plan_v1",
+  "route_id": "black-v3",
+  "src": "v01",
+  "clips": [
+    {
+      "id": "boulder_000",
+      "src": "v01",
+      "t0": 10.0,
+      "t1": 11.2,
+      "image": {
+        "path": "draft/assets/boulder_000.png",
+        "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+        "width": 1080,
+        "height": 1920
+      },
+      "wall_image": {
+        "path": "draft/assets/boulder_000.wall.png",
+        "sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+        "width": 1080,
+        "height": 1920
+      },
+      "annotation_ids": ["raise"],
+      "arrows": []
+    }
+  ],
+  "warnings": []
+}

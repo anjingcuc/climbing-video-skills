@@ -106,8 +106,8 @@ ValueError: operands could not be broadcast together with shapes (960,540,1) (96
 ### 基线、隔离与命令约定
 
 - 分支 `ticket/29-final-verification`，起点 `ee2c9146f4e941ec529aa6afa3d61ca0ca12bc86`；开始时该提交同时是 `integrate/difficulty-occlusion-readline` 的末端，工作树干净。
-- 只读项目仍是 `D:/workspace/climbing-videos/runs/mellow-green510bc-1215`，本节简称 `<项目>`。所有切片、改写夹具、审计、日志和证据帧均在本 worktree 的 `.verification/`，没有写回原项目。原源片、所用 crux 的 final/meta/audit、reveal 与 annotations 的基线哈希复算保持一致。
-- CUDA 命令使用 `C:/Users/anjing/Miniconda3/envs/climb/python.exe` 与 `D:/workspace/climbing-videos/tools/weights/yolo11x-seg.pt`；读线使用仓库默认 Python 3.13.11（OpenCV 5.0.0、jsonschema 4.26.0）。pose 环境没有 jsonschema，因此不能作为读线解释器。
+- 只读项目仍是 `<工作区>/runs/mellow-green510bc-1215`，本节简称 `<项目>`；`<工作区>` 指运行工作区根。所有切片、改写夹具、审计、日志和证据帧均在本 worktree 的 `.verification/`，没有写回原项目。原源片、所用 crux 的 final/meta/audit、reveal 与 annotations 的基线哈希复算保持一致。
+- CUDA 命令使用 `"$CLIMBING_PYTHON_POSE"` 与 `"$CLIMBING_YOLO_SEG_WEIGHTS"`；读线使用仓库默认 Python 3.13.11（OpenCV 5.0.0、jsonschema 4.26.0）。pose 环境没有 jsonschema，因此不能作为读线解释器。
 - 上一节的“未新增真实 facing”仅指上一轮；本节补齐该缺口。没有安装、打包或关票，也没有改 HyperFrames / caption-motion。
 
 ### 真实 crux Guard：严格通过与故意失败
@@ -124,11 +124,11 @@ ffmpeg -ss 0 -i <项目>/segments/crux_halfmoon_grip/final.mp4 \
 通过与失败均执行同一公共命令，只替换 `--segment`：
 
 ```bash
-C:/Users/anjing/Miniconda3/envs/climb/python.exe \
+"$CLIMBING_PYTHON_POSE" \
   skills/capabilities/climbing-explain-render/scripts/climber_occlusion.py crux \
   --segment .verification/crux/candidate_0000 \
   --wall-frame <项目>/work/wall/wall_000_0.500s.png \
-  --seg-weights D:/workspace/climbing-videos/tools/weights/yolo11x-seg.pt
+  --seg-weights "$CLIMBING_YOLO_SEG_WEIGHTS"
 ```
 
 | 判据 | 通过样本 `candidate_0000` | 故意失败样本 `fail` |
@@ -163,7 +163,7 @@ python skills/entries/climbing-boulder-explainer/scripts/annotate.py \
   --output .verification/facing/overlay_plan.json \
   --assets-dir .verification/facing/assets \
   --tokens skills/capabilities/climbing-explain-render/assets/tokens.json \
-  --font C:/Windows/Fonts/msyhbd.ttc
+  --font "$CLIMBING_BOLD_FONT"
 ```
 
 真实 annotate 退出 0，产生两个 0.4 s clip、无 warning。独立几何复算：
@@ -243,3 +243,39 @@ python skills/capabilities/climbing-explain-render/scripts/readline.py \
 - 激光证据来自项目已有人工 provenance；本轮验证明公共 CLI 的编号、展示时序、缺漏回退和编码像素行为，不声称重新识别或复核了所有原始激光点。
 - 540×960 激光失败和 4.0 s crux 切片失败均保留为边界证据，没有用提高阈值、改审计值或修改生成后计划换取通过。
 - 未执行全片难点重渲染、完整草稿 GUI 拖查、strict 安装检查、打包或发布；这些不在本轮指令范围内。
+
+## 最终 code-review 修复（2026-12-16）
+
+### 六项红绿证据
+
+| 审查项 | 红色证据 | 绿色证据 |
+|---|---|---|
+| 读线音轨终点 | `test_noninteger_fps_preserves_frames_and_limits_audio_to_frame_window` 记录公共 FFmpeg 命令缺少显式 `-t`。本机 7.1 / 9.0 在该样例上原本已随视频停止，未把它们伪称为音轨延尾复现。 | 同一公共 CLI 用 4.0 s 源音轨和非整数 fps 实测：40/40 帧，音频与容器均落在 `40/fps` 的 0.04 s 容差内；命令保留 `-frames:v=40` 且新增 `-t=40/fps`，两版 FFmpeg 均通过。 |
+| overlay 分层 | `overlay_plan.invalid.json` 的 `image + 仅 wall` 未触发 `ValidationError`，装配也接受缺层计划。 | 合规/反例契约及两种缺层装配反例通过；双层含/不含兼容 image、真正旧单层与 Guard `image=hud_image` 的 5 项联合回归通过。 |
+| final 读取退出码 | 缺 `final.mp4` 的公共 build_plan 返回 1，期望 2。 | 缺文件返回 2、无 traceback；SHA-256 冲突仍返回 1；既有缺失/损坏审计读取回归通过。 |
+| 动态 HUD 几何 | 技术卡与原理条静止底边 590、人物从 600 开始时，旧 CLI 两子例都返回 0，静止矩形没有重叠。 | 技术卡并集底边 604、原理条 606；只在动画偏移区重叠时均返回 3 且实测重叠非零。支撑/速度药丸与箭头 home/moves 既有覆盖通过。 |
+| crux 空 HUD | `passed=true + hud_status=measured + hud_windows=[]` 同时通过 schema 和抱石入口。 | schema 与入口均拒绝；crux 缺数据仍为 `unknown + passed=false`；main 真空 `clips=[]` 仍通过且允许空 HUD。5 项联合回归通过。 |
+| 验收文档路径 | 最终验收新增节含项目、解释器、权重与字体绝对路径。 | 改用 `<工作区>`、`<项目>`、`CLIMBING_PYTHON_POSE`、`CLIMBING_YOLO_SEG_WEIGHTS`、`CLIMBING_BOLD_FONT`；路径扫描零命中，原命令、哈希、帧数与测量数值保留。 |
+
+### annotate 主片 R 边界复核
+
+- 从主片分层变更前到本基线的 annotate 差异只涉及墙面/HUD 分层、人工 facing 证据与净空偏移，没有新增遍历全部 holds 自动出图的路径。当前 `draw_highlight` 只迭代 annotations 显式选择的 `spec["holds"]`，holds 总表只用于按 id 查几何。
+- 既有 SKILL 明确主片静态 PNG 不必 reveal，可选 crux 必须传当前线路 reveal；ADR 0004 的 R/E 分工不变。抱石 39 项（含 annotate 公共 CLI）通过，没有证据表明新 diff 引入旁线自动出图回归。
+- 本轮未修改 annotate 的主片静态路径，未新增强制 reveal，也未增加 Guard 旁路；主片与 crux 的 R 边界按既有契约保持。
+
+### 最终自动回归
+
+所有命令均在 worktree 根执行并设置 `PYTHONDONTWRITEBYTECODE=1`；读线音频用例可通过 `READLINE_TEST_FFMPEG=<FFmpeg 7.1>` 选择引擎。
+
+| 范围 | 数量 | 结果 |
+|---|---:|---|
+| climbing-explain-render | 95 | OK |
+| climbing-boulder-explainer | 39 | OK |
+| climbing-difficulty-explainer | 16 | OK |
+| climbing-crux-breakdown | 11 | OK |
+| climbing-narration | 95 | OK |
+| 仓库工具 `scripts/tests` | 58 | OK |
+| **合计** | **314** | **全部通过** |
+| `python scripts/check_skills.py` | 14 技能 | 0 violation |
+
+SKILL 精简后 `difficulty-with-boulder-crux` 操作上下文为 51,352 字节，低于 51,361 字节门禁。完整草稿 GUI、strict 安装检查、14 技能打包与关票仍留待主代理后续执行，本轮未执行。
