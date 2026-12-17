@@ -18,7 +18,7 @@
 2. **HUD 层**：技术卡、支撑药丸、原理条、图例和箭头文字标签属于屏幕空间，保留为剪映可编辑 PNG，不随墙面层烘焙。`annotate.py` 先用姿态矩形避让标签和 HUD；主片 Guard 再按每个标注窗口的人物掩码实测重叠，超过阈值就失败，不能靠把 HUD 藏到人物身后来通过。
 3. **facing 净空侧偏移**：静态标注中的 pull/push/opposed 开口法向箭头被躯干/手臂遮挡时，沿箭头法向在 ±24/44/62/82 px 候选中只接受零遮挡净空侧，方向向量不变；找不到零遮挡候选即收起并写 warning，不采用较少遮挡候选。普通 force 不使用 facing 的人工开口字段。
 
-权重由 `--seg-weights` 或 `CLIMBING_YOLO_SEG_WEIGHTS` 指定，不写个人路径。
+权重由 `--seg-weights` 或 `CLIMBING_YOLO_SEG_WEIGHTS` 指定，不写个人路径。用 `CLIMBING_PYTHON_POSE` 的 CUDA 解释器运行；`--seg-device` 默认 `0`，仅显式传 `cpu` 才允许 CPU 路径，CUDA 不可用会在分割前失败。审计 `runtime` 记录解释器、Torch、CUDA 和实际设备，不能仅凭命令猜测运行环境。
 
 ## 3. 主片公共命令与派生身份
 
@@ -33,7 +33,7 @@ python scripts/climber_occlusion.py main \
   --output <项目>/derived/main
 ```
 
-输入保留源片帧率和尺寸；旧计划只有 `image` 时，旧入口仍能读取，但 `main` 会拒绝，必须先重新生成双层计划，避免把 HUD 一起烘焙。成功输出：
+输入保留源片帧率和尺寸；没有活动标注且不是审计样本的帧直接保留原画面，不做无效人物分割，`runtime.inactive_passthrough_frames` 记录数量；活动帧与样本仍实测，完整编码、解码和像素审计不省略。旧计划只有 `image` 时，旧入口仍能读取，但 `main` 会拒绝，必须先重新生成双层计划，避免把 HUD 一起烘焙。成功输出：
 
 | 产物 | 用途 |
 |---|---|
@@ -60,4 +60,4 @@ python scripts/climber_occlusion.py crux \
   --seg-weights <yolo11x-seg.pt>
 ```
 
-完整审计结构见 `occlusion_audit.schema.json`；crux 逐窗实测技术卡、支撑/速度药丸、原理条和箭头标签 `home/moves`。技术卡审计矩形取实际 `y=14→0→-8` 的保守并集，原理条取 `y=16→0` 的并集，不能只测静止位。缺少、无法解析或未产生 boulder HUD 窗时写 `construction.hud_status=unknown` 与缺失原因，且 `passed=false`；crux 的 `hud_status=measured` 必须至少有一个实际窗口，伪造空窗同时被契约与入口拒绝。`wall_overlay_on_climber_px` 是编码抽帧实测最大值，证据图在 `occlusion_snapshots/`。退出码 0 发布；2 输入或编解码失败；3 审计失败并保留原 final/meta。入口装配前还核验 ready meta、final 实际字节和匹配 crux 审计。
+`retimed`、空墙、权重、相机/裁切、合成输入与引擎版本一致且 Guard 已过时，默认用 `guard.cache.json` 复用 ready 产物并重新校验媒体、meta、audit；`--no-resume` 强制重算。HUD 或布局变化会使输入身份失效，必须重新合成与审计。完整审计结构见 `occlusion_audit.schema.json`；crux 逐窗实测技术卡、支撑/速度药丸、原理条和箭头标签 `home/moves`。技术卡审计矩形取实际 `y=14→0→-8` 的保守并集，原理条取 `y=16→0` 的并集，不能只测静止位。缺少、无法解析或未产生 boulder HUD 窗时写 `construction.hud_status=unknown` 与缺失原因，且 `passed=false`；crux 的 `hud_status=measured` 必须至少有一个实际窗口，伪造空窗同时被契约与入口拒绝。crux 输出使用标准 H.264 `High` / `yuv420p`，并显式限制帧数与时长，避免 High 4:4:4 Predictive 在剪映预览中呈灰影及音轨截少末帧。`wall_overlay_on_climber_px` 是编码抽帧实测最大值，证据图在 `occlusion_snapshots/`。退出码 0 发布；2 输入或编解码失败；3 审计失败并保留原 final/meta。入口装配前还核验 ready meta、final 实际字节和匹配 crux 审计。

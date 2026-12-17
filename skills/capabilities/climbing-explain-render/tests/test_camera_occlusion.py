@@ -65,6 +65,25 @@ class CameraAndOcclusionTest(unittest.TestCase):
             self.assertLessEqual(fx + dx, 1.0)
             self.assertGreaterEqual(fx + fw + dx, ge.CANVAS_W - 1.0)
 
+    def test_zoom_card_uses_a_narrow_two_line_layout_for_close_ups(self):
+        cues = [
+            {"role": "zoom", "text": "脚到位 髋跟过去", "start": 0.0, "end": 1.0},
+            {"role": "principle", "text": "重心跟上", "start": 1.1, "end": 2.0},
+        ]
+        beats = {"beats": {"zoom": {"label": "脚到位 髋跟过去", "sub": "第二只高脚连续接上"},
+                           "principle": {"label": "重心跟上"}}}
+        builder = boulder_style.Builder(
+            [{"k": []}], cues, beats, {},
+            {"short": "重心跟上", "citation": "《攀岩圣经》p.58"},
+            None, 1.0, 96, 30, [], 30,
+        )
+        layout, cards = builder.layout()
+        zoom = cards[0]
+        self.assertLessEqual(zoom["w"], 360)
+        self.assertGreater(len(zoom["title"]), 1)
+        self.assertEqual(layout["card_h"], 260)
+        self.assertEqual(builder.errors, [])
+
     def test_principle_bar_uses_principle_short_as_title_and_avoids_climber_head(self):
         # Climber sits high in top-center (y=320..620) during principle cue -> bar must move off head
         payload = []
@@ -126,6 +145,13 @@ class CameraAndOcclusionTest(unittest.TestCase):
         ov_lbl, lbox = co.place_zero_overlap_box((650.0, 400.0), (240.0, 54.0), mask, hud)
         self.assertEqual(ov_lbl, 0)
         self.assertEqual(co.rect_overlap_mask(mask, lbox), 0)
+
+    def test_crux_output_args_keep_high_profile_and_exact_frame_count(self):
+        args = co.crux_output_args(586, 30.0)
+        self.assertEqual(args[args.index("-profile:v") + 1], "high")
+        self.assertEqual(args[args.index("-frames:v") + 1], "586")
+        self.assertNotIn("-shortest", args)
+        self.assertNotIn("High 4:4:4 Predictive", args)
 
 
 if __name__ == "__main__":

@@ -81,7 +81,7 @@ def make_project(root, style="explainer"):
     return beats
 
 
-def run_generator(root, style="explainer", duration=None):
+def run_generator(root, style="explainer", duration=None, hud_top=None):
     out = root / "segments" / "drop_knee"
     argv = ["gen_explainer.py", "--video", str(root / "video.mp4"),
             "--biomech", str(root / "biomech.json"), "--holds", str(root / "holds.json"),
@@ -91,6 +91,8 @@ def run_generator(root, style="explainer", duration=None):
             "--out-dir", str(out), "--style", style, "--skip-ffmpeg"]
     if duration is not None:
         argv += ["--duration", str(duration)]
+    if hud_top is not None:
+        argv += ["--hud-top", str(hud_top)]
     with mock.patch.object(sys, "argv", argv), contextlib.redirect_stdout(io.StringIO()):
         ge.main()
     return out
@@ -169,7 +171,7 @@ class GeneratorTests(unittest.TestCase):
             schema = json.loads((SKILL / "contracts" / "segment.schema.json").read_text(encoding="utf-8"))
             jsonschema.Draft202012Validator(schema).validate(meta)
             self.assertEqual(meta["video"]["duration"], 3.0)
-            self.assertEqual(meta["hyperframes"]["version"], "0.9.84")
+            self.assertEqual(meta["hyperframes"]["version"], "0.10.45")
             self.assertTrue(meta["source_time_monotonic"])
 
     def test_short_cue_step_cards_never_occlude_the_next_card(self):
@@ -197,6 +199,47 @@ class GeneratorTests(unittest.TestCase):
         exits = {int(i): float(t) for i, t in re.findall(r'tl\.set\("#cardin(\d+)", \{opacity:0\}, ([0-9.-]+)\)', tweens)}
         for i in range(2):
             self.assertLessEqual(exits[i], entrances[i + 1], (exits, entrances))
+
+    def test_boulder_ready_meta_records_the_chapter_screen_reservation(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            make_project(root, style="boulder")
+            out = run_generator(root, style="boulder", hud_top=96)
+            data = json.loads((out / "data.js").read_text(encoding="utf-8")[len("window.__EXPL = "):-1])
+            beats = json.loads((out / "beats.json").read_text(encoding="utf-8"))
+
+            def fake_hf(segment_dir, args):
+                if args == ["render"]:
+                    target = segment_dir / "renders" / "main.mp4"
+                    target.parent.mkdir(exist_ok=True)
+                    target.write_bytes(b"playable-mp4-fixture")
+
+            def fake_probe(_executable, path):
+                return {"duration": data["dur"], "width": 1080, "height": 1920, "fps": 30.0}
+
+            ge.finalize_segment(SimpleNamespace(ffprobe="ffprobe"), out, beats, data,
+                                {"citation": "《示例书》p.12"}, [],
+                                hf_runner=fake_hf, media_prober=fake_probe)
+            meta = json.loads((out / "meta.json").read_text(encoding="utf-8"))
+            self.assertEqual(meta["screen_reserved"],
+                             [{"id": "chapter_hud", "rect": [0, 0, 1080, 96]}])
+            self.assertGreaterEqual(data["top_offset"] + data["boulder"]["layout"]["card_y"] - 8, 96)
+
+    def test_retimed_reuses_the_same_source_flow_crop_and_generator(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            video = root / "source.mp4"
+            video.write_bytes(b"source")
+            out = root / "retimed.mp4"
+            segs = [{"beat": "hook", "mode": "play", "out_t0": 0.0, "out_t1": 1.0,
+                     "src_t0": 2.0, "src_t1": 3.0, "speed": 0.5, "frames": 30, "seek": 2.0}]
+            with mock.patch.object(ge, "run", side_effect=lambda cmd: out.write_bytes(b"retimed")) as runner:
+                self.assertFalse(ge.render_retimed(video, segs, [0, 0, 1080, 1920], out))
+                self.assertTrue(ge.render_retimed(video, segs, [0, 0, 1080, 1920], out))
+                self.assertEqual(runner.call_count, 1)
+                out.write_bytes(b"corrupt")
+                self.assertFalse(ge.render_retimed(video, segs, [0, 0, 1080, 1920], out))
+                self.assertEqual(runner.call_count, 2)
 
     def test_general_biomechanics_citation_is_allowed_without_fake_page(self):
         import boulder_style

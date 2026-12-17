@@ -595,18 +595,19 @@ class Builder:
     # -- top panel stack -------------------------------------------------------
     def layout(self):
         cards = []
-        inner = STACK_W - 2 * CARD_PAD_X
         for c in self.cues:
             b = self.beats.get("beats", {}).get(c["role"]) or {}
             title = str(b.get("label") or "").strip() or str(c.get("text") or "").strip()
             sub = str(b.get("sub") or "").strip()
+            cap_w = 360 if c["role"] == "zoom" else STACK_W
+            inner = cap_w - 2 * CARD_PAD_X
             t_lines = wrap_plain(title, CARD_TITLE_PX, inner)
             s_lines = wrap_plain(sub, CARD_SUB_PX, inner) if sub else []
             w = int(math.ceil(max([text_width(x, CARD_TITLE_PX) for x in t_lines] +
                                   [text_width(x, CARD_SUB_PX) for x in s_lines] + [0]) +
                               2 * CARD_PAD_X + 10))
             cards.append({"role": c["role"], "t0": c["start"], "t1": c["end"], "title": t_lines,
-                          "sub": s_lines, "w": max(200, min(STACK_W, w)), "label": title})
+                          "sub": s_lines, "w": max(200, min(cap_w, w)), "label": title})
         n_sub = max([len(card["sub"]) for card in cards] + [0])
         # one height for every card of the clip: the pills under it must not jump between cues
         card_h = 2 * CARD_PAD_Y + 2 * CARD_BORDER + CARD_TITLE_LH * max([len(card["title"]) for card in cards] + [1]) + \

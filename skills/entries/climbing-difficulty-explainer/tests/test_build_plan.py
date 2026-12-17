@@ -538,6 +538,48 @@ class BuildPlanCliTests(unittest.TestCase):
         self.assertIsNone(main[0]["out"])
         self.assertEqual(plan["overlays"][0]["clips"][0]["image"], clip["hud_image"])
 
+    def test_boulder_hud_must_clear_the_declared_chapter_band(self):
+        meta_path = self.project / "segments" / "crux_weight" / "meta.json"
+        audit_path = self.project / "segments" / "crux_weight" / "occlusion_audit.json"
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        meta["style"] = "boulder"
+        write_json(meta_path, meta)
+        missing = self.run_cli()
+        self.assertEqual(missing.returncode, 2)
+        self.assertIn("screen_reserved", missing.stdout + missing.stderr)
+
+        meta["screen_reserved"] = [{"id": "chapter_hud", "rect": [0, 0, 1080, 96]}]
+        write_json(meta_path, meta)
+        audit = json.loads(audit_path.read_text(encoding="utf-8"))
+        audit["construction"]["hud_windows"].append({
+            "clip_id": "card:step1", "t0": 0.0, "t1": 0.4,
+            "rect": [48.0, 40.0, 505.0, 238.0], "frames_with_overlap": 0,
+            "total_hud_on_climber_px": 0, "max_hud_on_climber_px": 0, "max_frame": None,
+        })
+        write_json(audit_path, audit)
+        collision = self.run_cli()
+        self.assertEqual(collision.returncode, 2)
+        self.assertIn("card:step1", collision.stdout + collision.stderr)
+
+        audit["construction"]["hud_windows"][-1]["rect"] = [48.0, 136.0, 505.0, 334.0]
+        write_json(audit_path, audit)
+        passed = self.run_cli()
+        self.assertEqual(passed.returncode, 0, passed.stdout + passed.stderr)
+        plan = json.loads(self.plan_path.read_text(encoding="utf-8"))
+        self.assertEqual(plan["notes"]["screen_layout"][0]["chapter_band"], [0, 0, 1080, 96])
+
+    def test_project_status_is_compact_and_points_to_the_next_stage(self):
+        self.assertEqual(self.run_cli().returncode, 0)
+        result = subprocess.run([
+            sys.executable, str(SCRIPT.parent / "project_status.py"), str(self.project),
+        ], capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        status = json.loads(result.stdout)
+        self.assertEqual(status["next"], "transcribe")
+        self.assertEqual(status["stages"][0]["status"], "ready")
+        self.assertEqual(status["stages"][-1]["install"], "pending")
+        self.assertLess(len(result.stdout), 3000)
+
     def test_short_overlay_gaps_are_compacted_and_recorded(self):
         image_path = self.project / "draft" / "assets" / "annotation.png"
         image_path.parent.mkdir(parents=True, exist_ok=True)

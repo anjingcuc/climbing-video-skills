@@ -43,7 +43,7 @@ TASKS = {
     "difficulty-with-boulder-crux": [
         "skills/entries/climbing-difficulty-explainer/SKILL.md",
         "skills/entries/climbing-difficulty-explainer/references/readline.md",
-        "skills/entries/climbing-difficulty-explainer/references/blueprint-hud.md",
+        "skills/entries/climbing-difficulty-explainer/references/execution.md",
     ]
     + CRUX_COMMON
     + ["skills/capabilities/climbing-crux-breakdown/references/direction.md"]

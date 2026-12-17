@@ -90,7 +90,7 @@ class SkillContextCliTest(unittest.TestCase):
         expected_paths = [
             "skills/entries/climbing-difficulty-explainer/SKILL.md",
             "skills/entries/climbing-difficulty-explainer/references/readline.md",
-            "skills/entries/climbing-difficulty-explainer/references/blueprint-hud.md",
+            "skills/entries/climbing-difficulty-explainer/references/execution.md",
             "skills/capabilities/climbing-crux-breakdown/SKILL.md",
             "skills/capabilities/climbing-crux-breakdown/references/contract.md",
             "skills/capabilities/climbing-crux-breakdown/references/direction.md",

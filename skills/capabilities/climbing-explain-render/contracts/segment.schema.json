@@ -33,6 +33,11 @@
       "properties": {"version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"}}
     },
     "source_time_monotonic": {"const": true},
+    "screen_reserved": {
+      "type": "array",
+      "description": "画布顶部为后续章节 HUD 保留的区域；这些区域内不得绘制技术卡、药丸、原理条或文字标签。",
+      "items": {"$ref": "#/$defs/screen_region"}
+    },
     "n_frames": {"type": "integer", "minimum": 1},
     "segments": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/segment"}},
     "citation": {"type": "string", "minLength": 1, "maxLength": 240},
@@ -49,6 +54,10 @@
       "then": {"properties": {"style": {"enum": ["explainer", "boulder"]}}}
     },
     {
+      "if": {"properties": {"style": {"const": "boulder"}}, "required": ["style"]},
+      "then": {"required": ["screen_reserved"]}
+    },
+    {
       "if": {"properties": {"branch": {"const": "three"}}, "required": ["branch"]},
       "then": {"required": ["three"], "properties": {"style": {"const": "three"}}},
       "else": {"not": {"required": ["three"]}}
@@ -60,6 +69,22 @@
     }
   ],
   "$defs": {
+    "screen_region": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "rect"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "rect": {
+          "type": "array", "minItems": 4, "maxItems": 4,
+          "prefixItems": [
+            {"type": "number", "minimum": 0}, {"type": "number", "minimum": 0},
+            {"type": "number", "exclusiveMinimum": 0}, {"type": "number", "exclusiveMinimum": 0}
+          ],
+          "items": false,
+          "description": "1080×1920 画布的 [left, top, right, bottom]，原点左上。"
+        }
+      }
+    },
     "gen": {
       "type": "object", "additionalProperties": false,
       "required": ["shots", "refs", "generation", "composition_check", "notice", "pip"],

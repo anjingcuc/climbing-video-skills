@@ -50,7 +50,7 @@
     },
     "explain_subtitle_y": {
       "type": "number",
-      "description": "讲解段字幕的纵向位置：相对默认底位的像素偏移（y 向上）；不写用默认的 88% 线。"
+      "description": "非读线讲解段字幕的纵向位置：相对默认底位的像素偏移（y 向上）；不写用默认的 88% 线。读线与源片统一为 72% 线。"
     },
     "overlays": {
       "type": "array",

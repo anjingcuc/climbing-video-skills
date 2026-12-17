@@ -26,7 +26,7 @@
 | `chapters` | 是 | 章节，见第 4 节 |
 | `captions` | 否 | 每个源一份字幕文件，见第 5 节 |
 | `breaths` | 否 | 源片 id → 词级账本，供气口吸附，见第 5 节 |
-| `explain_subtitle_y` | 否 | 讲解段字幕的纵向位置（像素偏移，y 向上），默认 88% 线 |
+| `explain_subtitle_y` | 否 | 非读线讲解段字幕的纵向位置（像素偏移，y 向上），默认 88% 线；读线与源片同为 72% 线 |
 | `overlays` | 否 | 叠加图层，见第 6 节 |
 | `notes` | 否 | 给人看的备注（修订记录等）；装配不读 |
 
@@ -80,7 +80,7 @@ plan 里没列出的字段一律不许有（schema `additionalProperties: false`
 
 `breaths` 是「源片 id → 词级账本路径」。只认 climbing-transcribe 的 `transcript.json`（顶层 `words` 数组，每项带 `start`、`end`）；旧转写引擎的嵌套 `words.json` 已退役，装配会报错指路。
 
-字幕线：源片口播放在 72% 线；讲解段口播放在 `explain_subtitle_y`，默认 38.4（88% 线）。换算：字幕行中心 ≈ 1728 − Y（距画布顶的像素）。讲解段的 HUD 在底部预留了别的字幕带才改它，例如字幕要放 1790 px 处就写 −62。
+字幕线：源片与读线口播放在 72% 线；其它讲解段口播放在 `explain_subtitle_y`，默认 38.4（88% 线）。换算：字幕行中心 ≈ 1728 − Y（距画布顶的像素）。讲解段的 HUD 在底部预留了别的字幕带才改它，例如字幕要放 1790 px 处就写 −62。
 
 字幕条由 climbing-transcribe 拆好再交给 plan；writer 只在条内折行，不用多行弥补长 cue。单条最多 2 行、保护原子与文本保真由草稿 audit 验收，完整门禁见 `references/draft-gates.md`。plan 形状合规不等于这些视觉门已通过。
 

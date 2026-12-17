@@ -34,6 +34,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+import stage_cache
+
 HERE = Path(__file__).resolve().parent
 DEFAULT_TOKENS = HERE.parent / "assets" / "tokens.json"
 ENV_SEG_WEIGHTS = "CLIMBING_YOLO_SEG_WEIGHTS"
@@ -196,10 +198,17 @@ def place_zero_overlap_box(anchor, box_size, climber_mask, hud_rects,
 class ClimberMatteExtractor:
     """Hybrid YOLO-seg (retina_masks=True) + Fixed-Camera Clean-Plate CIE-LAB refinement."""
 
-    def __init__(self, weights_path: Path, imgsz: int = 960):
+    def __init__(self, weights_path: Path, imgsz: int = 960, device=None):
         import cv2
+        import torch
         from ultralytics import YOLO
         self.cv2 = cv2
+        self.device = device
+        self.runtime = {"python": sys.executable, "torch": torch.__version__,
+                        "cuda": bool(torch.cuda.is_available()), "requested_device": str(device or "auto"),
+                        "actual_device": str(device or "auto")}
+        if device not in (None, "cpu") and not torch.cuda.is_available():
+            raise ValueError("Guard 默认需要 CUDA；请使用 CLIMBING_PYTHON_POSE 的解释器，或显式 --seg-device cpu")
         self.model = YOLO(str(weights_path))
         self.imgsz = imgsz
         self._k_erode = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
@@ -221,8 +230,9 @@ class ClimberMatteExtractor:
         h, w = frame_bgr.shape[:2]
         res = self.model.predict(
             frame_bgr, classes=[0], conf=0.20, imgsz=self.imgsz,
-            retina_masks=True, verbose=False,
+            retina_masks=True, verbose=False, device=self.device,
         )[0]
+        self.runtime["actual_device"] = str(getattr(res.boxes, "device", self.device or "auto"))
         if res.masks is None or len(res.masks.data) == 0:
             return np.zeros((h, w), dtype=np.float32)
 
@@ -336,6 +346,15 @@ def evaluate_occlusion_gate(encoded, constructed_frames, expected_frames, constr
 
 
 # ----------------------------------------------------------------------------- crux foreground matting
+def crux_output_args(n_fin, fps):
+    return [
+        "-c:v", "libx264", "-profile:v", "high", "-crf", "1",
+        "-preset", "fast", "-pix_fmt", "yuv420p",
+        "-c:a", "copy", "-movflags", "+faststart",
+        "-frames:v", str(n_fin), "-t", f"{n_fin / fps:.8f}",
+    ]
+
+
 def _read_crux_data(seg_dir: Path) -> dict:
     data_js = seg_dir / "data.js"
     if not data_js.is_file():
@@ -453,8 +472,67 @@ def _warp_crux_frame(raw_bgr, left: float, top: float, w_css: float, h_css: floa
                           borderMode=cv2.BORDER_CONSTANT, borderValue=(10, 12, 16))
 
 
+def crux_cache_identity(seg_dir: Path, wall_frame: Path, seg_weights: Path) -> str:
+    inputs = {"retimed": seg_dir / "retimed.mp4", "wall": wall_frame, "weights": seg_weights,
+              "index": seg_dir / "index.html", "data": seg_dir / "data.js",
+              "draft_meta": seg_dir / "meta.draft.json"}
+    for name in ("narration_track.wav", "gsap.min.js"):
+        path = seg_dir / name
+        if path.is_file():
+            inputs[name] = path
+    audit_path = seg_dir / "occlusion_audit.json"
+    rendered = None
+    if audit_path.is_file():
+        try:
+            rendered = json.loads(audit_path.read_text(encoding="utf-8")).get("rendered_sha256")
+        except ValueError:
+            pass
+    return stage_cache.fingerprint(
+        inputs, {"rendered_sha256": rendered},
+        {"guard": __file__, "cache": stage_cache.__file__})
+
+
+def cached_crux_guard(seg_dir: Path, identity: str):
+    if stage_cache.load_valid(seg_dir / "guard.cache.json", identity) is None:
+        return None
+    try:
+        meta = json.loads((seg_dir / "meta.json").read_text(encoding="utf-8"))
+        audit = json.loads((seg_dir / "occlusion_audit.json").read_text(encoding="utf-8"))
+        video = meta["video"]
+        decode = audit["decode"]
+        construction = audit["construction"]
+        encoded = audit["encoded"]
+        if (meta.get("schema") != "climbing_explain_segment_v1"
+                or meta.get("crux_id") != seg_dir.name
+                or meta.get("n_frames") != audit.get("frames")
+                or video.get("path") != "final.mp4"
+                or (video.get("width"), video.get("height")) != (W, H)
+                or not math.isclose(float(video["duration"]), decode["frames"] / decode["fps"],
+                                    rel_tol=0.0, abs_tol=0.05)
+                or meta.get("style") == "boulder" and not meta.get("screen_reserved")
+                or audit.get("schema") != "climbing_occlusion_audit_v1"
+                or audit.get("passed") is not True or audit.get("mode") != "crux"
+                or audit.get("segment") != seg_dir.name
+                or decode.get("complete") is not True
+                or decode.get("frames") != audit.get("frames")
+                or construction.get("frames") != audit.get("frames")
+                or encoded.get("decoded_frames") != audit.get("frames")
+                or construction.get("hud_status") != "measured"
+                or construction.get("hud_missing_reason") is not None
+                or not construction.get("hud_windows")
+                or construction.get("max_hud_on_climber_px") != 0
+                or encoded.get("max_wall_overlay_on_climber_px") != 0
+                or not audit.get("samples")
+                or audit.get("video_sha256") != sha256_file(seg_dir / "final.mp4")
+                or video.get("sha256") != audit.get("video_sha256")):
+            return None
+        return dict(audit, reused=True)
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
+
+
 def occlude_crux_segment(seg_dir: Path, wall_frame: Path, seg_weights: Path,
-                         ffprobe: str = "ffprobe") -> dict:
+                         ffprobe: str = "ffprobe", device="0") -> dict:
     """Restore 30fps climber foreground from retimed.mp4 strictly ON TOP of final.mp4 wall overlays,
     supporting both locked-off static and tracked (boulder.cam_dx) crux segments."""
     import cv2
@@ -479,7 +557,7 @@ def occlude_crux_segment(seg_dir: Path, wall_frame: Path, seg_weights: Path,
     clean_crop = wall_bgr[cy0:cy1, cx0:cx1]
     static_bg = _warp_crux_frame(clean_crop, left, top, w_css, h_css, 0.0) if not cam_dx else None
 
-    matte = ClimberMatteExtractor(seg_weights)
+    matte = ClimberMatteExtractor(seg_weights, device=device)
     cap_ret = cv2.VideoCapture(str(seg_dir / "retimed.mp4"))
     cap_fin = cv2.VideoCapture(str(seg_dir / "final.mp4"))
     fps = cap_fin.get(cv2.CAP_PROP_FPS) or 30.0
@@ -499,8 +577,7 @@ def occlude_crux_segment(seg_dir: Path, wall_frame: Path, seg_weights: Path,
         "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", f"{fps:.6f}", "-i", "pipe:0",
         "-i", str(seg_dir / "final.mp4"),
         "-map", "0:v:0", "-map", "1:a:0?",
-        "-c:v", "libx264", "-crf", "16", "-preset", "fast", "-pix_fmt", "yuv420p",
-        "-c:a", "copy", "-movflags", "+faststart", "-shortest",
+        *crux_output_args(n_fin, fps),
         str(tmp_out),
     ]
     proc = subprocess.Popen(ff_cmd, stdin=subprocess.PIPE)
@@ -611,6 +688,7 @@ def occlude_crux_segment(seg_dir: Path, wall_frame: Path, seg_weights: Path,
         "rendered_sha256": rendered_sha256,
         "wall_overlay_on_climber_px": encoded["max_wall_overlay_on_climber_px"],
         "method": "30fps_yolo_seg_retina_plus_clean_plate_lab_matte",
+        "runtime": matte.runtime,
         "video_sha256": media["sha256"],
         "construction": {
             "frames": idx,
@@ -630,6 +708,10 @@ def occlude_crux_segment(seg_dir: Path, wall_frame: Path, seg_weights: Path,
         "samples": public_samples,
     }
     (seg_dir / "occlusion_audit.json").write_text(json.dumps(audit, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    if passed:
+        stage_cache.write(seg_dir / "guard.cache.json",
+                          crux_cache_identity(seg_dir, wall_frame, seg_weights),
+                          [seg_dir / "final.mp4", seg_dir / "meta.json", seg_dir / "occlusion_audit.json"])
     return audit
 
 
@@ -666,7 +748,8 @@ def _publish_snapshots(temp_snapshots, output):
 def occlude_main_video(video_path: Path, overlay_plan_path: Path, wall_frame: Path,
                        seg_weights: Path, output: Path, ffmpeg: str = "ffmpeg",
                        ffprobe: str = "ffprobe", pixel_threshold: int = 24,
-                       max_wall_on_climber_px: int = 0, max_hud_on_climber_px: int = 0) -> dict:
+                       max_wall_on_climber_px: int = 0, max_hud_on_climber_px: int = 0,
+                       device="0") -> dict:
     import cv2
     import numpy as np
 
@@ -726,7 +809,7 @@ def occlude_main_video(video_path: Path, overlay_plan_path: Path, wall_frame: Pa
     temp_main = temp / "main.mp4"
     temp_snapshots = temp / "snapshots"
     temp_snapshots.mkdir()
-    matte = ClimberMatteExtractor(seg_weights)
+    matte = ClimberMatteExtractor(seg_weights, device=device)
     command = [
         ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
         "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{width}x{height}",
@@ -751,6 +834,7 @@ def occlude_main_video(video_path: Path, overlay_plan_path: Path, wall_frame: Pa
     construction_total = 0
     samples = []
     index = 0
+    inactive_passthrough_frames = 0
     try:
         while True:
             ok, source = cap.read()
@@ -758,6 +842,11 @@ def occlude_main_video(video_path: Path, overlay_plan_path: Path, wall_frame: Pa
                 break
             t = index / fps
             active = [clip for clip in loaded if clip["t0"] <= t < clip["t1"]]
+            if not active and index not in sample_indices:
+                proc.stdin.write(source.tobytes())
+                index += 1
+                inactive_passthrough_frames += 1
+                continue
             alpha = matte.extract_alpha(source, clean_bg)
             climber_mask = alpha > 0.5
             composite = source.astype(np.float32)
@@ -827,6 +916,7 @@ def occlude_main_video(video_path: Path, overlay_plan_path: Path, wall_frame: Pa
             "wall_mask_path": str((output / "snapshots" / (stem + ".wall.png")).resolve()),
             "wall_overlay_on_climber_px": sample.get("wall_overlay_on_climber_px"),
         })
+    matte.runtime["inactive_passthrough_frames"] = inactive_passthrough_frames
     audit = {
         "schema": "climbing_occlusion_audit_v1", "mode": "main", "passed": passed,
         "frames": index, "source_sha256": sha256_file(video_path),
@@ -837,6 +927,7 @@ def occlude_main_video(video_path: Path, overlay_plan_path: Path, wall_frame: Pa
         "video_sha256": video_sha256,
         "wall_overlay_on_climber_px": encoded["max_wall_overlay_on_climber_px"],
         "method": "source_fps_yolo_seg_retina_plus_clean_plate_lab_matte",
+        "runtime": matte.runtime,
         "construction": {
             "frames": index,
             "wall_overlay_on_climber_px": construction_total,
@@ -900,6 +991,8 @@ def main(argv=None) -> int:
     p_crux.add_argument("--wall-frame", required=True, help="固定机位空墙参考帧 PNG（GRIP 识点帧）")
     p_crux.add_argument("--seg-weights", default=None, help=f"YOLO-seg 权重路径（缺省读 {ENV_SEG_WEIGHTS}）")
     p_crux.add_argument("--ffprobe", default="ffprobe")
+    p_crux.add_argument("--seg-device", default="0", help="分割设备，默认 CUDA 0；显式 cpu 才允许 CPU")
+    p_crux.add_argument("--no-resume", action="store_true", help="忽略输入匹配的已通过 Guard 产物")
 
     p_main = sub.add_parser("main", help="烘焙主片墙面层并保留可编辑 HUD，输出派生媒体与实测遮挡审计")
     p_main.add_argument("--video", required=True, help="项目内本地源片")
@@ -909,6 +1002,7 @@ def main(argv=None) -> int:
     p_main.add_argument("--output", required=True, help="派生主片输出目录")
     p_main.add_argument("--ffmpeg", default="ffmpeg")
     p_main.add_argument("--ffprobe", default="ffprobe")
+    p_main.add_argument("--seg-device", default="0", help="分割设备，默认 CUDA 0；显式 cpu 才允许 CPU")
     p_main.add_argument("--pixel-threshold", type=int, default=24,
                         help="编码帧与源帧的最大通道差阈值，默认 24")
     p_main.add_argument("--max-wall-on-climber-px", type=int, default=0)
@@ -924,10 +1018,16 @@ def main(argv=None) -> int:
                 pixel_threshold=args.pixel_threshold,
                 max_wall_on_climber_px=args.max_wall_on_climber_px,
                 max_hud_on_climber_px=args.max_hud_on_climber_px,
+                device=args.seg_device,
             )
         else:
-            audit = occlude_crux_segment(
-                Path(args.segment), Path(args.wall_frame), weights, ffprobe=args.ffprobe)
+            segment = Path(args.segment)
+            identity = crux_cache_identity(segment, Path(args.wall_frame), weights)
+            audit = None if args.no_resume else cached_crux_guard(segment, identity)
+            if audit is None:
+                audit = occlude_crux_segment(
+                    segment, Path(args.wall_frame), weights, ffprobe=args.ffprobe,
+                    device=args.seg_device)
     except SystemExit as exc:
         if isinstance(exc.code, str):
             print(exc.code, file=sys.stderr)

@@ -165,6 +165,26 @@ def test_model_without_flag_or_env_is_an_error(tmp_path, monkeypatch):
         ep.main(["clip.mp4", "-o", str(tmp_path / "pose.jsonl")])
 
 
+def test_matching_ledger_is_reused_without_invoking_the_tracker(tmp_path, monkeypatch):
+    video = tmp_path / "clip.mp4"
+    weights = tmp_path / "weights.pt"
+    video.write_bytes(b"source")
+    weights.write_bytes(b"weights")
+    out = tmp_path / "pose.jsonl"
+    argv = [str(video), "-o", str(out), "--model", str(weights), "--fps", "30"]
+    _patch_tracker(monkeypatch, [fake_result([1], [person(540, 800)])])
+    ep.main(argv)
+
+    def fail_tracker(*args, **kwargs):
+        raise AssertionError("matching ledger must not run the GPU tracker")
+
+    monkeypatch.setattr(ep, "iter_tracks", fail_tracker)
+    ep.main(argv)
+    monkeypatch.setattr(ep, "iter_tracks", lambda *args, **kwargs: iter([fake_result([1], [person(540, 800)])]))
+    ep.main(argv + ["--no-resume"])
+    assert poseio.read_ledger(out)[0]["n_frames"] == 1
+
+
 # ---------- frame rate: time must not drift against the source ----------
 
 @pytest.mark.parametrize("raw, expected", [
@@ -175,6 +195,11 @@ def test_model_without_flag_or_env_is_an_error(tmp_path, monkeypatch):
 ])
 def test_nominal_fps_snaps_to_the_common_rate_only_when_close(raw, expected):
     assert ep.nominal_fps(raw) == pytest.approx(expected)
+
+
+def test_nominal_fps_snapping_is_idempotent():
+    assert ep.nominal_fps(ep.nominal_fps(30.034077)) == 30.0
+    assert ep.nominal_fps(30.0) == 30.0
 
 
 def test_frame_times_follow_the_given_fps(tmp_path, monkeypatch):

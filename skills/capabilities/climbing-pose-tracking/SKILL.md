@@ -19,7 +19,7 @@ description: 固定机位攀岩视频的 YOLO 姿态追踪（唯一主跟踪）�
 ## 步骤
 
 1. **提姿态**：`python scripts/run.py extract <视频> -o <项目>/pose/pose.jsonl [--model 权重] [--fps 帧率]`。
-   完成判据：末行 `with_person` 接近 100%，`top_tracks` 里有一轨明显长于其余。
+   完成判据：末行 `with_person` 接近 100%，`top_tracks` 里有一轨明显长于其余。源片、权重、参数与提取器未变时自动验证并复用完整账本；`--no-resume` 强制重算，损坏或不完整的账本不能命中。
 2. **定主跟踪**：`python scripts/run.py select <项目>/pose/pose.jsonl -o <项目>/pose/subject.json`。
    完成判据：`main_track_id` 那一轨 `kpt_conf` 高、帧数远多于其余，`coverage` 合理；打印了 WARNING 或攀岩者不是它，加 `--track-id N` 重跑。
 3. **算生物力学**：`python scripts/run.py biomech <项目>/pose/pose.jsonl <项目>/pose/subject.json -o <项目>/pose/biomech.json`。

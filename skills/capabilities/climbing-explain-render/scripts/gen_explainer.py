@@ -306,6 +306,7 @@ def frame_table(segs):
 # ----------------------------------------------------------------------------- segments ("flow" timing)
 # The only solver is the copied local module; no cross-skill script import.
 import flow_retime as _fr  # noqa: E402
+import stage_cache  # noqa: E402
 
 flow_specs, flow_solve = _fr.flow_specs, _fr.flow_solve
 flow_frame_plan, flow_pick_indices, _snap = _fr.flow_frame_plan, _fr.flow_pick_indices, _fr._snap
@@ -386,7 +387,15 @@ def seg_frame_table(segs):
 
 
 # ----------------------------------------------------------------------------- ffmpeg
-def render_retimed(video, segs, crop, out_mp4, scale=1.0):
+def retimed_identity(video, segs, crop, out_mp4, scale):
+    return stage_cache.fingerprint(
+        {"video": video},
+        {"segments": segs, "crop": crop, "scale": scale,
+         "output": str(Path(out_mp4).resolve())},
+        {"generator": __file__, "cache": stage_cache.__file__})
+
+
+def render_retimed(video, segs, crop, out_mp4, scale=1.0, resume=True):
     """Frame-exact re-timed footage: mci slow motion for play, clones for holds.
 
     Always rendered at canvas resolution when the crop is larger than the canvas
@@ -396,6 +405,11 @@ def render_retimed(video, segs, crop, out_mp4, scale=1.0):
     `scale` < 1 renders the crop at canvas resolution: the template sizes the
     video with CSS, so fewer pixels cost nothing visually and halve the mci time.
     """
+    identity = retimed_identity(video, segs, crop, out_mp4, scale)
+    cache_path = Path(out_mp4).with_suffix(".cache.json")
+    if resume and stage_cache.load_valid(cache_path, identity) is not None:
+        print("retimed reused:", out_mp4)
+        return True
     src_w, src_h = crop[2] - crop[0], crop[3] - crop[1]
     cw, ch = even(src_w * scale), even(src_h * scale)
     cropf = "crop=%d:%d:%d:%d,scale=%d:%d:flags=lanczos" % (src_w, src_h, crop[0], crop[1], cw, ch)
@@ -427,6 +441,8 @@ def render_retimed(video, segs, crop, out_mp4, scale=1.0):
             "-map", "[out]", "-c:v", "libx264", "-preset", "medium", "-crf", "16",
             "-g", "15", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(out_mp4)]
     run(cmd)
+    stage_cache.write(cache_path, identity, [out_mp4])
+    return False
 
 
 # ----------------------------------------------------------------------------- pose
@@ -859,6 +875,8 @@ def finalize_segment(a, out, beats, data, principle_card, cues, hf_runner=None, 
         "tokens": {"schema": TOKENS["schema"], "tiles": data["tiles"]},
         "hyperframes": {"version": hf.selected_version()},
         "source_time_monotonic": True, "n_frames": len(data["frames"]),
+        "screen_reserved": ([{"id": "chapter_hud", "rect": [0, 0, CANVAS_W, int(max(0, data.get("top_offset", 0)))]}]
+                            if data.get("top_offset", 0) else []),
         "segments": data["segment_contract"], "citation": citation,
     }
     import jsonschema
@@ -899,6 +917,7 @@ def main():
     ap.add_argument("--holds-extra", default=None)
     ap.add_argument("--reveal", default=None, help="climbing-grip-contact reveal.json; required for real explainer/boulder")
     ap.add_argument("--check-only", action="store_true", help="validate reveal and overlay gates without decoding or writing the segment")
+    ap.add_argument("--no-resume", action="store_true", help="忽略输入匹配的 retimed 缓存")
     a = ap.parse_args()
     log = (lambda *args, **kwargs: None) if a.check_only else print
     timed = load(a.cues)
@@ -1072,9 +1091,10 @@ def main():
         return
 
     if not a.skip_ffmpeg:
-        render_retimed(Path(a.video), segs, crop, out / "retimed.mp4",
-                       scale=min(1.0, CANVAS_H / wh))
-        print("wrote retimed.mp4")
+        reused = render_retimed(Path(a.video), segs, crop, out / "retimed.mp4",
+                                scale=min(1.0, CANVAS_H / wh), resume=not a.no_resume)
+        if not reused:
+            print("wrote retimed.mp4")
 
     # holds to outline: crux holds + every hold touched in the used frames
     touched = set(hold_ids)

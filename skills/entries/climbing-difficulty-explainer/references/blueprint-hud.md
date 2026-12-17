@@ -14,7 +14,7 @@
 | `explains` | 可选难点精讲段：id、final.mp4 的媒体描述 JSON、段自带字幕 |
 | `overlay_plan` | 可选：boulder 双层或 Guard 输出计划；main 只叠 `hud_image`。含源尾 duration 的切片按 0.4 s 规则合并并记 notes，末段 `out=null` 不变；章节与进度分宽不变 |
 | `chapters` | 读线之后的章节与时间线段；`main/replay/hook` 只引用 source，`explain/review` 只引用 explains 中的段 |
-| `explain_subtitle_y` | 可选讲解段字幕线偏移，原样交给章节计划 |
+| `explain_subtitle_y` | 可选非读线讲解段字幕线偏移，原样交给章节计划；读线口播与源片统一在 72% 线 |
 
 读线与讲解段的媒体描述 JSON 来自 climbing-media-prep `probe`；源片本地副本直接取身份记录内嵌的 `media`，Guard 派生源片则取主片 Guard 已实测的六字段 `media.json` 并由本入口复核字节。`readline.mode` 缺省读 final meta；laser/numbered 分别对应 `laser_readline` / `numbered_readline` 和“激光读线”/“编号读线”，显式 mode 或模式标题冲突即拒绝。`out:null` 用到该源尾；speed 缺省 1。id `readline` 保留给读线源、首章与首段，其它条目不得占用。未使用讲解段、重复 id、未知引用、越界窗口与短于 0.4 s 的段都会拒绝。
 
@@ -33,6 +33,7 @@ python scripts/build_plan.py <项目>/draft/difficulty.json \
 2. `overlay_plan = <Guard输出>/overlay_plan.json`，其兼容 `image` 与装配选取的 `hud_image` 相同，因此墙面不会重复叠加，HUD 与蓝图进度条保持可编辑。
 3. 旧项目只有 `image` 时仍可装配旧静态图；不要把它交给 main Guard 整体烘焙。新分层计划即使未经 Guard，装配也只读 HUD，墙面必须通过 Guard 派生主片进入画面。
 4. 派生审计必须通过 `occlusion_audit` 完整 schema。`explains` 只引用 `segments/<id>/final.mp4`，ready meta 及 mode=crux、segment=id 的匹配审计通过才装配；readline 独立核验 final meta/audit。
+5. boulder 精讲渲染必须传 `--hud-top 96`（本页 `BAND_H`）。meta 的 `screen_reserved` 必须覆盖 `[0,0,1080,96]`；装配再检查 Guard 的技术卡、药丸、原理条和标签矩形，与章节条相交即拒绝。旧产物缺少这一声明时按报错参数重渲染并重跑 Guard，不手工编辑 meta 放行。`plan.notes.screen_layout` 保留核对结果。
 
 ## 四层无网格 HUD
 

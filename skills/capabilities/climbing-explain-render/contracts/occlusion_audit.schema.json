@@ -22,6 +22,18 @@
     "video_sha256": {"$ref": "#/$defs/sha256"},
     "wall_overlay_on_climber_px": {"type": "integer", "minimum": 0},
     "method": {"type": "string", "minLength": 1},
+    "runtime": {
+      "type": "object", "additionalProperties": false,
+      "required": ["python", "torch", "cuda", "requested_device", "actual_device"],
+      "properties": {
+        "python": {"type": "string", "minLength": 1},
+        "torch": {"type": "string", "minLength": 1},
+        "cuda": {"type": "boolean"},
+        "requested_device": {"type": "string", "minLength": 1},
+        "actual_device": {"type": "string", "minLength": 1},
+        "inactive_passthrough_frames": {"type": "integer", "minimum": 0}
+      }
+    },
     "construction": {"$ref": "#/$defs/construction"},
     "encoded": {"$ref": "#/$defs/encoded"},
     "decode": {"$ref": "#/$defs/decode"},

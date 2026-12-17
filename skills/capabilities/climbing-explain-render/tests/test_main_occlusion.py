@@ -63,6 +63,9 @@ class YOLO:
     def predict(self, frame, **kwargs):
         import os
         from types import SimpleNamespace
+        if os.environ.get("FAKE_PREDICT_LOG"):
+            with open(os.environ["FAKE_PREDICT_LOG"], "a", encoding="utf-8") as handle:
+                handle.write("predict\n")
         if os.environ.get("FAKE_NO_PERSON"):
             return [SimpleNamespace(masks=None, boxes=SimpleNamespace(xyxy=Tensor([]), conf=Tensor([])))]
         mask = (frame.min(axis=2) > 150).astype(np.float32)
@@ -139,8 +142,21 @@ class MainOcclusionCliTest(unittest.TestCase):
             sys.executable, str(SCRIPT), "main",
             "--video", str(self.video), "--overlay-plan", str(plan or self.overlay_plan),
             "--wall-frame", str(self.wall_frame), "--seg-weights", str(self.weights),
-            "--output", str(self.output), *extra_args,
+            "--seg-device", "cpu", "--output", str(self.output), *extra_args,
         ], capture_output=True, text=True, env=env, check=False)
+
+    def test_main_without_annotations_only_segments_audit_samples(self):
+        plan = self.root / "empty_plan.json"
+        plan.write_text(json.dumps({"schema": "climbing_boulder_overlay_plan_v1",
+                                    "route_id": "tiny", "src": "source", "clips": [], "warnings": []}),
+                        encoding="utf-8")
+        calls = self.root / "predict.log"
+        result = self.run_main({"FAKE_PREDICT_LOG": str(calls)}, plan=plan)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        audit = json.loads((self.output / "occlusion_audit.json").read_text(encoding="utf-8"))
+        self.assertEqual(audit["runtime"]["inactive_passthrough_frames"], 3)
+        self.assertEqual(len(calls.read_text(encoding="utf-8").splitlines()), 3)
+        self.assertEqual(audit["decode"]["frames"], 6)
 
     def test_main_bakes_only_wall_behind_climber_and_writes_measured_identity(self):
         result = self.run_main()
@@ -362,13 +378,16 @@ class CruxOcclusionCliTest(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def run_crux(self):
+    def run_crux(self, extra_env=None):
         env = dict(os.environ)
         env["PYTHONPATH"] = str(self.fake_modules) + os.pathsep + env.get("PYTHONPATH", "")
         env["PYTHONDONTWRITEBYTECODE"] = "1"
+        if extra_env:
+            env.update(extra_env)
         return subprocess.run([
             sys.executable, str(SCRIPT), "crux", "--segment", str(self.segment),
             "--wall-frame", str(self.wall), "--seg-weights", str(self.weights),
+            "--seg-device", "cpu",
         ], capture_output=True, text=True, env=env, check=False)
 
     def test_crux_writes_constructed_and_encoded_pixel_evidence(self):
@@ -398,6 +417,36 @@ class CruxOcclusionCliTest(unittest.TestCase):
         capture.release()
         self.assertTrue(ok)
         self.assertTrue(all(frame[800, 450].astype(int) > 130))
+
+    def test_crux_ready_guard_is_reused_without_another_segmentation(self):
+        fixture = json.loads((SKILL / "tests" / "fixtures" / "segment.valid.json")
+                             .read_text(encoding="utf-8"))
+        fixture["crux_id"] = self.segment.name
+        fixture["n_frames"] = 3
+        fixture["video"] = {"path": "final.mp4", "sha256": sha256(self.segment / "final.mp4"),
+                            "duration": 0.6, "width": 1080, "height": 1920, "fps": 5.0}
+        (self.segment / "meta.json").write_text(json.dumps(fixture), encoding="utf-8")
+        calls = self.root / "predict.log"
+        env = {"FAKE_PREDICT_LOG": str(calls)}
+
+        first = self.run_crux(env)
+        self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+        count = len(calls.read_text(encoding="utf-8").splitlines())
+        second = self.run_crux(env)
+
+        self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
+        self.assertTrue(json.loads(second.stdout)["reused"])
+        self.assertEqual(len(calls.read_text(encoding="utf-8").splitlines()), count)
+        audit = json.loads((self.segment / "occlusion_audit.json").read_text(encoding="utf-8"))
+        self.assertEqual(audit["runtime"]["requested_device"], "cpu")
+
+        isolated = subprocess.run([
+            sys.executable, "-S", str(SCRIPT), "crux", "--segment", str(self.segment),
+            "--wall-frame", str(self.wall), "--seg-weights", str(self.weights),
+            "--seg-device", "cpu",
+        ], capture_output=True, text=True, env=env, check=False)
+        self.assertEqual(isolated.returncode, 0, isolated.stdout + isolated.stderr)
+        self.assertTrue(json.loads(isolated.stdout)["reused"])
 
     def test_crux_rejects_missing_boulder_hud_data_instead_of_empty_success(self):
         (self.segment / "data.js").write_text(

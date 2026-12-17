@@ -42,6 +42,7 @@ schema 管字段形状，`flow_retime.py` 另管跨拍承诺：moment 必须递�
 - `beats.json`：本次实际使用的规范化分镜。
 - `meta.json`：通过 `contracts/segment.schema.json` 的 `climbing_explain_segment_v1`。
 - `retimed.mp4/index.html/data.js/narration_track.wav/gsap.min.js/meta.draft.json` 等是合成工作文件；它们不构成 ready 段，也不进章节计划。
+- `scripts/stage_cache.py` 是本技能的输入身份与输出字节缓存辅助；读线、retimed、Guard 的 `.cache.json` 只作复用依据，不替代 ready meta/audit。
 
 `--skip-ffmpeg` 只准备合成并写 meta.draft.json，绝不写 meta.json 冒充 ready。real 的 draft 另含 `reveal_gate`：它只记录输入/叠加门禁与 R；`source_colour=code_path_no_greyscale` 表示代码路径未套用 readline 灰度，`encoded_pixel_audit=not_run` 明确说明生成器没有对 final.mp4 做独立像素审计。
 
@@ -51,6 +52,7 @@ schema 管字段形状，`flow_retime.py` 另管跨拍承诺：moment 必须递�
 - `video` 固定六字段 `path/sha256/duration/width/height/fps`；path 只能是 final.mp4，1080×1920。
 - `beats=beats.json`；`tokens` 记录 tokens schema 与实际 tiles；`hyperframes.version` 是 check/render 实际共用版本。
 - `source_time_monotonic=true` 是生成器核实过的承诺，不是作者手写的声明；发现回退会拒绝写 meta。
+- `screen_reserved` 是供后续草稿 HUD 使用的屏幕占用区。boulder 必须显式记录；难度讲解传 `--hud-top 96`，给顶部章节条保留 `[0,0,1080,96]`，独立讲解段缺省为 `[]`。技术卡、药丸、原理条与文字标签不得进入保留区；难度入口同时核对 Guard 中的真实 HUD 矩形。
 - `n_frames` 是计划输出帧数，`segments[]` 记录输出区间、源区间、play/hold 与名义速度。
 - `citation` 来自 principle 或 review 的来源，不允许伪造书页；通用生物力学保持无页码。
 

@@ -18,6 +18,8 @@ from __future__ import annotations
 
 import argparse
 import gc
+import hashlib
+import json
 import os
 import sys
 import time
@@ -65,10 +67,8 @@ def nominal_fps(measured):
     that are genuinely different (NTSC 29.97, 23.5) are kept as measured.
     """
     measured = float(measured)
-    for common in COMMON_FPS:
-        if abs(measured - common) <= 0.05:
-            return float(common)
-    return measured
+    common = min(COMMON_FPS, key=lambda value: abs(measured - value))
+    return float(common) if abs(measured - common) <= 0.05 else measured
 
 
 def probe_video(video):
@@ -173,8 +173,57 @@ def iter_tracks(video, model_path, conf, iou, imgsz, device):
                           imgsz=imgsz, device=device, classes=[0], verbose=False)[0]
 
 
+def file_identity(path):
+    path = Path(path)
+    return {"path": os.path.abspath(str(path)),
+            "sha256": hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None}
+
+
+def cache_identity(video, out_path, model, conf, iou, imgsz, device, fps):
+    document = {
+        "video": file_identity(video), "model": file_identity(model),
+        "parameters": {"conf": conf, "iou": iou, "imgsz": imgsz, "device": str(device),
+                       "fps": fps, "output": os.path.abspath(str(out_path))},
+        "engines": {path.name: file_identity(path)["sha256"]
+                    for path in (Path(__file__), Path(poseio.__file__))},
+    }
+    raw = json.dumps(document, ensure_ascii=False, sort_keys=True,
+                     separators=(",", ":")).encode("utf-8")
+    document["fingerprint"] = hashlib.sha256(raw).hexdigest()
+    return document
+
+
+def cached_ledger(out_path, identity):
+    if identity["video"]["sha256"] is None:
+        return None
+    try:
+        out_path = Path(out_path)
+        cache = json.loads(out_path.with_suffix(".cache.json").read_text(encoding="utf-8"))
+        if (cache.get("schema") != "climbing_pose_extract_cache_v1"
+                or cache.get("fingerprint") != identity["fingerprint"]
+                or cache.get("output_sha256") != hashlib.sha256(out_path.read_bytes()).hexdigest()):
+            return None
+        meta, frames = poseio.read_ledger(out_path)
+        if meta["video"] != identity["video"]["path"]:
+            return None
+        return meta, frames
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
+
+
+def write_cache(out_path, identity):
+    path = Path(out_path).with_suffix(".cache.json")
+    temporary = path.with_name(".%s.%s.tmp" % (path.name, os.getpid()))
+    document = {"schema": "climbing_pose_extract_cache_v1",
+                "fingerprint": identity["fingerprint"],
+                "output_sha256": hashlib.sha256(Path(out_path).read_bytes()).hexdigest()}
+    temporary.write_text(json.dumps(document, ensure_ascii=False, indent=1) + "\n",
+                         encoding="utf-8", newline="\n")
+    os.replace(temporary, path)
+
+
 def extract(video, out_path, model, conf=DEFAULT_CONF, iou=DEFAULT_IOU,
-            imgsz=DEFAULT_IMGSZ, device=DEFAULT_DEVICE, fps=None):
+            imgsz=DEFAULT_IMGSZ, device=DEFAULT_DEVICE, fps=None, identity=None):
     """Run the tracker over `video` and write the ledger; returns (meta, frames).
 
     `fps` is the source frame rate when it is already known (the identity record
@@ -192,6 +241,8 @@ def extract(video, out_path, model, conf=DEFAULT_CONF, iou=DEFAULT_IOU,
         "device": str(device), "keypoints": list(poseio.KEYPOINT_NAMES),
     }
     poseio.write_jsonl(out_path, [meta, *frames])
+    identity = identity or cache_identity(source, out_path, model, conf, iou, imgsz, device, fps)
+    write_cache(out_path, identity)
     return meta, frames
 
 
@@ -227,12 +278,23 @@ def main(argv=None):
     ap.add_argument("--device", default=DEFAULT_DEVICE, help="GPU id or 'cpu'")
     ap.add_argument("--fps", type=float, default=None,
                     help="source frame rate when already probed (climbing-media-prep); default: measured")
+    ap.add_argument("--no-resume", action="store_true", help="ignore a matching complete ledger and track again")
     args = ap.parse_args(argv)
     if not args.model:
         ap.error(f"--model is required when env {ENV_WEIGHTS} is unset (point it at yolo11x-pose.pt)")
-    meta, frames = extract(args.video, args.out, args.model, args.conf, args.iou, args.imgsz,
-                           args.device, args.fps)
-    print(f"ledger: {args.out}")
+    source = resolve_source(args.video)
+    measured = probe_video(source)[0] if args.fps is None else args.fps
+    fps = nominal_fps(float(measured))
+    identity = cache_identity(source, args.out, args.model, args.conf, args.iou,
+                              args.imgsz, args.device, fps)
+    cached = None if args.no_resume else cached_ledger(args.out, identity)
+    if cached is not None:
+        meta, frames = cached
+        print(f"ledger reused: {args.out}")
+    else:
+        meta, frames = extract(source, args.out, args.model, args.conf, args.iou, args.imgsz,
+                               args.device, fps, identity=identity)
+        print(f"ledger: {args.out}")
     print(_summary(meta, frames))
 
 

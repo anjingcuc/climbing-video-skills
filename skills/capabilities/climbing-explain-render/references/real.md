@@ -49,6 +49,8 @@
 - motion 不受 R 限制：它是本句开始到当前的真实位移，小于阈值自动收起，不借白名单推断运动。
 - `label_placement.py` 是本技能复制来的本地模块：标签避开人物、所说明岩点、顶部面板、字幕带与其它标签；人物移入后才重放。
 - `boulder_audit.json` 有 errors 时在 ffmpeg 前失败，不出 index.html/data.js。通用生物力学不要求虚构页码。
+- 难度讲解的 boulder 精讲必须传 `--hud-top 96`，让顶部技术卡与章节条分离；独立讲解段默认 `0`。ready meta 的 `screen_reserved` 记录实际保留区，不能只靠各阶段各自避让。`zoom` 近景卡采用最宽 360 px 的左侧多行排版，为抬手等大幅动作留出净空；人物遮挡仍由最终逐帧掩码实测，不靠固定位置放行。
+- 源片、flow 时间映射、crop、scale 与生成器版本未变时，默认复用哈希有效的 `retimed.cache.json`；`--no-resume` 强制重算。HUD-only 变更仍须重跑 HF 与 crux Guard，不能把旧画面审计套到新画面。
 
 ## 口播与路径
 

@@ -149,6 +149,21 @@ class BuildDraftCliTest(unittest.TestCase):
         for (_, end), (next_start, _) in zip(spans, spans[1:]):
             self.assertLessEqual(end, next_start)
 
+    def test_laser_and_numbered_readline_use_the_source_caption_line(self):
+        for role in ("laser_readline", "numbered_readline"):
+            with self.subTest(role=role):
+                self.setUp()
+                self.plan["segments"][4]["role"] = role
+                self.save_plan()
+                result = self.build()
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                texts = self.texts(self.content())
+                readline = next(item for item in texts if item[0] == "回放这一下")
+                review = next(item for item in texts
+                              if item[0].replace("\n", "") == "做得好的是重心压得低")
+                self.assertAlmostEqual(readline[3], -0.8 + 345.6 / 960, places=5)
+                self.assertAlmostEqual(review[3], -0.8 + 38.4 / 960, places=5)
+
     def write_cues(self, extra):
         _support.write_json(self.root / "subs" / "cues.json",
                             _support.CUES + extra)

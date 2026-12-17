@@ -279,6 +279,29 @@ def readline_source(readline, project):
     return source, meta["mode"]
 
 
+def screen_layout_check(entry_id, meta, audit):
+    reserved = meta.get("screen_reserved")
+    if meta.get("style") != "boulder":
+        return {"segment": entry_id, "screen_reserved": reserved or [], "hud_windows": 0}
+    band = next((region for region in reserved or [] if region.get("id") == "chapter_hud"), None)
+    rect = band.get("rect") if band else None
+    if (not isinstance(rect, list) or len(rect) != 4 or rect[0] > 0 or rect[1] > 0
+            or rect[2] < hud.W or rect[3] < hud.BAND_H):
+        raise UpstreamError(
+            "难点 %s 缺少难度章节条的屏幕占用区：用 --hud-top %d 重渲染，再执行 crux Guard"
+            % (entry_id, hud.BAND_H))
+    windows = audit["construction"]["hud_windows"]
+    conflicts = []
+    for window in windows:
+        x0, y0, x1, y1 = window["rect"]
+        if min(x1, rect[2]) > max(x0, rect[0]) and min(y1, rect[3]) > max(y0, rect[1]):
+            conflicts.append(window["clip_id"])
+    if conflicts:
+        raise UpstreamError("难点 %s 的 HUD 与章节条相交：%s" % (entry_id, "、".join(conflicts)))
+    return {"segment": entry_id, "screen_reserved": reserved,
+            "hud_windows": len(windows), "chapter_band": [0, 0, hud.W, hud.BAND_H]}
+
+
 def crux_source(entry, project):
     source = described_source(entry, "explain", project)
     media_path = Path(source["media"]["path"]).resolve()
@@ -297,9 +320,9 @@ def crux_source(entry, project):
         raise UpstreamError("难点精讲段 meta 的 crux_id/video.path 与清单不一致：%s" % meta_path)
     if dict(meta["video"], path=str(media_path)) != source["media"]:
         raise UpstreamError("难点精讲段 meta 与媒体描述不一致：%s" % meta_path)
-    ready_occlusion_audit(segment / "occlusion_audit.json", "crux", actual_sha256,
-                          segment=entry["id"])
-    return source
+    audit = ready_occlusion_audit(segment / "occlusion_audit.json", "crux", actual_sha256,
+                                  segment=entry["id"])
+    return source, screen_layout_check(entry["id"], meta, audit)
 
 
 def assemble(direction, project):
@@ -311,8 +334,9 @@ def assemble(direction, project):
     if declared_mode is not None and declared_mode != readline_mode:
         raise DirectionError("读线清单 mode=%s 与 final.meta.json 的 mode=%s 冲突" %
                              (declared_mode, readline_mode))
-    explain_sources = [crux_source(entry, project)
+    explain_results = [crux_source(entry, project)
                        for entry in direction.get("explains", [])]
+    explain_sources = [result[0] for result in explain_results]
     sources = [source, readline_ready] + explain_sources
     source_map = {entry["id"]: entry for entry in sources}
 
@@ -360,11 +384,13 @@ def assemble(direction, project):
         plan["series"] = direction["series"]
     if "explain_subtitle_y" in direction:
         plan["explain_subtitle_y"] = direction["explain_subtitle_y"]
+    if explain_results:
+        plan["notes"] = {"screen_layout": [result[1] for result in explain_results]}
     annotations = annotation_overlay(body_segments, clips, source_map)
     if annotations:
         plan["overlays"] = [annotations]
     if compacted:
-        plan["notes"] = {"compacted_overlay_boundaries": compacted}
+        plan.setdefault("notes", {})["compacted_overlay_boundaries"] = compacted
 
     errors = schema_errors(plan, producer_schema(
         "climbing-jianying-draft", "chapter_plan_v1.schema.json"))

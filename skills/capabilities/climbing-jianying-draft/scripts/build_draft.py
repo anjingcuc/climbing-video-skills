@@ -372,22 +372,22 @@ def snap_breaths(segments, words_of):
 
 
 def place_captions(plan, project, clips, source_of):
-    """字幕从源片本地时间映射到成片时间，裁到所在段的边界；源片口播在
-    72% 线，讲解段口播在 explain_subtitle_y（默认 88% 线）。
+    """字幕从源片本地时间映射到成片时间，裁到所在段的边界；源片与读线口播在
+    72% 线，其它讲解段口播在 explain_subtitle_y（默认 88% 线）。
 
     字幕条自己在源片时间上就重叠的，同一条轨上放不下，报输入错误。"""
     placed = []
     for caption in plan.get("captions", []):
-        kind = source_of[caption["src"]]["kind"]
-        y = (audit_draft.SUBTITLE_LINE["source"] if kind == "source" else
-             float(plan.get("explain_subtitle_y",
-                            audit_draft.SUBTITLE_LINE["explain"])))
         path = audit_draft.resolve(caption["file"], project)
         what = "字幕（%s，%s）" % (caption["src"], caption["file"])
         for cue in load_cues(path, what):
             for clip in clips:
                 if clip["file_id"] != caption["src"]:
                     continue
+                y = (audit_draft.SUBTITLE_LINE["source"]
+                     if clip["kind"] == "source" or clip["role"].endswith("_readline")
+                     else float(plan.get("explain_subtitle_y",
+                                        audit_draft.SUBTITLE_LINE["explain"])))
                 source_in, source_out = clip["in"] / FPS, clip["out"] / FPS
                 start = max(cue["start"], source_in)
                 end = min(cue["end"], source_out)

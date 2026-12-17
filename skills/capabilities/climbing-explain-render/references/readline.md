@@ -18,7 +18,8 @@ python scripts/readline.py \
 - `--events` 是本技能的 `climbing_readline_events_v1`。每条实测事件包含 `hold_id/contact_order/display_t/x/y/source/evidence`；`contact_order` 复制对应 reveal 事件的 `order`，`display_t` 只描述展示时刻，`source/evidence` 记录观测来源与帧号或清单一类可追溯引用。事件按 `display_t` 不减排列，岩点不能重复，`contact_order` 必须与 reveal 一致。
 - 省略 `--events` 保留旧输入兼容：沿用历史 reveal 展示时序与 `legacy_reveal` source/evidence，但 `mode=numbered` 且不画激光，不再把接触时刻伪装成激光事件。新读线应显式传事件契约；空 `events` 表示零可用激光事件，使用 `contact_order` 来源并记录 `no_usable_laser_events`，与省略参数不同。
 - `--media` 的文件由智能体从 `assets/identity.json` 所选中记录的 `media` 原样提取。读线渲染后，再由 climbing-media-prep `probe` 生成 `work/readline.media.json`，供难度讲解清单引用。
-- `--start/--end` 是源片本地秒；reveal 接触时刻与展示 `display_t` 都必须落在窗口内。`--width` 是正偶数，高度按显示比例取偶数。输出只含这一段，不是整部成片。
+- `--start/--end` 是源片本地秒。完整 reveal 的集合、编号与接触事实在整条源片上校验；只有展示 `display_t` 必须落在渲染窗内，后续首次接触不再迫使读线多渲染 127 秒。numbered 回退只使用窗内首次接触，窗内没有接触时必须显式失败或提供实测展示事件；缺漏只统计本窗口 reveal。`--width` 是正偶数，高度按显示比例取偶数。输出只含这一段，不是整部成片。
+- 默认按 holds/reveal/events/media、start/end/width 和引擎版本复用 `final.cache.json`，同时核验 MP4/meta/audit 字节及 ready 契约；`--no-resume` 强制重算。复用不是跳过源片身份或编码像素门。
 - 脚本重新核对源片 sha256、显示尺寸与 fps。退出码 0 成功；2 输入、契约、解码、编码或 ffprobe 失败。缺点、重复点、交集外事件、非法或不连续接触编号、越界时刻、非有限坐标和乱序展示事件都在解码前拒绝，失败不写新的 MP4、meta 或 audit。
 
 ## 接触事实与展示事件
@@ -39,6 +40,6 @@ python scripts/readline.py \
 - `final.meta.json`（`climbing_readline_meta_v1`）：`media` 由 ffprobe 读取临时编码 MP4，`format.duration` 优先、视频流回退，path 改为正式输出；`duration_s=frames/fps` 只记录帧窗。另含 source、入出点、`frames/fps/size`、R/基线、`mode`、展示/缺漏事件与回退原因。
 - `final.audit.json`（`climbing_readline_audit_v1`）：显式记录同一 `mode/missing_events/fallback_reason`，以及 `passed=true` 和五门——基线等于 reveal、事件全在交集、编码帧数/fps 实测、旁线保持灰度、reveal 保持源色；`off_route_hold_ids` 留作复核清单。
 
-`off_route_kept_grey` 与 `reveal_kept_source_colour` 是真实像素检查，不是代码路径声明：重新解码输出 MP4 和源片，抽取首帧与首个展示事件后约 0.70 s 的帧，在腐蚀后的 GRIP mask 内测量；laser 模式排除当前激光圆盘，numbered 模式没有激光圆盘。旁线平均 HSV 饱和度须 ≤36；reveal 相对源片的中位逐通道绝对误差须 ≤28。两项都在 audit 记录 `sample_frames`（帧号与源片秒）、`method`（抽样和阈值）及逐点 `results`。事件后帧不存在、mask 被叠加物覆盖或阈值失败均退出 2，不写新的 MP4/meta/audit。
+`off_route_kept_grey` 与 `reveal_kept_source_colour` 是真实像素检查，不是代码路径声明：重新解码输出 MP4 和源片，抽取首帧与首个展示事件后约 0.70 s 的帧，在腐蚀后的 GRIP mask 内测量；laser 模式排除当前激光圆盘；两种模式都排除持续显示的序号牌，避免把有意标注误判为旁线保色或 reveal 变色。旁线平均 HSV 饱和度须 ≤36；reveal 相对源片的中位逐通道绝对误差须 ≤28。两项都在 audit 记录 `sample_frames`（帧号与源片秒）、`method`（抽样和阈值）及逐点 `results`。事件后帧不存在、mask 被叠加物覆盖或阈值失败均退出 2，不写新的 MP4/meta/audit。
 
 frames/fps 重新解码实测，duration_s 不用容器时长代替。难度清单引用 media-prep 对 final.mp4 再 probe 的六字段，与 meta.media 精确一致；mode 写入 `readline.mode`，numbered 不标 `laser_readline`。

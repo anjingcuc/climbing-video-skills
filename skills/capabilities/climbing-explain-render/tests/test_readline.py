@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import runpy
 
 import cv2
 import jsonschema
@@ -590,6 +591,65 @@ class ReadlineCliTests(unittest.TestCase):
                  SKILL / "contracts" / "readline_meta.schema.json")
         validate(self.out.with_suffix(".audit.json"),
                  SKILL / "contracts" / "readline_audit.schema.json")
+
+    def test_future_contacts_do_not_expand_the_delivered_laser_window(self):
+        self.use_two_hold_reveal()
+        reveal = json.loads(self.reveal_path.read_text(encoding="utf-8"))
+        reveal["events"][1]["t"] = 8.0
+        reveal["events"][1]["t_end"] = 8.4
+        write_json(self.reveal_path, reveal)
+        media = media_description(self.video)
+        media["duration"] = 10.0
+        write_json(self.media_path, media)
+        events_path = self.write_display_events([
+            {"hold_id": 1, "contact_order": 1, "display_t": 0.2,
+             "x": 50.0, "y": 80.0, "source": "manual_laser",
+             "evidence": {"frame": 1}},
+        ])
+
+        result = self.run_cli("--events", str(events_path), "--end", "1.2", "--width", "160")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        meta = json.loads(self.out.with_suffix(".meta.json").read_text(encoding="utf-8"))
+        self.assertEqual((meta["frames"], meta["end"]), (6, 1.2))
+        self.assertEqual(meta["missing_events"], [])
+        self.assertEqual([event["hold_id"] for event in meta["events"]], [1])
+
+    def test_unchanged_inputs_reuse_ready_outputs_and_corruption_is_rerendered(self):
+        first = self.run_cli("--width", "160")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        meta_before = self.out.with_suffix(".meta.json").read_bytes()
+
+        second = self.run_cli("--width", "160")
+
+        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertTrue(json.loads(second.stdout)["reused"])
+        self.assertEqual(self.out.with_suffix(".meta.json").read_bytes(), meta_before)
+        self.out.write_bytes(b"not-a-video")
+        third = self.run_cli("--width", "160")
+        self.assertEqual(third.returncode, 0, third.stderr)
+        self.assertNotIn("reused", json.loads(third.stdout))
+        self.assertTrue(self.out.with_suffix(".meta.json").is_file())
+
+    def test_highlight_uses_contour_not_bounding_rectangle(self):
+        sys.path.insert(0, str(SCRIPT.parent))
+        namespace = runpy.run_path(str(SCRIPT))
+        custom = {
+            "id": 9,
+            "bbox": [20.0, 50.0, 60.0, 90.0],
+            "outline_source": "pixels",
+            "contours": [[[20.0, 90.0], [20.0, 50.0], [60.0, 90.0]]],
+        }
+        asset = namespace["hold_asset"](custom, (160, 240), (160, 240))
+        frame = np.zeros((240, 160, 3), dtype=np.uint8)
+        source = np.zeros_like(frame)
+        namespace["highlight"](frame, source, asset,
+                               {"contact_order": 1}, 0.7, (160, 240))
+        self.assertLess(int(frame[50, 60].max()), 20,
+                        "bbox 右上角在轮廓外，不应被方形描边覆盖")
+        self.assertGreater(int(frame[89, 20, 0]), 150, "轮廓应落在岩点 bbox 内")
+        self.assertLess(int(frame[40, 0].max()), 20,
+                        "局部 mask 坐标不应泄漏到画布左上角")
 
 
 if __name__ == "__main__":

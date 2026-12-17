@@ -18,8 +18,10 @@ import subprocess
 import cv2
 import jsonschema
 import numpy as np
+from referencing import Registry, Resource
 
 from climber_occlusion import probe_video_meta
+import stage_cache
 
 
 META_SCHEMA = "climbing_readline_meta_v1"
@@ -28,6 +30,18 @@ AUDIT_SCHEMA = "climbing_readline_audit_v1"
 
 def load_json(path):
     return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def external_refs(document):
+    if isinstance(document, dict):
+        for key, value in document.items():
+            if key == "$ref" and isinstance(value, str) and not value.startswith("#"):
+                yield value
+            else:
+                yield from external_refs(value)
+    elif isinstance(document, list):
+        for value in document:
+            yield from external_refs(value)
 
 
 def validate_contract(document, producer, schema_name, label):
@@ -41,7 +55,22 @@ def validate_contract(document, producer, schema_name, label):
     if schema_path is None:
         raise ValueError("找不到 %s 的契约 schema %s" % (producer, schema_name))
     schema = load_json(schema_path)
-    errors = sorted(jsonschema.Draft202012Validator(schema).iter_errors(document),
+    resources = []
+    seen = set()
+
+    def register(path, document):
+        for ref in external_refs(document):
+            dependency = (path.parent / ref).resolve()
+            if dependency in seen:
+                continue
+            seen.add(dependency)
+            child = load_json(dependency)
+            resources.append((child["$id"], Resource.from_contents(child)))
+            register(dependency, child)
+
+    register(schema_path, schema)
+    registry = Registry().with_resources(resources)
+    errors = sorted(jsonschema.Draft202012Validator(schema, registry=registry).iter_errors(document),
                     key=lambda error: list(error.absolute_path))
     if errors:
         error = errors[0]
@@ -103,16 +132,17 @@ def validate_reveal(holds, reveal, media, start, end, width):
         if int(event["order"]) != expected_order:
             raise ValueError("读线事件 order 必须从 1 连续编号")
         t = float(event["t"])
-        if not math.isfinite(t) or t < start or t >= end:
-            raise ValueError("读线事件落在入出点之外: %s" % hold_id)
+        if not math.isfinite(t) or t < 0 or t >= float(media["duration"]):
+            raise ValueError("读线事件落在源片时长之外: %s" % hold_id)
         if previous_t is not None and t < previous_t:
             raise ValueError("读线事件必须按首次接触时间排序")
         previous_t = t
     return allowed, hold_map, events
 
 
-def prepare_display_events(document, reveal_events, start, end):
-    contact_by_hold = {int(event["hold_id"]): event for event in reveal_events}
+def prepare_display_events(document, reveal_events, start, end, all_reveal_events=None):
+    contact_by_hold = {int(event["hold_id"]): event
+                       for event in (all_reveal_events if all_reveal_events is not None else reveal_events)}
     if document is None:
         return "numbered", [{
             "hold_id": int(event["hold_id"]),
@@ -156,6 +186,8 @@ def prepare_display_events(document, reveal_events, start, end):
                 "reason": "no_laser_event"}
                for event in reveal_events if int(event["hold_id"]) not in seen]
     if not events:
+        if not reveal_events:
+            raise ValueError("读线窗口没有首次接触事件；请提供实测读线展示事件，或选择包含首次接触的窗口")
         reason = "no_usable_laser_events"
         return "numbered", [{
             "hold_id": int(event["hold_id"]),
@@ -240,6 +272,13 @@ def restore_colour(frame, source, asset):
     frame[y0:y1, x0:x1] = np.clip(roi, 0, 255).astype(np.uint8)
 
 
+def sequence_label_rect(asset, output_size):
+    x0, y0, x1, _ = asset["bbox"]
+    tx = x1 + 6 if x1 + 40 <= output_size[0] else max(4, x0 - 40)
+    ty = min(output_size[1] - 26, max(4, y0))
+    return tx, ty, tx + 34, ty + 22
+
+
 def highlight(frame, source, asset, event, dt, output_size):
     x0, y0, x1, y1 = asset["bbox"]
     alpha = min(1.0, max(0.0, dt / 0.30))
@@ -248,14 +287,14 @@ def highlight(frame, source, asset, event, dt, output_size):
     blend = (asset["soft"].astype(np.float32) / 255.0 * alpha * 0.35)[..., None]
     roi[:] = roi * (1.0 - blend) + np.clip(original + 12.0, 0, 255) * blend
     frame[y0:y1, x0:x1] = np.clip(roi, 0, 255).astype(np.uint8)
-    cv2.rectangle(frame, (x0, y0), (x1 - 1, y1 - 1), (245, 235, 180), 1, cv2.LINE_AA)
+    contours, _ = cv2.findContours(asset["mask"], cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    cv2.drawContours(frame[y0:y1, x0:x1], contours, -1, (245, 235, 180), 2, cv2.LINE_AA)
     if 0 <= dt <= 0.55:
         cx, cy = (x0 + x1) // 2, (y0 + y1) // 2
         cv2.circle(frame, (cx, cy), int(8 + dt * 60), (240, 225, 140), 1, cv2.LINE_AA)
     if dt >= 0.18:
         label = "%02d" % int(event["contact_order"])
-        tx = int(np.clip((x0 + x1) // 2 - 14, 30, output_size[0] - 58))
-        ty = y0 - 28 if y0 > 45 else min(output_size[1] - 30, y1 + 4)
+        tx, ty, _, _ = sequence_label_rect(asset, output_size)
         cv2.rectangle(frame, (tx, ty), (tx + 34, ty + 22), (9, 30, 44), -1)
         cv2.rectangle(frame, (tx, ty), (tx + 34, ty + 22), (220, 210, 112), 1)
         cv2.putText(frame, label, (tx + 4, ty + 16), cv2.FONT_HERSHEY_SIMPLEX,
@@ -295,6 +334,15 @@ def audit_encoded_pixels(encoded_path, source_path, start, start_frame, frame_co
                     ly = laser[1] * output_size[1] / source_size[1] - y0
                     yy, xx = np.indices(core.shape)
                     core[(xx - lx) ** 2 + (yy - ly) ** 2 <= 12.0 ** 2] = 0
+                for event in events:
+                    if start + index / fps - float(event["display_t"]) < 0.18:
+                        continue
+                    lx0, ly0, lx1, ly1 = sequence_label_rect(
+                        assets[int(event["hold_id"])], output_size)
+                    xa, ya = max(x0, lx0), max(y0, ly0)
+                    xb, yb = min(x0 + core.shape[1], lx1), min(y0 + core.shape[0], ly1)
+                    if xb > xa and yb > ya:
+                        core[ya - y0:yb - y0, xa - x0:xb - x0] = 0
                 if not np.any(core):
                     raise RuntimeError("编码后像素审计的岩点 mask 被叠加物完全覆盖")
                 return core
@@ -325,13 +373,35 @@ def audit_encoded_pixels(encoded_path, source_path, start, start_frame, frame_co
     if bad_grey or bad_colour:
         raise RuntimeError("编码后像素审计失败: 旁线灰度=%s, reveal保色=%s" % (
             bad_grey[:3], bad_colour[:3]))
-    overlay_exclusion = ("excluding the active laser disk" if mode == "laser"
-                         else "numbered mode without a laser disk")
+    overlay_exclusion = ("excluding the active laser disk and persistent sequence labels"
+                         if mode == "laser" else "excluding persistent sequence labels")
     method = ("encoded MP4 decode + source decode; first frame and first-display-event +0.70s frame; "
               "eroded GRIP masks %s; off-route mean HSV saturation <= 36; "
               "reveal median per-channel absolute error <= 28" % overlay_exclusion)
     return {"sample_frames": samples, "method": method,
             "off_route_results": off_route_results, "reveal_results": reveal_results}
+
+
+def cached_render(out, fingerprint):
+    cache_path = out.with_suffix(".cache.json")
+    if stage_cache.load_valid(cache_path, fingerprint) is None:
+        return None
+    try:
+        meta = load_json(out.with_suffix(".meta.json"))
+        audit = load_json(out.with_suffix(".audit.json"))
+        validate_contract(meta, "climbing-explain-render", "readline_meta.schema.json", "读线 meta")
+        validate_contract(audit, "climbing-explain-render", "readline_audit.schema.json", "读线审计")
+        if audit.get("passed") is not True or audit.get("mode") != meta.get("mode"):
+            return None
+        if meta["media"]["path"] != str(out) or meta["media"]["sha256"] != sha256_file(out):
+            return None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return {"out": str(out), "meta": str(out.with_suffix(".meta.json")),
+            "audit": str(out.with_suffix(".audit.json")),
+            "frames": meta["frames"], "fps": meta["fps"],
+            "reveal": len(meta["reveal_hold_ids"]), "events": len(meta["events"]),
+            "reused": True}
 
 
 def render(args):
@@ -341,24 +411,39 @@ def render(args):
     validate_contract(media, "climbing-media-prep", "media_description.schema.json", "媒体描述")
     validate_contract(holds, "climbing-grip-contact", "holds.schema.json", "holds")
     validate_contract(reveal, "climbing-grip-contact", "reveal.schema.json", "reveal")
-    allowed, hold_map, contact_events = validate_reveal(
+    allowed, hold_map, all_contact_events = validate_reveal(
         holds, reveal, media, args.start, args.end, args.width)
+    contact_events = [event for event in all_contact_events
+                      if args.start <= float(event["t"]) < args.end]
     display_document = load_json(args.events) if args.events is not None else None
     if display_document is not None:
         validate_contract(display_document, "climbing-explain-render",
                           "readline_events.schema.json", "读线展示事件")
     mode, events, missing_events, fallback_reason = prepare_display_events(
-        display_document, contact_events, args.start, args.end)
+        display_document, contact_events, args.start, args.end,
+        all_reveal_events=all_contact_events)
     source_path = Path(media["path"])
     if not source_path.is_file():
         raise ValueError("媒体描述指向的源片不存在: %s" % source_path)
     if sha256_file(source_path) != media["sha256"]:
         raise ValueError("源片 sha256 与媒体描述不符")
+    out = args.out.resolve()
+    inputs = {"holds": args.holds, "reveal": args.reveal, "media": args.media}
+    if args.events is not None:
+        inputs["events"] = args.events
+    identity = stage_cache.fingerprint(
+        inputs, {"start": args.start, "end": args.end, "width": args.width,
+                 "output": str(out)},
+        {"readline": __file__, "media": Path(__file__).with_name("climber_occlusion.py"),
+         "cache": stage_cache.__file__})
+    if not args.no_resume:
+        cached = cached_render(out, identity)
+        if cached is not None:
+            return cached
 
     capture = cv2.VideoCapture(str(source_path))
     process = None
     temporary = []
-    out = args.out.resolve()
     temp_video = out.with_name(".%s.%s.tmp.mp4" % (out.stem, os.getpid()))
     try:
         src_w = int(capture.get(cv2.CAP_PROP_FRAME_WIDTH))
@@ -393,7 +478,7 @@ def render(args):
         command += [
             "-i", str(source_path), "-map", "0:v:0", "-map", "1:a:0?",
             "-frames:v", str(frame_count), "-t", "%.8f" % (frame_count / fps),
-            "-c:v", "libx264", "-preset", "fast", "-crf", "18",
+            "-c:v", "libx264", "-preset", "fast", "-crf", "12",
             "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
             "-movflags", "+faststart", str(temp_video),
         ]
@@ -488,6 +573,8 @@ def render(args):
         os.replace(temp_video, out)
         os.replace(temp_meta, out.with_suffix(".meta.json"))
         os.replace(temp_audit, out.with_suffix(".audit.json"))
+        stage_cache.write(out.with_suffix(".cache.json"), identity,
+                          [out, out.with_suffix(".meta.json"), out.with_suffix(".audit.json")])
         return {"out": str(out), "meta": str(out.with_suffix(".meta.json")),
                 "audit": str(out.with_suffix(".audit.json")),
                 "frames": actual_frames, "fps": actual_fps,
@@ -517,6 +604,7 @@ def build_parser():
     parser.add_argument("--width", type=int, default=1080)
     parser.add_argument("--ffmpeg", default="ffmpeg")
     parser.add_argument("--ffprobe", default="ffprobe")
+    parser.add_argument("--no-resume", action="store_true", help="忽略匹配的内容缓存，重新渲染")
     return parser
 
 

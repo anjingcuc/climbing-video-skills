@@ -12,6 +12,7 @@ description: 难度/顶绳线路的零转码剪映草稿：默认从激光或编
 - 固定机位、单条难度 / 顶绳线路与项目内本地副本；抱石走 climbing-boulder-explainer。
 - 接入读线前读 [references/readline.md](references/readline.md)；写难度清单或调整 HUD 前读 [references/blueprint-hud.md](references/blueprint-hud.md)。
 - 引擎、字体与草稿库使用显式参数或运行工作区环境；脚本字段以其契约和 `--help` 为准。
+- 每批先看 `scripts/project_status.py <项目>` 的小状态；连续执行、复用与禁止 `sleep` 轮询读 [references/execution.md](references/execution.md)。
 
 ## 步骤
 
@@ -19,7 +20,7 @@ description: 难度/顶绳线路的零转码剪映草稿：默认从激光或编
 2. **岩点与 reveal**：调 grip-contact 完成 holds → contacts → reveal → check。判据：检查通过，`reveal_hold_ids` 非空。
 3. **读线段**：调 explain-render，显式传 `climbing_readline_events_v1`；再用 media-prep 探测读线 MP4。事件、laser/numbered 与灰度规则读 references/readline。判据：meta/audit 通过，模式与缺漏明确，编码实测和像素门通过。
 4. **边爬边讲**：需要标注时按 boulder 契约生成双层 overlay_plan，调 explain-render 的公共 `main`，再把派生 `media.json` 与 HUD-only 计划写入难度清单；原片字幕时间轴不变。交接读 references/blueprint-hud。判据：派生 SHA-256、实测审计通过，标注只落 main。
-5. **可选难点精讲**：调 crux-breakdown 完成确认、口播、段计划与真实渲染；每段只讲 `t_peak` 的一个核心技术主题及直接力学条件，不展开下一动作。随后执行 `climber_occlusion.py crux` 并做编码后抽帧；规则读它的 direction。判据：写稿与最终画面复核通过，只消费 ready 段。
+5. **可选难点精讲**：调 crux-breakdown 完成确认、口播、段计划与真实渲染；每段只讲 `t_peak` 的一个核心技术主题及直接力学条件，不展开下一动作。boulder 渲染传 `--hud-top 96` 避开章节条。随后执行 `climber_occlusion.py crux` 并做编码后抽帧；规则读它的 direction。判据：写稿与最终画面复核通过，只消费 ready 段。
 6. **计划与装配**：写 `draft/difficulty.json`，用 `scripts/build_plan.py` 生成计划与 HUD，交 jianying-draft 审计、build、staging 审计与安装。判据：读线为首章，时间线不重不漏，审计全过。
 7. **人工验收**：请用户在剪映拖查读线、切点、字幕、难点与进度条，由用户导出。判据：GUI 内容与可编辑性经用户确认。
 
