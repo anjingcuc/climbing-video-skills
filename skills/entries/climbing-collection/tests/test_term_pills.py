@@ -85,6 +85,12 @@ class PillProject(unittest.TestCase):
         validate(plan, schema("climbing-jianying-draft", "chapter_plan_v1.schema.json"))
         return result, plan
 
+    def pills_of(self, plan):
+        return self.track(plan, "term-pills")
+
+    def notes_of(self, plan):
+        return plan["notes"]["pills"]["black-v3"]
+
 
 class PillProductTests(PillProject):
     """声明了 hud.pills，三份产物就按生产者契约核对：缺失、读不了退出码 2；对不上退出码 1（清单不合规）；都不写 plan。"""
@@ -190,16 +196,6 @@ class PillSelectionTests(PillProject):
     """只取术语节的命中、同一术语只出首次、每条线路不超过 8 枚、从词首显示到所在字幕条结束且不短于 1.2 s；
     保留区间按药丸窗切成子段（_p），每枚药丸按子段铺在一轨 term-pills 上。"""
 
-    def pills_of(self, plan):
-        return self.track(plan, "term-pills")
-
-    def notes_of(self, plan):
-        return plan["notes"]["pills"]["black-v3"]
-
-    def images(self, plan):
-        """每枚药丸的 (术语, 图片路径)：按图片里的字认不出来，按 notes 的顺序与片段一一对应。"""
-        return [(pill["term"], pill["image"]) for pill in self.notes_of(plan)["kept"]]
-
     def test_pills_come_from_the_term_section_first_occurrence_only_and_bind_their_sub_segments(self):
         """7 处命中里只有术语节的首次出药丸：挂脚（第二处不出）、换脚、勾脚；Tiffany 是专名、V3 是项目词、
         贴墙的命中没有分节。保留区间按三枚药丸的窗切成七段 _p01…_p07，每枚药丸铺在自己的子段上；
@@ -223,6 +219,11 @@ class PillSelectionTests(PillProject):
             self.assertEqual(sha256_file(path), clip["image"]["sha256"])
             with Image.open(path) as image:
                 self.assertEqual((image.width, image.height), (1080, 1920))
+                # 全画布透明底：只有药丸盒子处不透明，四角都是透明的（靠恒等变换落位）
+                self.assertEqual(image.mode, "RGBA")
+                self.assertEqual([image.getpixel(point)[3] for point in
+                                  ((0, 0), (1079, 0), (0, 1919), (1079, 1919), (540, 960))], [0] * 5)
+                self.assertEqual(bright_pixels(image, (48, 120, 300, 190)) > 0, True)
         self.assertEqual(result.stdout.count("presnap:"), 0)
         self.assertIn("pills: %s 命中 7 处：术语 4、专名 1、项目 1、未分节 1；铺 3 枚" % WHERE, result.stdout)
         self.assertNotIn("不铺", result.stdout)
@@ -236,7 +237,8 @@ class PillSelectionTests(PillProject):
             "terms": str(self.root / TERMS), "terms_sha256": sha256_file(self.root / TERMS),
             "cues": str(self.root / CUES), "cues_sha256": sha256_file(self.root / CUES),
             "biomech": str(self.root / BIOMECH), "biomech_sha256": sha256_file(self.root / BIOMECH),
-            "kept": [{"term": term, "start": start, "end": end, "slot": "top-left", "image": images[index]}
+            "kept": [{"term": term, "start": start, "end": end, "slot": "top-left",
+                      "occupied": {"top-left": 0.0, "bottom-right": 0.0}, "image": images[index]}
                      for index, (term, start, end) in enumerate(self.PILLS)],
             "dropped": []})
         for kept, image in zip(self.notes_of(plan)["kept"], plan["overlays"][0]["clips"]):
@@ -376,6 +378,104 @@ class PillSelectionTests(PillProject):
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
         self.assertIn("环境变量 CLIMBING_CARD_FONT 指的字体文件不存在", result.stdout)
         self.assertFalse(self.project["plan_path"].exists())
+
+
+class PillSlotTests(PillProject):
+    """药丸默认在章节牌之下的槽位；攀爬者躯干在窗口里过半时间经过那里，就退到字幕带上方右侧；两处都被占就不铺。
+    躯干取自生物力学摘要每帧的肩、髋与重心（源片显示像素，按源片的 fit 映射到画布）。"""
+
+    # 躯干框（源片 2160×3840 的显示像素，contain 缩到画布要 ÷2）
+    IN_TOP_LEFT = (200.0, 300.0, 400.0, 320.0)            # 画布 (100,150)–(200,160)：章节牌之下的槽位里
+    IN_BOTTOM_RIGHT = (1700.0, 3180.0, 1900.0, 3200.0)    # 画布 (850,1590)–(950,1600)：字幕带之上的槽位里
+    IN_BOTH = (200.0, 300.0, 1900.0, 3200.0)              # 一大块躯干，两个槽位都在里面
+
+    def kept_of(self, plan):
+        return self.notes_of(plan)["kept"]
+
+    def slot_boxes(self, plan, term):
+        """按 notes 里这枚药丸的图片路径打开 PNG，返回两个槽位盒子里的亮像素数。"""
+        image = next(pill["image"] for pill in self.kept_of(plan) if pill["term"] == term)
+        with Image.open(image["path"]) as opened:
+            top = bright_pixels(opened, (48, 120, 300, 190))
+            bottom = bright_pixels(opened, (700, 1540, 1032, 1624))
+        return top, bottom
+
+    def test_a_torso_away_from_both_slots_leaves_the_pill_under_the_bar(self):
+        """躯干全程在画面左下角：药丸留在章节牌之下，两个槽位的占用都记 0。"""
+        _, plan = self.build_ok(self.pill_list())
+        self.assertEqual([(pill["slot"], pill["occupied"]) for pill in self.kept_of(plan)],
+                         [("top-left", {"top-left": 0.0, "bottom-right": 0.0})] * 3)
+        for term in ("挂脚", "换脚", "勾脚"):
+            top, bottom = self.slot_boxes(plan, term)
+            self.assertGreater(top, 0, term)       # 字写在章节牌之下的槽位里
+            self.assertEqual(bottom, 0, term)      # 字幕带之上什么都没有
+
+    def test_the_pill_moves_above_the_subtitles_when_the_torso_passes_the_slot_for_most_of_its_window(self):
+        """挂脚的窗口 8.0–9.4 s 里躯干有 0.8 s（过半）在章节牌之下的槽位：退到字幕带上方右侧——图里的字在右下，
+        左上没有；正好一半（0.7 s）不算占，照旧在左上。"""
+        write_biomech(self.root / BIOMECH, self.media["duration"], spans=[(8.0, 8.8, self.IN_TOP_LEFT)])
+        _, plan = self.build_ok(self.pill_list())
+        self.assertEqual([(pill["term"], pill["slot"]) for pill in self.kept_of(plan)],
+                         [("挂脚", "bottom-right"), ("换脚", "top-left"), ("勾脚", "top-left")])
+        self.assertEqual(self.kept_of(plan)[0]["occupied"], {"top-left": 0.57, "bottom-right": 0.0})
+        top, bottom = self.slot_boxes(plan, "挂脚")
+        self.assertEqual(top, 0)
+        self.assertGreater(bottom, 0)
+
+        write_biomech(self.root / BIOMECH, self.media["duration"], spans=[(8.0, 8.7, self.IN_TOP_LEFT)])
+        _, plan = self.build_ok(self.pill_list())
+        self.assertEqual([(pill["term"], pill["slot"], pill["occupied"]["top-left"]) for pill in self.kept_of(plan)][0],
+                         ("挂脚", "top-left", 0.5))
+
+    def test_the_pill_is_dropped_when_both_slots_are_occupied_for_most_of_its_window(self):
+        """一大块躯干压着两个槽位：挂脚没地方放，不铺它并说出两个槽位各占了多少；它的窗不再切子段。"""
+        write_biomech(self.root / BIOMECH, self.media["duration"], spans=[(8.0, 9.4, self.IN_BOTH)])
+        result, plan = self.build_ok(self.pill_list())
+        self.assertEqual([(pill["term"], pill["slot"]) for pill in self.kept_of(plan)],
+                         [("换脚", "top-left"), ("勾脚", "top-left")])
+        self.assertEqual(self.notes_of(plan)["dropped"], [{
+            "term": "挂脚", "start": 8.0, "why": "slot",
+            "reason": "两个槽位都被躯干占着（章节牌之下 100%、字幕带之上 100%），没有地方放"}])
+        self.assertIn("pills: %s 「挂脚」8.00 s 起，两个槽位都被躯干占着（章节牌之下 100%%、字幕带之上 100%%），"
+                      "没有地方放，不铺它" % WHERE, result.stdout)
+        self.assertIn("pills: %s 命中 7 处：术语 4、专名 1、项目 1、未分节 1；铺 2 枚" % WHERE, result.stdout)
+        self.assertEqual(self.segments(plan)[:3], [
+            ("black-v3_c01_p01", "boulder", 5.55, 10.0, "main"),
+            ("black-v3_c01_p02", "boulder", 10.0, 12.0, "main"),
+            ("black-v3_c01_p03", "boulder", 12.0, 20.0, "main")])
+        self.assertEqual([clip[1] for clip in self.pills_of(plan)],
+                         ["black-v3_c01_p02", "black-v3_c01_p04"])
+
+    def test_frames_without_a_pose_do_not_count_as_occupied_and_uncovered_time_is_reported(self):
+        """窗口里没有姿态的帧不算占着；生物力学摘要没覆盖到的那段窗口按没遮挡算，并在 stdout 说一声。"""
+        write_biomech(self.root / BIOMECH, self.media["duration"], spans=[(8.0, 9.0, None)])
+        result, plan = self.build_ok(self.pill_list())
+        self.assertEqual(self.kept_of(plan)[0]["slot"], "top-left")
+        self.assertNotIn("只覆盖", result.stdout)
+
+        write_biomech(self.root / BIOMECH, 8.5, spans=[(8.0, 8.4, self.IN_TOP_LEFT)])
+        result, plan = self.build_ok(self.pill_list())
+        # 8.0–8.4 s 在槽位里（0.4 s）、8.4–8.5 s 躯干离开、9.4 之前的其余时间没有帧：窗口 1.4 s 里占 0.29，不动
+        self.assertEqual(self.kept_of(plan)[0]["slot"], "top-left")
+        self.assertIn("pills: %s 「挂脚」的窗口 8.00–9.40 s 里生物力学摘要只覆盖 0.50 s，没覆盖的时刻按没遮挡算"
+                      % WHERE, result.stdout)
+
+    def test_the_torso_is_mapped_through_the_source_fit(self):
+        """躯干坐标是源片的显示像素：横屏源 contain 时上下留黑，躯干在源片顶部够不到画布顶部的槽位；
+        fill 并把锚点放在中心时画面放大，源片顶部的躯干落进章节牌之下的槽位，药丸退到右下。映射与装配器写片段变换同一口径。"""
+        landscape = {"duration": 90.0, "width": 3840, "height": 2160, "fps": 30.0}
+        records = read_json(self.project["identity_path"])
+        records[0]["media"] = dict(landscape, path=records[0]["media"]["path"],
+                                   sha256=records[0]["media"]["sha256"])
+        write_json(self.project["identity_path"], records)
+        # 源片 (1380,140)–(1480,190)：fill（k=0.28125，s=3.16，锚点在中心）后是画布 (60,124)–(149,169)
+        write_biomech(self.root / BIOMECH, 90.0, spans=[(8.0, 9.4, (1380.0, 140.0, 1480.0, 190.0))])
+        _, plan = self.build_ok(self.pill_list())
+        self.assertEqual(self.kept_of(plan)[0]["slot"], "top-left")           # contain：躯干在画布 y≈696
+        collection = self.pill_list()
+        collection["sources"][0]["fit"] = {"mode": "fill", "anchor": [1920, 1080]}
+        _, plan = self.build_ok(collection)
+        self.assertEqual([(pill["term"], pill["slot"]) for pill in self.kept_of(plan)][0], ("挂脚", "bottom-right"))
 
 
 if __name__ == "__main__":

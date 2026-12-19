@@ -422,26 +422,33 @@ def write_terms(subs: Path, hits) -> dict:
 
 def write_biomech(path: Path, duration: float, spans=(), default=AWAY_TORSO, fps: float = 10.0) -> dict:
     """climbing-pose-tracking 的 biomech.json（climbing_biomech_v1）：每 1/fps 秒一帧，帧的躯干是肩、髋四角
-    (x0, y0, x1, y1)（源片显示像素），默认在 default；spans 是 (t0, t1, (x0, y0, x1, y1))，窗口内的帧用那个框。
-    形状照 pose-tracking 的合规夹具 biomech.good.json 改写。"""
+    (x0, y0, x1, y1)（源片显示像素），默认在 default；spans 是 (t0, t1, (x0, y0, x1, y1))，窗口内的帧用那个框，
+    框给 None 表示那几帧没有姿态。形状照 pose-tracking 的合规夹具 biomech.good.json 改写。"""
     def frame(index, box):
-        x0, y0, x1, y1 = box
+        pose = box is not None
+        x0, y0, x1, y1 = box if pose else (0.0, 0.0, 0.0, 0.0)
         kpts = [None] * 17
-        kpts[5], kpts[6], kpts[11], kpts[12] = [x0, y0], [x1, y0], [x0, y1], [x1, y1]
-        return {"i": index, "t": round(index / fps, 3), "kpts": kpts, "angles": {},
-                "leg_ext": {"l": None, "r": None}, "com": [(x0 + x1) / 2, (y0 + y1) / 2], "com_speed": 0.0,
-                "limbs": {limb: {"xy": None, "speed": None} for limb in ("lh", "rh", "lf", "rf")},
-                "support": {limb: False for limb in ("lh", "rh", "lf", "rf")}, "n_support": 0,
-                "climbing": True, "state": "three_point", "state_since": 0.0, "support_poly": None,
+        if pose:
+            kpts[5], kpts[6], kpts[11], kpts[12] = [x0, y0], [x1, y0], [x0, y1], [x1, y1]
+        limbs = ("lh", "rh", "lf", "rf")
+        return {"i": index, "t": round(index / fps, 3), "kpts": kpts if pose else None, "angles": {},
+                "leg_ext": {"l": None, "r": None},
+                "com": [(x0 + x1) / 2, (y0 + y1) / 2] if pose else None,
+                "com_speed": 0.0 if pose else None,
+                "limbs": {limb: {"xy": None, "speed": None} for limb in limbs},
+                "support": {limb: False for limb in limbs}, "n_support": 0,
+                "climbing": pose, "state": "three_point" if pose else None,
+                "state_since": 0.0 if pose else None, "support_poly": None,
                 "com_in_support": None, "support_margin": None, "barn_door": None}
 
     def torso_at(t):
         return next((box for start, end, box in spans if start <= t < end), default)
 
     frames = [frame(index, torso_at(round(index / fps, 3))) for index in range(int(duration * fps))]
+    posed = sum(frame["com"] is not None for frame in frames)
     doc = read_json(BIO_FIXTURE)
     doc.update({"fps": fps, "n_frames": len(frames), "frames": frames, "events": []})
     doc["stats"].update({"fps": fps, "n_frames": len(frames), "duration_s": duration,
-                         "pose_frames": len(frames), "pose_rate": 1.0, "climbing_s": duration})
+                         "pose_frames": posed, "pose_rate": posed / len(frames), "climbing_s": duration})
     doc["stats"]["state_s"].update({"three_point": duration, "idle": 0.0, "no_support": 0.0})
     return write_json(Path(path), doc)
