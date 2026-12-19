@@ -892,6 +892,30 @@ def hud_annotations(collection, derived, project):
     return annotations
 
 
+def hook_overlap_notes(collection, annotations, derived):
+    """从派生主片截取的钩子压着某条线路的标注窗 → 提示行（不拒绝，退出码不变）。
+
+    墙面层已烘进派生主片，钩子从它截取时躲不开：压着标注窗的那几秒预告会带着箭头 / 岩点高亮播出。
+    钩子按时间线段 id（hook_01…）点名，说清压的是哪条线路的哪个窗口、重叠多少。
+    """
+    lines = []
+    for index, hook in enumerate((collection.get("opening") or {}).get("hooks", []), 1):
+        if hook["source"] not in derived:
+            continue
+        for route_id, marked in annotations.items():
+            for clip in marked["plan"]["clips"]:
+                if clip["src"] != hook["source"]:
+                    continue
+                overlap_start, overlap_end = max(hook["in"], clip["t0"]), min(hook["out"], clip["t1"])
+                if overlap_end - overlap_start > 1e-9:
+                    lines.append("hooks: hook_%02d（%s %.2f–%.2f s）压着 %s 的标注窗 %s（%.2f–%.2f s），重叠 %.2f–%.2f s"
+                                 " 共 %.2f s——钩子取自派生主片，墙面层已烘进画面，这段预告会带着箭头 / 岩点高亮播出；"
+                                 "要干净的钩子，换一个不压标注窗的窗口"
+                                 % (index, hook["source"], hook["in"], hook["out"], route_id, clip["id"],
+                                    clip["t0"], clip["t1"], overlap_start, overlap_end, overlap_end - overlap_start))
+    return lines
+
+
 # ---------------------------------------------------------------- 术语药丸
 
 # 术语高亮与字幕条归 climbing-transcribe（同一次 recut 出的），生物力学摘要归 climbing-pose-tracking：帧里的躯干
@@ -1733,6 +1757,7 @@ def main(argv=None):
         if problems:
             raise ListError("\n".join(problems))
         annotations = hud_annotations(collection, derived, project)
+        hook_notes = hook_overlap_notes(collection, annotations, derived)
         pills = hud_pills(collection, entries, project)
         snaps, notes = presnap(collection, entries, cards)
         # 药丸的窗口要落在预吸附之后的保留区间内，所以先吸附再选药丸
@@ -1746,7 +1771,7 @@ def main(argv=None):
             print(line)
         print("合集清单不合规，未写计划")
         return 1
-    notes = notes + badge_notes + colour_notes
+    notes = notes + badge_notes + colour_notes + hook_notes
     progress = (None if not hud and not annotations and not drawn
                 else {"pieces": pieces, "hud": hud, "colours": colours, "annotations": annotations,
                       "pills": drawn})

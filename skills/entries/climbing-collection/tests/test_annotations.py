@@ -186,6 +186,20 @@ class AnnotationSegmentTests(AnnotationProject):
         self.assertEqual([clip[1] for clip in self.track(plan, "annotations")],
                          ["black-v3_c01_a02", "black-v3_c01_a04", "black-v3_c01_a06"])
 
+    def test_a_hook_over_an_annotation_window_of_a_derived_film_warns_about_the_baked_wall_layer(self):
+        """钩子取自派生主片、窗口压着这条线路的标注窗（7.0–9.5 s 压着 8.0–9.2 s 的 boulder_000）：墙面层
+        已烘进画面，这段预告会带着箭头播出——stdout 点名钩子、标注窗与重叠，退出码不变，plan 照出；
+        不压标注窗的钩子不提。"""
+        collection = self.annotated_list()
+        collection["opening"] = {"hooks": [
+            {"source": "boulder", "in": 7.0, "out": 9.5}, {"source": "boulder", "in": 25.0, "out": 27.0}]}
+        result, plan = self.build_ok(collection)
+        self.assertEqual([segment["id"] for segment in plan["segments"]][:2], ["hook_01", "hook_02"])
+        self.assertIn("hooks: hook_01（boulder 7.00–9.50 s）压着 black-v3 的标注窗 boulder_000（8.00–9.20 s），"
+                      "重叠 8.00–9.20 s 共 1.20 s——钩子取自派生主片，墙面层已烘进画面，这段预告会带着"
+                      "箭头 / 岩点高亮播出；要干净的钩子，换一个不压标注窗的窗口", result.stdout)
+        self.assertEqual(result.stdout.count("hooks:"), 1)
+
     def test_the_card_stays_first_and_the_annotations_track_sits_under_the_bar(self):
         """--cards：图卡仍是章首一段；annotations 一轨在进度条四层之下。"""
         write_card(self.root / "draft" / "cards" / "card_black-v3.png")

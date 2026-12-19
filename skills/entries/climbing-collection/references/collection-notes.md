@@ -49,7 +49,7 @@
 - **清单里怎么写**：`sources[].media` 指向 Guard 产物目录里的 `media.json`（如 `derived/main/media.json`）。`build_plan.py` 按内容识别——文件是 JSON 文档就是 Guard 的媒体描述，不看后缀；不是 JSON 就必须是身份记录里的本地副本（`match: true`），与从前一样。
 - **核对什么**：媒体描述按 climbing-media-prep 的契约查形状（六字段）；描述所指的派生主片必须存在，sha256 等于描述；同一目录的 `occlusion_audit.json` 按 climbing-explain-render 的契约查形状，再核对 `mode` 为 `main`、`passed` 为 `true`、`decode.complete` 为 `true`、`video_sha256` 等于派生主片的实际字节。不拿源片的身份记录冒充派生媒体身份。
 - **退出码**：描述、派生主片或审计缺失、读不了 → 2；哈希、模式、契约形状对不上 → 1（清单不合规，逐条列出）；都不写 plan。
-- **进 plan 后**：源条目里原样内嵌这份媒体描述（`path` 是绝对路径）；`fit`、字幕目录、钩子与保留区间的写法与本地副本完全一样——钩子从同一份派生主片截取，同画幅、不叠 HUD（墙面层在片里，HUD 只按线路的子段铺）。
+- **进 plan 后**：源条目里原样内嵌这份媒体描述（`path` 是绝对路径）；`fit`、字幕目录、钩子与保留区间的写法与本地副本完全一样——钩子从同一份派生主片截取，同画幅、不叠 HUD（墙面层在片里，HUD 只按线路的子段铺）。钩子窗口压着某条线路的标注窗时，stdout 的 `hooks:` 行点名钩子、窗口与重叠：墙面层躲不开，这几秒预告会带着箭头 / 岩点高亮播出；要干净的钩子就换一个不压标注窗的窗口（只是提示，退出码不变）。
 - **怎么出**：`climber_occlusion.py main --video <本地副本> --overlay-plan <叠加图层计划> --wall-frame <空墙帧> --seg-weights … --output <项目>/derived/main/`，命令、门禁与审计字段见 climbing-explain-render 的 references/camera-and-occlusion.md。
 
 ## 接触进度牌
