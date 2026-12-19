@@ -382,3 +382,66 @@ def write_declaration(path: Path, route_id: str, src: str, **groups) -> dict:
             doc[group] = entries
     write_json(Path(path), doc)
     return doc
+
+
+# ---------------------------------------------------------------- 术语药丸夹具
+
+BIO_FIXTURE = CAPABILITIES / "climbing-pose-tracking" / "tests" / "fixtures" / "biomech.good.json"
+# 躯干默认待的地方：源片（2160×3840）左下角，缩到画布后在 y 1200–1350，离两个药丸槽位都远
+AWAY_TORSO = (300.0, 2400.0, 500.0, 2700.0)
+
+
+def write_pill_cues(subs: Path, *cues) -> list:
+    """把字幕目录的 cues.json 换成这些字幕条（climbing-transcribe 的 cues.json 形状）：
+    每条 (起, 止, 词…)，词等分这一条；gid 全局连续。返回文档。"""
+    doc, gid = [], 0
+    for index, (start, end, *texts) in enumerate(cues, 1):
+        step = (end - start) / len(texts)
+        words = [{"gid": gid + offset, "text": text, "punct_after": "",
+                  "start": round(start + offset * step, 3), "end": round(start + (offset + 1) * step, 3)}
+                 for offset, text in enumerate(texts)]
+        gid += len(texts)
+        doc.append({"id": index, "start": start, "end": end, "reason": "start" if index == 1 else "cut_punct",
+                    "text": "".join(texts), "words": words})
+    return write_json(Path(subs) / "cues.json", doc)
+
+
+def write_terms(subs: Path, hits) -> dict:
+    """climbing-transcribe 的 terms.json（术语高亮）：hits 是 (term, gid, start, end, cue[, section])；
+    section 为 None 或省略的命中不带这个键——旧项目（glossary 旁边没有 sections.json）的产物就是这样。"""
+    terms = []
+    for hit in hits:
+        term, gid, start, end, cue, *section = hit
+        entry = {"term": term, "gid": gid, "gid_end": gid, "start": start, "end": end, "cue": cue}
+        if section and section[0] is not None:
+            entry["section"] = section[0]
+        terms.append(entry)
+    doc = {"n_glossary": 20, "n_kept": 30, "terms": terms}
+    return write_json(Path(subs) / "terms.json", doc)
+
+
+def write_biomech(path: Path, duration: float, spans=(), default=AWAY_TORSO, fps: float = 10.0) -> dict:
+    """climbing-pose-tracking 的 biomech.json（climbing_biomech_v1）：每 1/fps 秒一帧，帧的躯干是肩、髋四角
+    (x0, y0, x1, y1)（源片显示像素），默认在 default；spans 是 (t0, t1, (x0, y0, x1, y1))，窗口内的帧用那个框。
+    形状照 pose-tracking 的合规夹具 biomech.good.json 改写。"""
+    def frame(index, box):
+        x0, y0, x1, y1 = box
+        kpts = [None] * 17
+        kpts[5], kpts[6], kpts[11], kpts[12] = [x0, y0], [x1, y0], [x0, y1], [x1, y1]
+        return {"i": index, "t": round(index / fps, 3), "kpts": kpts, "angles": {},
+                "leg_ext": {"l": None, "r": None}, "com": [(x0 + x1) / 2, (y0 + y1) / 2], "com_speed": 0.0,
+                "limbs": {limb: {"xy": None, "speed": None} for limb in ("lh", "rh", "lf", "rf")},
+                "support": {limb: False for limb in ("lh", "rh", "lf", "rf")}, "n_support": 0,
+                "climbing": True, "state": "three_point", "state_since": 0.0, "support_poly": None,
+                "com_in_support": None, "support_margin": None, "barn_door": None}
+
+    def torso_at(t):
+        return next((box for start, end, box in spans if start <= t < end), default)
+
+    frames = [frame(index, torso_at(round(index / fps, 3))) for index in range(int(duration * fps))]
+    doc = read_json(BIO_FIXTURE)
+    doc.update({"fps": fps, "n_frames": len(frames), "frames": frames, "events": []})
+    doc["stats"].update({"fps": fps, "n_frames": len(frames), "duration_s": duration,
+                         "pose_frames": len(frames), "pose_rate": 1.0, "climbing_s": duration})
+    doc["stats"]["state_s"].update({"three_point": duration, "idle": 0.0, "no_support": 0.0})
+    return write_json(Path(path), doc)

@@ -76,6 +76,14 @@ ANNOTATION_TRACK = "annotations"
 ANNOTATION_CLIP_PREFIX = "annotation_"
 MAX_ANNOTATIONS = 6
 MIN_ANNOTATION_SECONDS = 1.2
+# 术语药丸：一轨 term-pills，每枚药丸画在全画布透明 PNG 里、按子段铺设（segment）；片段 id 是 pill_<时间线段 id>。
+# 只取术语高亮里 section 为「术语」的命中（线路名、人名、项目词不出药丸），同一术语只出首次，每条线路不超过 8 枚，
+# 从词首显示到所在字幕条结束、不短于 1.2 s（观众来得及看清写法）。
+PILL_TRACK = "term-pills"
+PILL_CLIP_PREFIX = "pill_"
+PILL_SECTION = "术语"
+MAX_PILLS = 8
+MIN_PILL_SECONDS = 1.2
 OCCLUSION_AUDIT = "occlusion_audit.json"
 DERIVED_HINT = ("——重跑 climbing-explain-render 的 climber_occlusion.py main，"
                 "让 media.json、main.mp4 与 occlusion_audit.json 一起出")
@@ -166,8 +174,8 @@ def validate_list(collection):
             if "card" in route and source["id"] == card_id(route["id"]):
                 errors.append("sources[%d] (%s): id 留给 %s 的线路图卡静帧，换一个"
                               % (index, source["id"], route["id"]))
-    # 进度牌片段叫 badge_<时间线段 id>、标注片段叫 annotation_<时间线段 id>：线路不能占这些前缀
-    # 加另一条有 HUD 的线路 id，否则 plan 里重名
+    # 进度牌片段叫 badge_<时间线段 id>、标注片段叫 annotation_<时间线段 id>、药丸片段叫 pill_<时间线段 id>：
+    # 线路不能占这些前缀加另一条有 HUD 的线路 id，否则 plan 里重名
     for index, route in enumerate(routes):
         for other in routes:
             hud = other.get("hud", {})
@@ -176,6 +184,9 @@ def validate_list(collection):
                               % (index, route["id"], other["id"]))
             if "annotations" in hud and route["id"] == ANNOTATION_CLIP_PREFIX + other["id"]:
                 errors.append("routes[%d] (%s): id 留给 %s 的箭头标注片段，换一个"
+                              % (index, route["id"], other["id"]))
+            if "pills" in hud and route["id"] == PILL_CLIP_PREFIX + other["id"]:
+                errors.append("routes[%d] (%s): id 留给 %s 的术语药丸片段，换一个"
                               % (index, route["id"], other["id"]))
 
     # 保留区间引用的源必须已声明；出点必须大于入点；用到源尾之后不能再有同一源的区间
@@ -478,8 +489,8 @@ def producer_schema(skill, name, where):
         % (where, skill, name, "、".join(str(root) for root in roots), CONTRACTS_ENV))
 
 
-def load_product(path, label, written, where, hint, errors):
-    """读一份上游产物：存在、读得了、是 JSON 对象；不合格记一条错误并返回 None。"""
+def load_product(path, label, written, where, hint, errors, array=False):
+    """读一份上游产物：存在、读得了、是 JSON 对象（array=True 时是数组，如字幕条）；不合格记一条错误并返回 None。"""
     if not path.is_file():
         errors.append("%s: %s %s 不存在——%s" % (where, label, written, hint))
         return None
@@ -488,24 +499,29 @@ def load_product(path, label, written, where, hint, errors):
     except (OSError, ValueError) as exc:
         errors.append("%s: %s %s 读不了：%s" % (where, label, written, exc))
         return None
-    if not isinstance(document, dict):
-        errors.append("%s: %s %s 不是 JSON 对象——%s" % (where, label, written, hint))
+    shape, wanted = (list, "数组") if array else (dict, "对象")
+    if not isinstance(document, shape):
+        errors.append("%s: %s %s 不是 JSON %s——%s" % (where, label, written, wanted, hint))
         return None
     return document
 
 
-def product_errors(document, schema_doc, media_schema, where, label, written, contract):
-    """一份上游产物按生产者契约查形状 → 说明行（带 JSON 路径，最多 5 条）。"""
+def need_jsonschema(what):
     try:
         import jsonschema
         from referencing import Registry, Resource
     except ImportError:
         raise SystemExit(
-            "校验 reveal 与接触进度牌需要 jsonschema：请用带 jsonschema 的 Python 运行"
-            "（base Python 3.13 自带），或先 pip install jsonschema")
-    registry = Registry().with_resources(
-        [(doc["$id"], Resource.from_contents(doc)) for doc in (schema_doc, media_schema)])
-    validator = jsonschema.Draft202012Validator(schema_doc, registry=registry)
+            "校验 %s需要 jsonschema：请用带 jsonschema 的 Python 运行"
+            "（base Python 3.13 自带），或先 pip install jsonschema" % what)
+    return jsonschema, Registry, Resource
+
+
+def shape_lines(document, schema_doc, where, label, written, contract, registry=None):
+    """一份上游产物按生产者契约查形状 → 说明行（带 JSON 路径，最多 5 条）。"""
+    jsonschema, _Registry, _Resource = need_jsonschema("上游产物")
+    validator = (jsonschema.Draft202012Validator(schema_doc, registry=registry) if registry is not None
+                 else jsonschema.Draft202012Validator(schema_doc))
     errors = ["%s: %s %s 不符合 %s：schema: %s：%s"
               % (where, label, written, contract, error.json_path, error.message)
               for error in validator.iter_errors(document)]
@@ -513,6 +529,14 @@ def product_errors(document, schema_doc, media_schema, where, label, written, co
         errors = errors[:5] + ["%s: %s %s ……另有 %d 条形状错误"
                                % (where, label, written, len(errors) - 5)]
     return errors
+
+
+def product_errors(document, schema_doc, media_schema, where, label, written, contract):
+    """一份上游产物按生产者契约查形状（契约引用了媒体描述的 $id）→ 说明行（带 JSON 路径，最多 5 条）。"""
+    _jsonschema, Registry, Resource = need_jsonschema("reveal 与接触进度牌")
+    registry = Registry().with_resources(
+        [(doc["$id"], Resource.from_contents(doc)) for doc in (schema_doc, media_schema)])
+    return shape_lines(document, schema_doc, where, label, written, contract, registry)
 
 
 def mismatch_errors(reveal, badges, where):
@@ -851,6 +875,116 @@ def hud_annotations(collection, derived, project):
     if problems:
         raise ListError("\n".join(problems))
     return annotations
+
+
+# ---------------------------------------------------------------- 术语药丸
+
+# 术语高亮与字幕条归 climbing-transcribe（同一次 recut 出的），生物力学摘要归 climbing-pose-tracking：帧里的躯干
+# （肩、髋、重心）用来判断药丸的槽位有没有被攀爬者占着。这里只按技能名读它们的契约来核对，不 import。
+TERMS_PRODUCT = ("climbing-transcribe", "terms.schema.json", "climbing-transcribe 的 terms 契约")
+CUES_PRODUCT = ("climbing-transcribe", "cues.schema.json", "climbing-transcribe 的 cues 契约")
+BIOMECH_PRODUCT = ("climbing-pose-tracking", "biomech.schema.json", "climbing_biomech_v1")
+PILLS_HINT = ("——先用 climbing-transcribe 转写这份源片（lexicon → run → recut 同批出 terms.json 与 cues.json），"
+              "再用 climbing-pose-tracking 的 biomech.py 出它的 biomech.json")
+
+
+def pill_source_errors(route, subs_of, paths, where):
+    """cues 必须是这条线路某一刀所用源片在清单里声明的字幕目录，terms 与 cues 同一目录 → (说明行, 源片 id)。
+
+    药丸的时间（词首、字幕条的止）是那份源片上的秒：指到别的源片的字幕目录，时间就对不上画面。"""
+    declared = route["hud"]["pills"]
+    problems = []
+    wanted = os.path.normcase(os.path.normpath(str(paths["cues"])))
+    used = list(dict.fromkeys(cut["source"] for cut in route["cuts"]))
+    same = [source_id for source_id in used
+            if os.path.normcase(os.path.normpath(subs_of[source_id][1])) == wanted]
+    if not same:
+        problems.append(
+            "%s: cues %s 不是这条线路任一刀所用源片的字幕目录（%s）——cues 写 cuts 所用源片在清单里声明的字幕目录"
+            % (where, declared["cues"],
+               "、".join("%s：%s" % (source_id, subs_of[source_id][0]) for source_id in used)))
+    folders = [os.path.normcase(os.path.normpath(str(paths[key].parent))) for key in ("terms", "cues")]
+    if folders[0] != folders[1]:
+        problems.append("%s: 术语高亮 %s 与字幕条 %s 不在同一字幕目录——terms.json 是 recut 与 cues.json 同批写出的"
+                        % (where, declared["terms"], declared["cues"]))
+    return problems, (same[0] if same else None)
+
+
+def batch_errors(terms, cues, where):
+    """terms.json 的每处命中都要指回 cues.json 里的一条、时间落在那条之内：对不上就是两份不同批。"""
+    cue_of = {cue["id"]: cue for cue in cues}
+    problems = []
+    for hit in terms["terms"]:
+        cue = cue_of.get(hit["cue"])
+        if cue is None:
+            problems.append(
+                "%s: terms.json 的命中「%s」%s——terms.json 与 cues.json 要是同一次 recut 出的，"
+                "重跑 climbing-transcribe 的 recut（或 highlight）"
+                % (where, hit["term"], "不在任何字幕条里（cue 为 null）" if hit["cue"] is None
+                   else "指回 cue %s，cues.json 里没有这一条" % hit["cue"]))
+        elif hit["start"] < cue["start"] - 0.01 or hit["end"] > cue["end"] + 0.01:
+            problems.append(
+                "%s: terms.json 的命中「%s」的时间 %.2f–%.2f s 落在它所指的 cue %d（%.2f–%.2f s）之外"
+                "——两份不是同一次 recut 出的，重跑 climbing-transcribe 的 recut"
+                % (where, hit["term"], hit["start"], hit["end"], cue["id"], cue["start"], cue["end"]))
+    return problems
+
+
+def route_pills(index, route, subs_of, schemas, project):
+    """一条线路的 hud.pills → (依据, 读不了的错误, 对不上的错误)；有错时第一项是 None。"""
+    where = "routes[%d] (%s).hud.pills" % (index, route["id"])
+    declared = route["hud"]["pills"]
+    read_errors, problems = [], []
+    paths = {key: resolve(declared[key], project) for key in ("terms", "cues", "biomech")}
+    terms = load_product(paths["terms"], "术语高亮", declared["terms"], where, PILLS_HINT, read_errors)
+    cues = load_product(paths["cues"], "字幕条", declared["cues"], where, PILLS_HINT, read_errors, array=True)
+    biomech = load_product(paths["biomech"], "生物力学摘要", declared["biomech"], where, PILLS_HINT, read_errors)
+    if read_errors:
+        return None, read_errors, []
+    terms_schema, cues_schema, biomech_schema = schemas
+    problems += shape_lines(terms, terms_schema, where, "术语高亮", declared["terms"], TERMS_PRODUCT[2])
+    problems += shape_lines(cues, cues_schema, where, "字幕条", declared["cues"], CUES_PRODUCT[2])
+    problems += shape_lines(biomech, biomech_schema, where, "生物力学摘要", declared["biomech"],
+                            BIOMECH_PRODUCT[2])
+    if problems:
+        return None, [], problems
+    problems, source = pill_source_errors(route, subs_of, paths, where)
+    problems += batch_errors(terms, cues, where)
+    if problems:
+        return None, [], problems
+    return {"where": where, "terms": terms, "cues": cues, "biomech": biomech, "source": source,
+            "terms_path": str(paths["terms"]), "cues_path": str(paths["cues"]),
+            "biomech_path": str(paths["biomech"])}, [], []
+
+
+def hud_pills(collection, entries, project):
+    """每条声明了 hud.pills 的线路 → {线路 id: {where, terms, cues, biomech, source, 三份产物的路径}}。
+
+    术语高亮与字幕条按 climbing-transcribe 的契约、生物力学摘要按 climbing-pose-tracking 的契约查形状；
+    字幕条必须是这条线路某一刀所用源片的字幕目录，术语高亮与它同一目录、同一批（每处命中指回一条字幕条且时间落在
+    那条之内）。读不了的逐条列出（退出码 2），对不上是清单不合规（退出码 1）；都不写 plan。没有线路声明时不读任何文件。
+    """
+    declared = [(index, route) for index, route in enumerate(collection["routes"])
+                if "pills" in route.get("hud", {})]
+    if not declared:
+        return {}
+    first = "routes[%d] (%s).hud.pills" % (declared[0][0], declared[0][1]["id"])
+    schemas = tuple(producer_schema(*product[:2], first)
+                    for product in (TERMS_PRODUCT, CUES_PRODUCT, BIOMECH_PRODUCT))
+    resolved = {entry[0]["id"]: entry[1] for entry in entries}
+    subs_of = {source["id"]: (source["subs"], resolved[source["id"]]) for source in collection["sources"]}
+    pills, read_errors, problems = {}, [], []
+    for index, route in declared:
+        found, unreadable, mismatches = route_pills(index, route, subs_of, schemas, project)
+        read_errors += unreadable
+        problems += mismatches
+        if found is not None:
+            pills[route["id"]] = found
+    if read_errors:
+        raise UpstreamError("\n".join(read_errors + problems))
+    if problems:
+        raise ListError("\n".join(problems))
+    return pills
 
 
 def shown_events(reveal, badges, where, notes):
@@ -1317,6 +1451,7 @@ def main(argv=None):
         cards = route_cards(collection, project)
         hud = hud_progress(collection, entries, project)
         annotations = hud_annotations(collection, derived, project)
+        pills = hud_pills(collection, entries, project)
         snaps, notes = presnap(collection, entries, cards)
         pieces, badge_notes = split_routes(collection, hud, annotations, entries)
     except UpstreamError as exc:
