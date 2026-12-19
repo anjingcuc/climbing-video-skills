@@ -2,8 +2,8 @@
 保留区间按接触窗切成不短于 0.4 s 的子段、进度牌按子段单轨铺设；线路颜色取 reveal 被选中颜色簇的 hex。
 
 只测公开接口（命令行）：reveal.json 与 progress_badges.json 由 support.py 按生产者契约的形状现写
-（小的全画布透明 PNG），不调真实生产者；产出的 plan 再交给 climbing-jianying-draft 的
-audit_draft.py 与 build_draft.py（按仓库内相对路径引用兄弟技能的脚本，不 import）。
+（小的全画布透明 PNG），不调真实生产者；产出的 plan 再按 climbing-jianying-draft 的 chapter_plan_v1
+契约校验（按仓库内相对路径读生产者的 schema，不调它的 CLI）。
 """
 import copy
 import json
@@ -13,8 +13,8 @@ from pathlib import Path
 
 from PIL import Image
 
-from support import (BLACK_HEX, DIFFICULTY_MEDIA, FIXTURES, bar_mid_row, make_project, norm, read_json,
-                     run_capability, run_cli, schema, sha256_file, single_route_list,
+from support import (BLACK_HEX, DIFFICULTY_MEDIA, FIXTURES, bar_mid_row, make_project, read_json,
+                     run_cli, schema, sha256_file, single_route_list,
                      validate, write_badges, write_card, write_json, write_reveal, write_words)
 
 # 加 hud.progress 之前，没有 hud 的清单出的 plan（LF、临时目录换成 <PROJECT>）：之后必须逐字节不变
@@ -610,78 +610,6 @@ class ProgressSegmentTests(ProgressProject):
         self.assertIn("routes[1] (badge_black-v3): id 留给 black-v3 的接触进度牌片段，换一个", result.stdout)
         self.assertIn("合集清单不合规，未写计划", result.stdout)
         self.assertFalse(self.project["plan_path"].exists())
-
-
-class ProgressPlanThroughTheDraftTests(ProgressProject):
-    """带进度牌的 plan 交给 climbing-jianying-draft：先按 plan 审计，再装一份暂存草稿审。
-    用两条线路：黑 V3 有图卡与进度牌，白 5.10c 只有图卡（只有一条时 bar-cum 没有片段，
-    过不了 chapter_plan_v1 的 minItems，既有缺陷，不在本票）。字幕条都不跨子段边界。"""
-
-    def setUp(self):
-        super().setUp()
-        write_card(self.root / "draft" / "cards" / "card_black-v3.png")
-        write_json(self.root / "subs" / "boulder" / "cues.json", [
-            {"start": 6.0, "end": 7.9, "text": "这条黑 V3"},
-            {"start": 16.0, "end": 18.0, "text": "挂脚要高"}])
-        write_json(self.root / "subs" / "difficulty" / "cues.json", [
-            {"start": 5.0, "end": 7.0, "text": "白 5.10c"}])
-        collection = self.add_white_route(self.hud_list(card={"image": "draft/cards/card_black-v3.png"}))
-        result = self.build(collection, "--cards")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-
-    def test_the_plan_passes_the_draft_audit(self):
-        audit = run_capability("climbing-jianying-draft", "audit_draft.py",
-                               "--plan", self.project["plan_path"])
-        self.assertEqual(audit.returncode, 0, audit.stdout + audit.stderr)
-        self.assertIn("通过", audit.stdout)
-
-    def test_a_staging_draft_lays_each_badge_over_its_sub_segment(self):
-        """每枚牌铺满它绑定的子段（成片上的起止与那段 footage 逐帧相同）；同一轨上的牌不重叠；
-        进度条关键帧照旧每章各一组。"""
-        staging = self.root / "draft" / "staging"
-        built = run_capability("climbing-jianying-draft", "build_draft.py",
-                               "--plan", self.project["plan_path"], "--out", staging)
-        self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
-        self.assertIn("audit: 通过", built.stdout)
-        self.assertNotIn("breath:", built.stdout)      # 切点已在词界外，装配器没有再吸
-        audit = run_capability("climbing-jianying-draft", "audit_draft.py",
-                               staging, "--plan", self.project["plan_path"])
-        self.assertEqual(audit.returncode, 0, audit.stdout + audit.stderr)
-        self.assertIn("keyframes: KFTypePositionX×2 KFTypeScaleX×2", audit.stdout)
-        self.assertIn("protected_atoms: verified", audit.stdout)
-
-        timeline = read_json(staging / "timeline.json")
-        tracks = {track["name"]: track["clips"] for track in timeline["video"]}
-        self.assertEqual(list(tracks), ["footage", "progress-badges", "bar-base", "bar-cum",
-                                        "bar-fill", "bar-chip"])
-        footage = {clip["id"]: clip for clip in tracks["footage"]}
-        self.assertEqual([clip["id"] for clip in tracks["footage"]], [
-            "card_black-v3", "black-v3_c01_w01", "black-v3_c01_w02", "black-v3_c01_w03",
-            "black-v3_c01_w04", "card_white-510c", "white-510c_c01"])
-        badges = tracks["progress-badges"]
-        self.assertEqual([clip["id"] for clip in badges],
-                         ["badge_black-v3_c01_w02", "badge_black-v3_c01_w03", "badge_black-v3_c01_w04"])
-        for clip in badges:
-            bound = footage[clip["id"][len("badge_"):]]
-            self.assertEqual((clip["start"], clip["end"]), (bound["start"], bound["end"]), clip["id"])
-        # 成片上：图卡 1.5 s = 45 帧，入点到第一枚牌 2.45 s = 74 帧，三枚牌 1.2 s、5.8 s、13.38 s
-        self.assertEqual([(clip["start"], clip["end"]) for clip in badges],
-                         [(119, 155), (155, 329), (329, 730)])
-        self.assertTrue(all(earlier["end"] <= later["start"]
-                            for earlier, later in zip(badges, badges[1:])))
-        # 草稿 JSON：这一轨的片段与 footage 里被绑定的段占同一成片时间
-        content = read_json(staging / "draft_content.json")
-        footage_segments = next(track for track in content["tracks"]
-                                if track["name"] == "footage")["segments"]
-        bound_spans = [footage_segments[index]["target_timerange"] for index in (2, 3, 4)]
-        badge_spans = [segment["target_timerange"] for segment in next(
-            track for track in content["tracks"] if track["name"] == "progress-badges")["segments"]]
-        self.assertEqual(badge_spans, bound_spans)
-        # 章仍是线路章：窗口从图卡起、到最后一个子段止，中间含四个子段
-        self.assertEqual([chapter["segment_ids"] for chapter in timeline["chapters"]], [
-            ["card_black-v3", "black-v3_c01_w01", "black-v3_c01_w02", "black-v3_c01_w03",
-             "black-v3_c01_w04"],
-            ["card_white-510c", "white-510c_c01"]])
 
 
 class RouteColorTests(ProgressProject):

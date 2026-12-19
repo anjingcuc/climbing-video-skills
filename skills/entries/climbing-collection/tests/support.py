@@ -68,14 +68,12 @@ def _run_python(script: Path, *args, cwd=None, env: dict | None = None) -> subpr
 
 
 def run_cli(name: str, *args, cwd=None, env: dict | None = None) -> subprocess.CompletedProcess:
-    """跑 scripts/<name>.py，返回完成结果（文本按 UTF-8 解码）；env 是要额外设置的环境变量。"""
+    """跑 scripts/<name>.py，返回完成结果（文本按 UTF-8 解码）；env 是要额外设置的环境变量。
+
+    只跑本技能自己的脚本：消费者的测试不跑生产者的 CLI（skills/capabilities/README 契约约定 4），
+    产出的 plan 只按生产者的 schema 校验（见 schema 与 validate）。
+    """
     return _run_python(SCRIPTS / ("%s.py" % name), *args, cwd=cwd, env=env)
-
-
-def run_capability(skill: str, script: str, *args) -> subprocess.CompletedProcess:
-    """跑兄弟能力技能的 scripts/<script>（如 climbing-jianying-draft 的 audit_draft.py）：
-    按仓库内相对路径引用，不 import、不调真实生产者。"""
-    return _run_python(CAPABILITIES / skill / "scripts" / script, *args)
 
 
 def read_json(path: Path):

@@ -3,7 +3,8 @@
 每枚药丸按子段铺在一轨 term-pills 上；药丸画在全画布透明 PNG 里，攀爬者躯干占着槽位时退到字幕带上方右侧，
 仍冲突则不显示；钩子不铺；没有药丸的线路一字不差。
 
-只测公开接口（命令行）：术语高亮、字幕条与生物力学摘要由 support.py 按生产者契约的形状现写，不调真实生产者。
+只测公开接口（命令行）：术语高亮、字幕条与生物力学摘要由 support.py 按生产者契约的形状现写，不调真实生产者；
+产出的 plan 再按 climbing-jianying-draft 的 chapter_plan_v1 契约校验（按仓库内相对路径读生产者的 schema，不调它的 CLI）。
 """
 import shutil
 import tempfile
@@ -12,7 +13,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from support import (BLACK_HEX, FIXTURES, bright_pixels, make_project, read_json, run_capability, run_cli,
+from support import (BLACK_HEX, FIXTURES, bright_pixels, make_project, read_json, run_cli,
                      schema, sha256_file, single_route_list, validate, write_badges, write_biomech,
                      write_card, write_declaration, write_derived, write_json, write_overlay_plan, write_pill_cues,
                      write_reveal, write_terms)
@@ -632,73 +633,6 @@ class PillUnionTests(PillProject):
         # 两条线路的药丸图各有自己的文件名
         self.assertEqual(sorted(Path(clip["image"]["path"]).name.split("_")[1] for clip in plan["overlays"][0]["clips"]),
                          ["black-v3"] * 4 + ["white-510c"] * 2)
-
-
-class PillPlanThroughTheDraftTests(PillUnionTests):
-    """带图卡、牌、标注与药丸的 plan 交给 climbing-jianying-draft：先按 plan 审计，再装一份暂存草稿审。
-    用两条线路：黑 V3 三种 HUD 都有，白 5.10c 只有图卡（只有一条时 bar-cum 没有片段，过不了 chapter_plan_v1 的
-    minItems，既有缺陷，不在本票）。字幕条不落在子段零头上。"""
-
-    def setUp(self):
-        super().setUp()
-        write_card(self.root / "draft" / "cards" / "card_black-v3.png")
-        write_card(self.root / "draft" / "cards" / "card_white-510c.png")
-        # 字幕条换成一套不在零头里的；三枚药丸仍是挂脚 8.0–9.4、换脚 10.0–12.0、勾脚 20.0–21.2
-        write_pill_cues(self.root / "subs" / "boulder", (6.0, 7.0, "我们来看"), (8.0, 9.4, "挂脚"),
-                        (10.0, 12.0, "换脚", "然后"), (13.0, 14.0, "Tiffany"), (16.0, 19.0, "贴墙"),
-                        (20.0, 20.4, "勾脚"), (23.0, 24.0, "V3"))
-        write_terms(self.root / "subs" / "boulder", [
-            ("挂脚", 1, 8.0, 9.4, 2, "术语"), ("换脚", 2, 10.0, 11.0, 3, "术语"), ("Tiffany", 4, 13.0, 14.0, 4, "专名"),
-            ("贴墙", 5, 16.0, 19.0, 5, None), ("勾脚", 6, 20.0, 20.4, 6, "术语"), ("V3", 7, 23.0, 24.0, 7, "项目")])
-        write_json(self.root / "subs" / "difficulty" / "cues.json", [{"start": 3.1, "end": 7.0, "text": "白 5.10c"}])
-        collection = self.white_route(self.all_list(card={"image": "draft/cards/card_black-v3.png"}), with_pills=False)
-        collection["routes"][1]["card"] = {"image": "draft/cards/card_white-510c.png"}
-        result = self.build(collection, "--cards")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-
-    def test_the_plan_passes_the_draft_audit(self):
-        audit = run_capability("climbing-jianying-draft", "audit_draft.py", "--plan", self.project["plan_path"])
-        self.assertEqual(audit.returncode, 0, audit.stdout + audit.stderr)
-        self.assertIn("通过", audit.stdout)
-
-    def test_a_staging_draft_lays_each_pill_over_its_pieces(self):
-        """每枚药丸铺满它绑定的子段（成片上的起止与那段 footage 逐帧相同）；同一轨上的药丸不重叠；
-        term-pills 在 annotations 与 progress-badges 之下，三者都在进度条之下；进度条关键帧照旧每章各一组。
-        挂脚盖住 8.0–9.0 与 9.0–9.6 两段（标注窗的 9.0 边界切开它的窗，9.4–9.6 的零头并入后一段）。"""
-        staging = self.root / "draft" / "staging"
-        built = run_capability("climbing-jianying-draft", "build_draft.py",
-                               "--plan", self.project["plan_path"], "--out", staging)
-        self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
-        self.assertIn("audit: 通过", built.stdout)
-        audit = run_capability("climbing-jianying-draft", "audit_draft.py", staging, "--plan", self.project["plan_path"])
-        self.assertEqual(audit.returncode, 0, audit.stdout + audit.stderr)
-        self.assertIn("keyframes: KFTypePositionX×2 KFTypeScaleX×2", audit.stdout)
-
-        timeline = read_json(staging / "timeline.json")
-        tracks = {track["name"]: track["clips"] for track in timeline["video"]}
-        self.assertEqual(list(tracks), ["footage", "term-pills", "annotations", "progress-badges",
-                                        "bar-base", "bar-cum", "bar-fill", "bar-chip"])
-        footage = {clip["id"]: clip for clip in tracks["footage"]}
-        self.assertEqual([clip["id"] for clip in tracks["footage"]][:5], [
-            "card_black-v3", "black-v3_c01_w01", "black-v3_c01_w02", "black-v3_c01_w03", "black-v3_c01_w04"])
-        pills = tracks["term-pills"]
-        self.assertEqual([clip["id"] for clip in pills], [
-            "pill_black-v3_c01_w03", "pill_black-v3_c01_w04", "pill_black-v3_c01_w06", "pill_black-v3_c01_w09"])
-        for clip in pills:
-            bound = footage[clip["id"][len("pill_"):]]
-            self.assertEqual((clip["start"], clip["end"]), (bound["start"], bound["end"]), clip["id"])
-        self.assertTrue(all(earlier["end"] <= later["start"] for earlier, later in zip(pills, pills[1:])))
-        # 同一枚药丸盖住的两段（w03、w04）用同一张图：两段的素材路径相同；三枚药丸三张不同的图
-        path_of = {entry["id"]: entry["path"] for entry in timeline["files"]}
-        self.assertEqual(path_of[pills[0]["file_id"]], path_of[pills[1]["file_id"]])
-        self.assertEqual(len({path_of[clip["file_id"]] for clip in pills}), 3)
-        # 草稿 JSON：term-pills 轨的片段与 footage 里被绑定的段占同一成片时间
-        content = read_json(staging / "draft_content.json")
-        footage_spans = [segment["target_timerange"] for segment in next(
-            track for track in content["tracks"] if track["name"] == "footage")["segments"]]
-        pill_spans = [segment["target_timerange"] for segment in next(
-            track for track in content["tracks"] if track["name"] == "term-pills")["segments"]]
-        self.assertEqual(pill_spans, [footage_spans[index] for index in (3, 4, 6, 9)])
 
 
 if __name__ == "__main__":
