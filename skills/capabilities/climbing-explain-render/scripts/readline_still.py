@@ -121,7 +121,8 @@ def load_inputs(args):
         height += 1
     if height != CANVAS[1]:
         raise ValueError("空墙帧画幅 %dx%d 按读线宽度 %d 缩放得 %dx%d，不是画布 %dx%d；"
-                         "本命令只处理 9:16 竖屏帧" % (frame_size + (CANVAS[0], height) + CANVAS))
+                         "本命令只处理 9:16 竖屏帧"
+                         % (frame_size + (CANVAS[0],) + (CANVAS[0], height) + CANVAS))
     return media, hold_map, events, frame, frame_size, frame_sha256
 
 

@@ -163,7 +163,7 @@ class ReadlineStillCliTests(unittest.TestCase):
 
     # ---- the two commands under test --------------------------------------
 
-    def run_cli(self, command="route-card", *extra):
+    def run_cli(self, *extra, command="route-card"):
         argv = [
             sys.executable, str(SCRIPT), command,
             "--holds", str(self.holds_path),
@@ -242,6 +242,103 @@ class ReadlineStillCliTests(unittest.TestCase):
 
         self.assertEqual(first, second)
         self.assertEqual(len(list(self.out_dir.glob("route_card_*.png"))), 1)
+
+    def test_reserved_top_option_moves_the_badge_clamp_and_the_band_report(self):
+        manifest = json.loads(self.run_cli("--reserved-top", "130").stdout)
+
+        self.assertEqual(manifest["reserved_top"], 130)
+        self.assertEqual(manifest["events"][0]["badge"], [326, 130, 360, 152])
+        self.assertEqual(manifest["holds_in_reserved"],
+                         [{"hold_id": 1, "order": 1, "parts": ["bbox"]}])
+        card = read_png(manifest["card"]["path"])
+        self.assertGreaterEqual(count_colour(card, (326, 130, 360, 152), FILL), 200)
+        self.assertEqual(count_colour(card, (326, 110, 360, 129), FILL), 0, "牌应整体下移到保留区之下")
+
+        low = json.loads(self.run_cli("--reserved-top", "40").stdout)
+
+        self.assertEqual(low["events"][0]["badge"], [326, 40, 360, 62])
+        self.assertEqual(low["holds_in_reserved"], [])
+
+    def test_frame_size_disagreeing_with_the_media_is_rejected(self):
+        self.frame_path.write_bytes(png_bytes(self.make_frame((FRAME[0] - 2, FRAME[1]))))
+
+        self.assert_rejected(self.run_cli(), "空墙帧尺寸 268x480", "270x480")
+
+    def test_frame_that_is_not_the_holds_picture_is_rejected(self):
+        other = np.full((FRAME[1], FRAME[0], 3), WALL + 1, dtype=np.uint8)
+        self.frame_path.write_bytes(png_bytes(other))
+
+        self.assert_rejected(self.run_cli(), "不是 holds.json 的分析帧", "sha256")
+
+    def test_undecodable_frame_is_rejected(self):
+        self.frame_path.write_bytes(b"not a png")
+
+        self.assert_rejected(self.run_cli(), "空墙帧不是可解码的 PNG")
+
+    def test_non_portrait_frame_is_rejected_instead_of_a_stretched_card(self):
+        landscape = (320, 240)
+        self.frame_path.write_bytes(png_bytes(np.full((240, 320, 3), WALL, dtype=np.uint8)))
+        self.update_json(self.media_path, lambda d: d.update(width=320, height=240))
+
+        def resample(document):
+            document.update(width=320, height=240)
+            document["source"]["size"]["full"] = [320, 240]
+            document["source"]["image_sha256"] = hashlib.sha256(self.frame_path.read_bytes()).hexdigest()
+
+        self.update_json(self.holds_path, resample)
+        self.update_json(self.reveal_path, lambda d: d.update(image_size=[320, 240]))
+
+        self.assert_rejected(self.run_cli(), "空墙帧画幅 320x240", "1080x1920")
+
+    def test_empty_reveal_is_rejected(self):
+        def no_confirmed_hold(document):
+            document.update(events=[], reveal_hold_ids=[])
+            document["unconfirmed_hold_ids"] = sorted(ROUTE)
+
+        self.update_json(self.reveal_path, no_confirmed_hold)
+        self.assert_rejected(self.run_cli(), "交集为空")
+
+        def listed_holds_without_events(document):
+            document.update(events=[])
+
+        write_json(self.reveal_path, self.reveal_document())
+        self.update_json(self.reveal_path, listed_holds_without_events)
+        self.assert_rejected(self.run_cli(), "没有 reveal 事件")
+
+    def test_missing_inputs_are_rejected_by_name(self):
+        cases = (
+            ("空墙帧不存在", self.frame_path),
+            ("holds文件不存在", self.holds_path),
+            ("reveal文件不存在", self.reveal_path),
+            ("媒体描述文件不存在", self.media_path),
+        )
+        for message, path in cases:
+            with self.subTest(message=message):
+                saved = path.read_bytes()
+                path.unlink()
+                try:
+                    result = self.run_cli()
+                finally:
+                    path.write_bytes(saved)
+                self.assert_rejected(result, message, str(path))
+
+    def test_media_or_reveal_size_disagreeing_with_the_others_is_rejected(self):
+        self.update_json(self.media_path, lambda d: d.update(width=FRAME[0] + 1))
+        self.assert_rejected(self.run_cli(), "岩点与源片的显示尺寸不一致")
+
+        write_json(self.media_path, self.media_description())
+        self.update_json(self.reveal_path, lambda d: d.update(image_size=[FRAME[0] - 1, FRAME[1]]))
+        self.assert_rejected(self.run_cli(), "reveal 与源片的显示尺寸不一致")
+
+    def test_reserved_top_without_room_for_a_badge_is_rejected(self):
+        for value in ("=-1", "=1900"):
+            with self.subTest(value=value):
+                self.assert_rejected(self.run_cli("--reserved-top" + value), "--reserved-top")
+
+    def test_producer_contract_violation_is_rejected(self):
+        self.update_json(self.reveal_path, lambda d: d.update(not_in_the_contract=True))
+
+        self.assert_rejected(self.run_cli(), "reveal 不符合")
 
 
 if __name__ == "__main__":
