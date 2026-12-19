@@ -16,6 +16,11 @@
 线路图卡：清单里声明 card 的线路，章首多一段静帧源（in 0、out 停留秒数）。静帧邻居会让
 装配器放弃气口吸附，所以这里的 presnap 先用各源片的词级账本把图卡两侧的切点吸附到词界。
 
+接触进度牌：清单里声明 hud.progress 的线路，先按生产者的契约核对 reveal（climbing-grip-contact）
+与图层集（climbing-explain-render）——只读它们的 contracts/，不 import——再把它的保留区间按
+接触窗切成不短于 0.4 s 的子段（<线路id>_c01_w01…），每枚牌按时间线段铺成一轨 progress-badges；
+线路章不拆，进度条照旧按线路章铺；钩子不切也不铺。
+
 退出码：0 写出 plan；1 清单不合规（逐条列出，什么都不写）；2 清单或上游产物读不了。
 """
 import argparse
@@ -45,6 +50,11 @@ BREATH_PAD_SECONDS = 0.04
 BREATH_MIN_MOVE_SECONDS = 0.05
 # 叠加图层自底向上：底图铺满全片，其余按章铺设；填充条带进度条左缘，装配写成原生关键帧
 BAR_LAYERS = ("bar-base", "bar-cum", "bar-fill", "bar-chip")
+# 接触进度牌：一轨，片段按时间线段铺设（segment），线路章不拆——进度条仍按线路章铺。片段 id 是
+# badge_<时间线段 id>，与时间线段共用一个 id 空间；子段在源片上不短于装配器的 12 帧。
+BADGE_TRACK = "progress-badges"
+BADGE_CLIP_PREFIX = "badge_"
+MIN_SUB_SECONDS = 0.4
 
 
 def resolve(path, project) -> Path:
@@ -132,6 +142,12 @@ def validate_list(collection):
             if "card" in route and source["id"] == card_id(route["id"]):
                 errors.append("sources[%d] (%s): id 留给 %s 的线路图卡静帧，换一个"
                               % (index, source["id"], route["id"]))
+    # 进度牌片段叫 badge_<时间线段 id>：线路不能叫 badge_<另一条有进度牌的线路 id>，否则 plan 里重名
+    for index, route in enumerate(routes):
+        for other in routes:
+            if "hud" in other and route["id"] == BADGE_CLIP_PREFIX + other["id"]:
+                errors.append("routes[%d] (%s): id 留给 %s 的接触进度牌片段，换一个"
+                              % (index, route["id"], other["id"]))
 
     # 保留区间引用的源必须已声明；出点必须大于入点；用到源尾之后不能再有同一源的区间
     used = set()
@@ -230,6 +246,12 @@ def sha256_file(path) -> str:
 
 def card_id(route_id):
     return CARD_ID_PREFIX + route_id
+
+
+def cut_head_id(route, cut_index):
+    """这一刀第一段时间线段的 id：有进度牌的线路切成子段，从 _w01 数起；否则整刀一段。"""
+    segment_id = "%s_c%02d" % (route["id"], cut_index)
+    return segment_id + "_w01" if "hud" in route else segment_id
 
 
 def route_cards(collection, project):
@@ -447,10 +469,12 @@ def route_progress(index, route, media_of, schemas, project):
     where = "routes[%d] (%s).hud.progress" % (index, route["id"])
     progress = route["hud"]["progress"]
     errors = []
-    reveal = load_product(resolve(progress["reveal"], project), "reveal", progress["reveal"],
+    reveal_path = resolve(progress["reveal"], project)
+    badges_path = resolve(progress["badges"], project)
+    reveal = load_product(reveal_path, "reveal", progress["reveal"],
                           where, REVEAL_HINT, errors)
-    badges = load_product(resolve(progress["badges"], project), "progress_badges",
-                          progress["badges"], where, BADGES_HINT, errors)
+    badges = load_product(badges_path, "progress_badges", progress["badges"],
+                          where, BADGES_HINT, errors)
     if errors:
         return None, errors
     media_schema, reveal_schema, badges_schema = schemas
@@ -467,7 +491,8 @@ def route_progress(index, route, media_of, schemas, project):
     errors += badge_image_errors(badges, project, where)
     if errors:
         return None, errors
-    return {"where": where, "reveal": reveal, "badges": badges, "source": source}, []
+    return {"where": where, "reveal": reveal, "badges": badges, "source": source,
+            "reveal_path": str(reveal_path), "badges_path": str(badges_path)}, []
 
 
 def hud_progress(collection, entries, project):
@@ -494,6 +519,95 @@ def hud_progress(collection, entries, project):
     if errors:
         raise UpstreamError("\n".join(errors))
     return hud
+
+
+def shown_events(reveal, badges, where, notes):
+    """要显示的牌，按首次接触排序 → [{order, t, image}]。
+
+    每枚牌的显示窗是它的首次接触时刻到下一个事件的首次接触时刻。自己的窗不足 MIN_SUB_SECONDS
+    的牌不显示（两个新岩点不到 0.4 s 就先后碰到），它的窗并入前一段：前一张牌延到下一个显示的事件；
+    开头就没有前一张时，入点到下一个显示的事件都没有牌。
+    """
+    ordered = sorted(zip(reveal["events"], badges["events"]), key=lambda pair: pair[0]["t"])
+    shown = []
+    for index, (event, badge) in enumerate(ordered):
+        following = ordered[index + 1][0]["t"] if index + 1 < len(ordered) else None
+        if following is not None and following - event["t"] < MIN_SUB_SECONDS - 1e-9:
+            notes.append("progress: %s order %d 的显示窗 %.2f–%.2f s 不足 %.1f s，不显示它，"
+                         "它的窗并入前一段（前一张牌延到下一个事件）"
+                         % (where, event["order"], event["t"], following, MIN_SUB_SECONDS))
+            continue
+        shown.append({"order": event["order"], "t": event["t"], "image": dict(badge["image"])})
+    return shown
+
+
+def cut_pieces(start, end, shown):
+    """一刀内的子段 [入点, 各显示事件的首次接触, …, 出点)，每段配显示窗盖住它的那张牌（没有就 None）。"""
+    bounds = [start] + [event["t"] for event in shown if start < event["t"] < end] + [end]
+    pieces = []
+    for piece_start, piece_end in zip(bounds, bounds[1:]):
+        covering = [event for event in shown if event["t"] <= piece_start]
+        pieces.append([piece_start, piece_end, covering[-1] if covering else None])
+    return pieces
+
+
+def merge_short(pieces, where, cut_index, notes):
+    """不足 MIN_SUB_SECONDS 的子段不单独成段（装配器不收）：并入前一段——前一张牌铺到它的末尾；
+    它是这一刀的第一段时并入后一段——后一张牌从入点铺起。"""
+    merged, lead = [], None
+    for start, end, badge in pieces:
+        piece_start = start
+        if lead is not None:
+            start = lead[0]
+            if badge is not None:
+                notes.append("progress: %s cuts[%d] 入点到 order %d 只有 %.2f s，不足 %.1f s，"
+                             "order %d 从入点 %.2f 铺起"
+                             % (where, cut_index, badge["order"], piece_start - start,
+                                MIN_SUB_SECONDS, badge["order"], start))
+            lead = None
+        if end - start < MIN_SUB_SECONDS - 1e-9:
+            if merged:
+                if badge is not None:
+                    notes.append("progress: %s cuts[%d] 里 order %d 只剩 %.2f s，不足 %.1f s，"
+                                 "这一刀不显示它，前一张牌铺到 %.2f"
+                                 % (where, cut_index, badge["order"], end - start,
+                                    MIN_SUB_SECONDS, end))
+                merged[-1][1] = end
+            else:
+                lead = [start, end, badge]
+            continue
+        merged.append([start, end, badge])
+    if lead is not None:
+        merged.append(lead)      # 整刀都不足最小长度：是保留区间自己的事，留给审计去报
+    return merged
+
+
+def split_routes(collection, hud, entries):
+    """声明了 hud.progress 的线路 → ({线路 id: [(时间线段 id, cut, in, out, 牌), ...]}, 提示)。
+
+    只切攀爬源（图层集的媒体）上的那一刀，别的源上的刀原样一段；用到源尾的刀，末段的 out
+    仍是 null。时间线段 id 是 <线路id>_c<刀序号>_w<子段序号>，没有牌的子段也照此编号。
+    """
+    media_of = {entry[0]["id"]: entry[0]["media"] for entry in entries}
+    pieces_of, notes = {}, []
+    for route in collection["routes"]:
+        progress = hud.get(route["id"])
+        if progress is None:
+            continue
+        shown = shown_events(progress["reveal"], progress["badges"], progress["where"], notes)
+        duration = float(media_of[progress["source"]]["duration"])
+        pieces = []
+        for cut_index, cut in enumerate(route["cuts"], 1):
+            end = duration if cut["out"] is None else cut["out"]
+            parts = (cut_pieces(cut["in"], end, shown)
+                     if cut["source"] == progress["source"] else [[cut["in"], end, None]])
+            parts = merge_short(parts, progress["where"], cut_index - 1, notes)
+            for part_index, (start, stop, badge) in enumerate(parts, 1):
+                pieces.append(("%s_c%02d_w%02d" % (route["id"], cut_index, part_index), cut,
+                               start, None if cut["out"] is None and part_index == len(parts)
+                               else stop, badge))
+        pieces_of[route["id"]] = pieces
+    return pieces_of, notes
 
 
 def load_words(path, where):
@@ -568,7 +682,7 @@ def presnap(collection, entries, cards):
         starts = [start for start, _ in ledger if low <= start <= planned]
         if starts and planned - max(starts) > BREATH_MIN_MOVE_SECONDS:
             cut["in"] = round(max(0.0, max(starts) - BREATH_PAD_SECONDS), 3)
-            snaps.append({"segment": "%s_c01" % route["id"], "edge": "in",
+            snaps.append({"segment": cut_head_id(route, 1), "edge": "in",
                           "from": planned, "to": cut["in"]})
 
     def snap_out(index):
@@ -588,8 +702,8 @@ def presnap(collection, entries, cards):
         if ends and min(ends) - planned > BREATH_MIN_MOVE_SECONDS:
             cut["out"] = round(min(min(ends) + BREATH_PAD_SECONDS,
                                    float(duration_of[source_id])), 3)
-            snaps.append({"segment": "%s_c%02d" % (route["id"], len(route["cuts"])),
-                          "edge": "out", "from": planned, "to": cut["out"]})
+            snaps.append({"segment": cut_head_id(route, len(route["cuts"])), "edge": "out",
+                          "from": planned, "to": cut["out"]})
 
     for index, route in enumerate(routes):
         if route["id"] in cards:
@@ -605,19 +719,21 @@ def presnap(collection, entries, cards):
     return snaps, notes
 
 
-def assemble(collection, entries, title=None, cards=None):
+def assemble(collection, entries, title=None, cards=None, badges=None):
     """清单 → 章节计划。
 
     title 是片头标题卡的静帧源与停留秒数（{"media", "duration"}）：给了就在钩子之后、
     线路之前插一段 role=title。cards 是各线路的线路图卡（route_cards 的返回）：声明了
-    的线路章首先铺一段静帧 role=card，再接它的保留区间。叠加图层不在这里加（见 add_overlays）。
+    的线路章首先铺一段静帧 role=card，再接它的保留区间。badges 是 split_routes 的返回：
+    声明了 hud.progress 的线路每个保留区间按接触窗切成子段，每枚牌按时间线段铺成一轨
+    progress-badges（片段 id 是 badge_<时间线段 id>）。章节卡的叠加图层不在这里加（见 add_overlays）。
     """
     sources = [entry[0] for entry in entries]
     # 字幕条与词级账本：每个源各一份，时间是该源自己的本地时间
     captions = [{"src": entry[0]["id"], "file": entry[1]} for entry in entries]
     breaths = {entry[0]["id"]: entry[2] for entry in entries}
 
-    segments, chapters = [], []
+    segments, chapters, badge_clips = [], [], []
     opening = collection.get("opening")
     opening_ids = []
     for index, hook in enumerate(opening.get("hooks", []) if opening else [], 1):
@@ -644,11 +760,21 @@ def assemble(collection, entries, title=None, cards=None):
             segments.append({"id": still_id, "src": still_id, "in": 0,
                              "out": card["duration"], "role": CARD_ROLE})
             ids.append(still_id)
-        for index, cut in enumerate(route["cuts"], 1):
-            segment_id = "%s_c%02d" % (route["id"], index)
-            segments.append({"id": segment_id, "src": cut["source"],
-                             "in": cut["in"], "out": cut["out"], "role": "main"})
-            ids.append(segment_id)
+        pieces = (badges or {}).get(route["id"])
+        if pieces is not None:
+            for segment_id, cut, start, end, badge in pieces:
+                segments.append({"id": segment_id, "src": cut["source"],
+                                 "in": start, "out": end, "role": "main"})
+                ids.append(segment_id)
+                if badge is not None:
+                    badge_clips.append({"id": BADGE_CLIP_PREFIX + segment_id,
+                                        "segment": segment_id, "image": badge["image"]})
+        else:
+            for index, cut in enumerate(route["cuts"], 1):
+                segment_id = "%s_c%02d" % (route["id"], index)
+                segments.append({"id": segment_id, "src": cut["source"],
+                                 "in": cut["in"], "out": cut["out"], "role": "main"})
+                ids.append(segment_id)
         chapter = {"id": route["id"], "title": route["title"], "segment_ids": ids}
         if "short" in route:
             chapter["short"] = route["short"]
@@ -659,6 +785,8 @@ def assemble(collection, entries, title=None, cards=None):
             "captions": captions, "breaths": breaths}
     if "series" in collection:
         plan["series"] = collection["series"]
+    if badge_clips:
+        plan["overlays"] = [{"name": BADGE_TRACK, "clips": badge_clips}]
     return plan
 
 
@@ -666,6 +794,7 @@ def add_overlays(plan, collection, rendered):
     """章节卡 → 叠加图层（自底向上）：底图铺满全片；已播层、填充条、章节牌按章铺设。
 
     填充条带 sweep_left（这一章在进度条上的左缘），装配据此写成进度条关键帧。
+    已有的图层（接触进度牌）留在最底下，章节卡的进度条与章节牌压在它上面。
     """
     routes = [route["id"] for route in collection["routes"]]
     cards, lefts = rendered["cards"], rendered["lefts"]
@@ -673,7 +802,7 @@ def add_overlays(plan, collection, rendered):
     def image(name):
         return {key: cards[name][key] for key in ("path", "sha256", "width", "height")}
 
-    plan["overlays"] = [
+    plan["overlays"] = plan.get("overlays", []) + [
         {"name": BAR_LAYERS[0],
          "clips": [{"id": "bar_base", "span": "all", "image": image("bar_base")}]},
         {"name": BAR_LAYERS[1],
@@ -689,8 +818,8 @@ def add_overlays(plan, collection, rendered):
     ]
 
 
-def with_cards(plan, collection, args, project, entries, cards=None):
-    """出章节卡，再把标题卡、线路图卡与叠加图层并进 plan。"""
+def with_cards(plan, collection, args, project, entries, cards=None, badges=None):
+    """出章节卡，再把标题卡、线路图卡、进度牌与叠加图层并进 plan。"""
     try:
         import gen_cards
     except ImportError as exc:
@@ -710,7 +839,7 @@ def with_cards(plan, collection, args, project, entries, cards=None):
         title = {"media": rendered["cards"]["title_card"],
                  "duration": (collection.get("opening", {}).get("title_card", {})
                               .get("duration", TITLE_CARD_SECONDS))}
-    plan = assemble(collection, entries, title, cards)
+    plan = assemble(collection, entries, title, cards, badges)
     add_overlays(plan, collection, rendered)
     return plan, 0
 
@@ -754,17 +883,19 @@ def main(argv=None):
         cards = route_cards(collection, project)
         hud = hud_progress(collection, entries, project)
         snaps, notes = presnap(collection, entries, cards)
+        badges, badge_notes = split_routes(collection, hud, entries)
     except UpstreamError as exc:
         print(exc)
         return 2
+    notes = notes + badge_notes
 
-    plan = assemble(collection, entries, cards=cards)
+    plan = assemble(collection, entries, cards=cards, badges=badges)
     if args.cards:
-        plan, code = with_cards(plan, collection, args, project, entries, cards)
+        plan, code = with_cards(plan, collection, args, project, entries, cards, badges)
         if plan is None:
             return code
     else:
-        print("未加 --cards：这份 plan 没有章节卡（叠加图层与片头标题卡），"
+        print("未加 --cards：这份 plan 没有章节卡（进度条叠加图层与片头标题卡），"
               "只用来给出图定几何，别拿去装配")
 
     out = args.out if args.out is not None else project / "draft" / "plan.json"

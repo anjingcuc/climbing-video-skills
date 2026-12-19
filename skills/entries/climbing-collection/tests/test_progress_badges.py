@@ -261,6 +261,18 @@ class ProgressProject(unittest.TestCase):
         return [(clip["id"], clip["segment"], clip["image"]["path"])
                 for clip in track[0]["clips"]]
 
+    def add_white_route(self, collection):
+        """加上第二条线路白 5.10c（difficulty，带图卡、没有进度牌）：加 --cards 要有两条线路，
+        bar-cum 才有片段（只有一条时过不了 minItems，既有缺陷，不在本票）。"""
+        write_card(self.root / "draft" / "cards" / "card_white-510c.png")
+        collection["sources"].append({"id": "difficulty", "media": "assets/route-difficulty.mp4",
+                                      "subs": "subs/difficulty"})
+        collection["routes"].append({
+            "id": "white-510c", "title": "白 5.10c", "color": "#F4F4F4",
+            "card": {"image": "draft/cards/card_white-510c.png"},
+            "cuts": [{"source": "difficulty", "in": 3.0, "out": 20.0}]})
+        return collection
+
 
 class ProgressProductTests(ProgressProject):
     """声明了 hud.progress，reveal 与图层集就按生产者的契约核对；不合格退出码 2、逐条列出、不写 plan。"""
@@ -347,6 +359,296 @@ class ProgressProductTests(ProgressProject):
         self.assertIn("routes[1] (white-510c).hud.progress: progress_badges hud/white/progress_badges.json 不存在",
                       result.stdout)
         self.assertFalse(self.project["plan_path"].exists())
+
+
+class ProgressSegmentTests(ProgressProject):
+    """声明了 hud.progress 的线路：保留区间按进度牌的显示窗切成不短于 0.4 s 的子段，每枚牌铺在自己的子段上。"""
+
+    def build_ok(self, collection, *extra):
+        result = self.build(collection, *extra)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        plan = self.plan()
+        validate(plan, schema("climbing-jianying-draft", "chapter_plan_v1.schema.json"))
+        return result, plan
+
+    def test_the_cut_is_split_at_the_badge_windows_and_each_badge_binds_its_sub_segment(self):
+        """黑 V3 的保留区间 5.55–28.38 s 按三枚牌的首次接触时刻（8.0、9.2、15.0 s）切成四段：
+        入点到第一枚牌没有牌，之后每枚牌一段。牌铺在一轨 progress-badges 上，片段按时间线段铺设，
+        线路章仍是章（进度条照旧按线路章铺）。"""
+        result, plan = self.build_ok(self.hud_list())
+        self.assertEqual(self.segments(plan), [
+            ("black-v3_c01_w01", "boulder", 5.55, 8.0, "main"),
+            ("black-v3_c01_w02", "boulder", 8.0, 9.2, "main"),
+            ("black-v3_c01_w03", "boulder", 9.2, 15.0, "main"),
+            ("black-v3_c01_w04", "boulder", 15.0, 28.38, "main")])
+        self.assertEqual(plan["chapters"], [
+            {"id": "black-v3", "title": "黑 V3", "short": "黑 V3", "segment_ids": [
+                "black-v3_c01_w01", "black-v3_c01_w02", "black-v3_c01_w03", "black-v3_c01_w04"]}])
+        self.assertEqual([overlay["name"] for overlay in plan["overlays"]], ["progress-badges"])
+        self.assertEqual(self.badge_clips(plan), [
+            ("badge_black-v3_c01_w02", "black-v3_c01_w02", self.badges["events"][0]["image"]["path"]),
+            ("badge_black-v3_c01_w03", "black-v3_c01_w03", self.badges["events"][1]["image"]["path"]),
+            ("badge_black-v3_c01_w04", "black-v3_c01_w04", self.badges["events"][2]["image"]["path"])])
+        # 图片描述原样抄图层集：路径、sha256、尺寸
+        for clip, event in zip(plan["overlays"][0]["clips"], self.badges["events"]):
+            self.assertEqual(clip["image"], event["image"])
+        # id 空间：时间线段与叠加片段各不重名、彼此也不重名
+        ids = [segment["id"] for segment in plan["segments"]] + [
+            clip["id"] for overlay in plan["overlays"] for clip in overlay["clips"]]
+        self.assertEqual(len(ids), len(set(ids)), ids)
+
+    def test_a_window_straddling_a_cut_edge_extends_to_the_cut(self):
+        """窗口从保留区间之前就开始（3.0 s 首次接触，窗口到 10.0 s）：这枚牌从区间入点铺到 10.0 s；
+        最后一枚牌 27.9 s 才到、到出点 28.38 s 还剩 0.48 s，够一段，照常成段。"""
+        events = [(103, 3.0, 4.0), (16, 10.0, 11.0), (23, 27.9, 28.0)]
+        self.reveal = write_reveal(self.root / self.REVEAL, events)
+        self.badges = write_badges(self.root, events, self.media)
+        _, plan = self.build_ok(self.hud_list())
+        self.assertEqual(self.segments(plan), [
+            ("black-v3_c01_w01", "boulder", 5.55, 10.0, "main"),
+            ("black-v3_c01_w02", "boulder", 10.0, 27.9, "main"),
+            ("black-v3_c01_w03", "boulder", 27.9, 28.38, "main")])
+        self.assertEqual([clip[1] for clip in self.badge_clips(plan)],
+                         ["black-v3_c01_w01", "black-v3_c01_w02", "black-v3_c01_w03"])
+
+    def test_windows_outside_the_kept_cuts_are_ignored(self):
+        """事件全在保留区间之外：区间不切、没有片段，也就没有这一轨；子段仍按 _w01 命名。"""
+        events = [(103, 30.0, 31.0), (16, 40.0, 41.0)]
+        self.reveal = write_reveal(self.root / self.REVEAL, events)
+        self.badges = write_badges(self.root, events, self.media)
+        _, plan = self.build_ok(self.hud_list())
+        self.assertEqual(self.segments(plan), [("black-v3_c01_w01", "boulder", 5.55, 28.38, "main")])
+        self.assertNotIn("overlays", plan)
+
+    def test_each_cut_is_split_on_its_own_and_a_cut_to_the_source_end_keeps_null(self):
+        """两刀各自切子段、各自从 _w01 数起；用到源尾的那一刀，末个子段的 out 仍是 null。"""
+        events = [(103, 8.0, 9.0), (16, 12.2, 13.0), (23, 20.0, 21.0)]
+        self.reveal = write_reveal(self.root / self.REVEAL, events)
+        self.badges = write_badges(self.root, events, self.media)
+        _, plan = self.build_ok(self.hud_list(cuts=[
+            {"source": "boulder", "in": 5.0, "out": 12.0},
+            {"source": "boulder", "in": 12.5, "out": None}]))
+        self.assertEqual(self.segments(plan), [
+            ("black-v3_c01_w01", "boulder", 5.0, 8.0, "main"),
+            ("black-v3_c01_w02", "boulder", 8.0, 12.0, "main"),
+            # 第二刀从 12.5 s 起：第二枚牌的窗口 12.2–20.0 s 盖住了入点，它从入点铺起
+            ("black-v3_c02_w01", "boulder", 12.5, 20.0, "main"),
+            ("black-v3_c02_w02", "boulder", 20.0, None, "main")])
+        self.assertEqual([(clip[0], clip[1]) for clip in self.badge_clips(plan)], [
+            ("badge_black-v3_c01_w02", "black-v3_c01_w02"),
+            ("badge_black-v3_c02_w01", "black-v3_c02_w01"),
+            ("badge_black-v3_c02_w02", "black-v3_c02_w02")])
+
+    def test_a_short_window_between_two_badges_is_dropped_and_the_previous_badge_extends(self):
+        """两个新岩点 0.3 s 内先后首次接触：中间那枚牌的显示窗不足 0.4 s，不显示它，
+        前一张牌延到下一个显示的事件（15.0 s）；stdout 记下丢的是哪一枚。"""
+        events = [(103, 8.0, 9.0), (16, 12.0, 12.1), (23, 12.3, 13.0), (31, 15.0, 16.0)]
+        self.reveal = write_reveal(self.root / self.REVEAL, events)
+        self.badges = write_badges(self.root, events, self.media)
+        result, plan = self.build_ok(self.hud_list())
+        self.assertEqual(self.segments(plan), [
+            ("black-v3_c01_w01", "boulder", 5.55, 8.0, "main"),
+            ("black-v3_c01_w02", "boulder", 8.0, 12.3, "main"),
+            ("black-v3_c01_w03", "boulder", 12.3, 15.0, "main"),
+            ("black-v3_c01_w04", "boulder", 15.0, 28.38, "main")])
+        self.assertEqual([clip[1] for clip in self.badge_clips(plan)],
+                         ["black-v3_c01_w02", "black-v3_c01_w03", "black-v3_c01_w04"])
+        self.assertEqual([clip[2] for clip in self.badge_clips(plan)],
+                         [self.badges["events"][index]["image"]["path"] for index in (0, 2, 3)])
+        self.assertIn("progress: routes[0] (black-v3).hud.progress order 2 的显示窗 12.00–12.30 s"
+                      " 不足 0.4 s，不显示它，它的窗并入前一段（前一张牌延到下一个事件）", result.stdout)
+
+    def test_consecutive_short_windows_at_the_start_are_all_dropped(self):
+        """开头几枚牌一个接一个不到 0.4 s：全部不显示，入点到第一枚够长的牌（8.6 s）都没有牌。"""
+        events = [(103, 8.0, 9.0), (16, 8.2, 9.0), (23, 8.4, 9.0), (31, 8.6, 9.0), (40, 15.0, 16.0)]
+        self.reveal = write_reveal(self.root / self.REVEAL, events)
+        self.badges = write_badges(self.root, events, self.media)
+        result, plan = self.build_ok(self.hud_list())
+        self.assertEqual(self.segments(plan), [
+            ("black-v3_c01_w01", "boulder", 5.55, 8.6, "main"),
+            ("black-v3_c01_w02", "boulder", 8.6, 15.0, "main"),
+            ("black-v3_c01_w03", "boulder", 15.0, 28.38, "main")])
+        self.assertEqual([clip[1] for clip in self.badge_clips(plan)],
+                         ["black-v3_c01_w02", "black-v3_c01_w03"])
+        for order in (1, 2, 3):
+            self.assertIn("order %d 的显示窗" % order, result.stdout)
+        self.assertNotIn("order 4 的显示窗", result.stdout)
+
+    def test_a_badge_left_with_too_little_at_the_cut_edge_is_not_shown_in_that_cut(self):
+        """最后一枚牌 28.1 s 才首次接触、到出点 28.38 s 只剩 0.28 s：不切出不足 0.4 s 的子段，
+        这一刀不显示它，前一张牌铺到出点。"""
+        events = [(103, 8.0, 9.0), (16, 10.0, 11.0), (23, 28.1, 28.2)]
+        self.reveal = write_reveal(self.root / self.REVEAL, events)
+        self.badges = write_badges(self.root, events, self.media)
+        result, plan = self.build_ok(self.hud_list())
+        self.assertEqual(self.segments(plan), [
+            ("black-v3_c01_w01", "boulder", 5.55, 8.0, "main"),
+            ("black-v3_c01_w02", "boulder", 8.0, 10.0, "main"),
+            ("black-v3_c01_w03", "boulder", 10.0, 28.38, "main")])
+        self.assertEqual([clip[1] for clip in self.badge_clips(plan)],
+                         ["black-v3_c01_w02", "black-v3_c01_w03"])
+        self.assertIn("progress: routes[0] (black-v3).hud.progress cuts[0] 里 order 3 只剩 0.28 s，"
+                      "不足 0.4 s，这一刀不显示它，前一张牌铺到 28.38", result.stdout)
+
+    def test_a_badge_reaching_the_cut_start_with_too_little_lets_the_next_one_start_at_the_cut(self):
+        """区间从 9.9 s 开始、第二枚牌 10.0 s 就到：入点到 10.0 s 只有 0.10 s，不够一段——
+        第二枚牌从入点铺起（最多早显示不到 0.4 s），不切出不足 0.4 s 的子段。"""
+        events = [(103, 3.0, 4.0), (16, 10.0, 11.0), (23, 20.0, 21.0)]
+        self.reveal = write_reveal(self.root / self.REVEAL, events)
+        self.badges = write_badges(self.root, events, self.media)
+        result, plan = self.build_ok(self.hud_list(cuts=[{"source": "boulder", "in": 9.9, "out": 28.38}]))
+        self.assertEqual(self.segments(plan), [
+            ("black-v3_c01_w01", "boulder", 9.9, 20.0, "main"),
+            ("black-v3_c01_w02", "boulder", 20.0, 28.38, "main")])
+        self.assertEqual([clip[1] for clip in self.badge_clips(plan)],
+                         ["black-v3_c01_w01", "black-v3_c01_w02"])
+        self.assertIn("progress: routes[0] (black-v3).hud.progress cuts[0] 入点到 order 2 只有 0.10 s，"
+                      "不足 0.4 s，order 2 从入点 9.90 铺起", result.stdout)
+
+    def test_every_sub_segment_is_at_least_0_4s_long(self):
+        """子段边界来自帧时刻（非整秒）：切出来的每一段都不短于 0.4 s。"""
+        events = [(103, 7.966, 9.0), (16, 9.2, 10.0), (23, 9.6, 10.0), (31, 28.0, 28.1)]
+        self.reveal = write_reveal(self.root / self.REVEAL, events)
+        self.badges = write_badges(self.root, events, self.media)
+        _, plan = self.build_ok(self.hud_list())
+        starts = [(segment["in"], segment["out"]) for segment in plan["segments"]]
+        self.assertEqual(starts[0], (5.55, 7.966))
+        for start, end in starts:
+            self.assertGreaterEqual(end - start, 0.4 - 1e-9, (start, end))
+
+    def test_the_card_stays_first_in_the_route_chapter_and_the_bar_still_lays_by_route(self):
+        """--cards：图卡仍是章首一段，子段跟在后面；进度条四层照旧按线路章铺设、分宽与没有子段时
+        一字不差（子段不改变分宽口径），进度牌一轨排在最底下。"""
+        write_card(self.root / "draft" / "cards" / "card_black-v3.png")
+        with_hud = self.add_white_route(self.hud_list(card={"image": "draft/cards/card_black-v3.png"}))
+        without = copy.deepcopy(with_hud)
+        del without["routes"][0]["hud"]
+        _, plain = self.build_ok(without, "--cards")
+        _, plan = self.build_ok(with_hud, "--cards")
+        self.assertEqual([(segment["id"], segment["role"]) for segment in plan["segments"]], [
+            ("card_black-v3", "card"), ("black-v3_c01_w01", "main"), ("black-v3_c01_w02", "main"),
+            ("black-v3_c01_w03", "main"), ("black-v3_c01_w04", "main"),
+            ("card_white-510c", "card"), ("white-510c_c01", "main")])
+        self.assertEqual(plan["chapters"][0]["segment_ids"],
+                         [segment["id"] for segment in plan["segments"][:5]])
+        self.assertEqual([overlay["name"] for overlay in plan["overlays"]],
+                         ["progress-badges", "bar-base", "bar-cum", "bar-fill", "bar-chip"])
+
+        def bar(the_plan):
+            return [(overlay["name"], [(clip["id"], clip.get("chapter"), clip.get("sweep_left"))
+                                       for clip in overlay["clips"]])
+                    for overlay in the_plan["overlays"] if overlay["name"] != "progress-badges"]
+        self.assertEqual(bar(plan), bar(plain))
+
+    def test_hooks_and_routes_without_hud_are_left_unsplit(self):
+        """钩子段不切、不铺牌；没有声明 hud 的线路照旧每刀一段、名字不带 _w。"""
+        collection = read_json(FIXTURES / "collection_list.valid.json")
+        collection["routes"][0]["color"] = BLACK_HEX
+        collection["routes"][0]["hud"] = {"progress": {"reveal": self.REVEAL, "badges": self.BADGES}}
+        _, plan = self.build_ok(collection)
+        self.assertEqual(self.segments(plan), [
+            ("hook_01", "boulder", 55.0, 58.6, "hook"),
+            ("black-v3_c01_w01", "boulder", 5.55, 8.0, "main"),
+            ("black-v3_c01_w02", "boulder", 8.0, 9.2, "main"),
+            ("black-v3_c01_w03", "boulder", 9.2, 15.0, "main"),
+            ("black-v3_c01_w04", "boulder", 15.0, 28.38, "main"),
+            # 第二刀 28.38–46.85 s：第三枚牌的窗口（15.0 s 到源尾）盖住了整刀，整刀一段、铺第三枚牌
+            ("black-v3_c02_w01", "boulder", 28.38, 46.85, "main"),
+            ("white-510c_c01", "difficulty", 3.0, None, "main")])
+        clips = self.badge_clips(plan)
+        self.assertEqual([clip[1] for clip in clips],
+                         ["black-v3_c01_w02", "black-v3_c01_w03", "black-v3_c01_w04",
+                          "black-v3_c02_w01"])
+        self.assertEqual(clips[-1][2], self.badges["events"][2]["image"]["path"])
+        self.assertEqual(plan["chapters"][1]["segment_ids"], [
+            "black-v3_c01_w01", "black-v3_c01_w02", "black-v3_c01_w03", "black-v3_c01_w04",
+            "black-v3_c02_w01"])
+
+    def test_a_route_may_not_take_the_name_of_a_badge_clip(self):
+        """进度牌片段叫 badge_<时间线段 id>：线路不能叫 badge_<另一条有进度牌的线路 id>，否则重名。"""
+        collection = self.hud_list()
+        collection["sources"].append({"id": "difficulty", "media": "assets/route-difficulty.mp4",
+                                      "subs": "subs/difficulty"})
+        collection["routes"].append({
+            "id": "badge_black-v3", "title": "粉 V2", "color": "#F0A0C0",
+            "cuts": [{"source": "difficulty", "in": 3.0, "out": 20.0}]})
+        result = self.build(collection)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("routes[1] (badge_black-v3): id 留给 black-v3 的接触进度牌片段，换一个", result.stdout)
+        self.assertIn("合集清单不合规，未写计划", result.stdout)
+        self.assertFalse(self.project["plan_path"].exists())
+
+
+class ProgressPlanThroughTheDraftTests(ProgressProject):
+    """带进度牌的 plan 交给 climbing-jianying-draft：先按 plan 审计，再装一份暂存草稿审。
+    用两条线路：黑 V3 有图卡与进度牌，白 5.10c 只有图卡（只有一条时 bar-cum 没有片段，
+    过不了 chapter_plan_v1 的 minItems，既有缺陷，不在本票）。字幕条都不跨子段边界。"""
+
+    def setUp(self):
+        super().setUp()
+        write_card(self.root / "draft" / "cards" / "card_black-v3.png")
+        write_json(self.root / "subs" / "boulder" / "cues.json", [
+            {"start": 6.0, "end": 7.9, "text": "这条黑 V3"},
+            {"start": 16.0, "end": 18.0, "text": "挂脚要高"}])
+        write_json(self.root / "subs" / "difficulty" / "cues.json", [
+            {"start": 5.0, "end": 7.0, "text": "白 5.10c"}])
+        collection = self.add_white_route(self.hud_list(card={"image": "draft/cards/card_black-v3.png"}))
+        result = self.build(collection, "--cards")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_the_plan_passes_the_draft_audit(self):
+        audit = run_capability("climbing-jianying-draft", "audit_draft.py",
+                               "--plan", self.project["plan_path"])
+        self.assertEqual(audit.returncode, 0, audit.stdout + audit.stderr)
+        self.assertIn("通过", audit.stdout)
+
+    def test_a_staging_draft_lays_each_badge_over_its_sub_segment(self):
+        """每枚牌铺满它绑定的子段（成片上的起止与那段 footage 逐帧相同）；同一轨上的牌不重叠；
+        进度条关键帧照旧每章各一组。"""
+        staging = self.root / "draft" / "staging"
+        built = run_capability("climbing-jianying-draft", "build_draft.py",
+                               "--plan", self.project["plan_path"], "--out", staging)
+        self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
+        self.assertIn("audit: 通过", built.stdout)
+        self.assertNotIn("breath:", built.stdout)      # 切点已在词界外，装配器没有再吸
+        audit = run_capability("climbing-jianying-draft", "audit_draft.py",
+                               staging, "--plan", self.project["plan_path"])
+        self.assertEqual(audit.returncode, 0, audit.stdout + audit.stderr)
+        self.assertIn("keyframes: KFTypePositionX×2 KFTypeScaleX×2", audit.stdout)
+        self.assertIn("protected_atoms: verified", audit.stdout)
+
+        timeline = read_json(staging / "timeline.json")
+        tracks = {track["name"]: track["clips"] for track in timeline["video"]}
+        self.assertEqual(list(tracks), ["footage", "progress-badges", "bar-base", "bar-cum",
+                                        "bar-fill", "bar-chip"])
+        footage = {clip["id"]: clip for clip in tracks["footage"]}
+        self.assertEqual([clip["id"] for clip in tracks["footage"]], [
+            "card_black-v3", "black-v3_c01_w01", "black-v3_c01_w02", "black-v3_c01_w03",
+            "black-v3_c01_w04", "card_white-510c", "white-510c_c01"])
+        badges = tracks["progress-badges"]
+        self.assertEqual([clip["id"] for clip in badges],
+                         ["badge_black-v3_c01_w02", "badge_black-v3_c01_w03", "badge_black-v3_c01_w04"])
+        for clip in badges:
+            bound = footage[clip["id"][len("badge_"):]]
+            self.assertEqual((clip["start"], clip["end"]), (bound["start"], bound["end"]), clip["id"])
+        # 成片上：图卡 1.5 s = 45 帧，入点到第一枚牌 2.45 s = 74 帧，三枚牌 1.2 s、5.8 s、13.38 s
+        self.assertEqual([(clip["start"], clip["end"]) for clip in badges],
+                         [(119, 155), (155, 329), (329, 730)])
+        self.assertTrue(all(earlier["end"] <= later["start"]
+                            for earlier, later in zip(badges, badges[1:])))
+        # 草稿 JSON：这一轨的片段与 footage 里被绑定的段占同一成片时间
+        content = read_json(staging / "draft_content.json")
+        footage_segments = next(track for track in content["tracks"]
+                                if track["name"] == "footage")["segments"]
+        bound_spans = [footage_segments[index]["target_timerange"] for index in (2, 3, 4)]
+        badge_spans = [segment["target_timerange"] for segment in next(
+            track for track in content["tracks"] if track["name"] == "progress-badges")["segments"]]
+        self.assertEqual(badge_spans, bound_spans)
+        # 章仍是线路章：窗口从图卡起、到最后一个子段止，中间含四个子段
+        self.assertEqual([chapter["segment_ids"] for chapter in timeline["chapters"]], [
+            ["card_black-v3", "black-v3_c01_w01", "black-v3_c01_w02", "black-v3_c01_w03",
+             "black-v3_c01_w04"],
+            ["card_white-510c", "white-510c_c01"]])
 
 
 if __name__ == "__main__":
