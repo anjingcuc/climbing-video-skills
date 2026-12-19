@@ -12,9 +12,10 @@ from pathlib import Path
 
 from PIL import Image
 
-from support import (FIXTURES, bright_pixels, make_project, read_json, run_capability, run_cli,
+from support import (BLACK_HEX, FIXTURES, bright_pixels, make_project, read_json, run_capability, run_cli,
                      schema, sha256_file, single_route_list, validate, write_badges, write_biomech,
-                     write_card, write_json, write_pill_cues, write_reveal, write_terms)
+                     write_card, write_declaration, write_derived, write_json, write_overlay_plan, write_pill_cues,
+                     write_reveal, write_terms)
 from test_progress_badges import GOLDEN_SINGLE, normalized_plan_text
 
 TERMS, CUES, BIOMECH = "subs/boulder/terms.json", "subs/boulder/cues.json", "pose/boulder/biomech.json"
@@ -476,6 +477,188 @@ class PillSlotTests(PillProject):
         collection["sources"][0]["fit"] = {"mode": "fill", "anchor": [1920, 1080]}
         _, plan = self.build_ok(collection)
         self.assertEqual([(pill["term"], pill["slot"]) for pill in self.kept_of(plan)][0], ("挂脚", "bottom-right"))
+
+
+class PillUnionTests(PillProject):
+    """同一条线路同时有接触进度牌、箭头标注与术语药丸：三种窗口的边界取并集切成同一批子段（有牌仍用 _w），
+    三条轨绑的是同一批子段——药丸在最底下，标注压着药丸，牌压着标注。源是派生主片，钩子从它截取也不切不铺。"""
+
+    EVENTS = [(103, 8.0, 9.0), (16, 9.6, 10.0), (23, 15.0, 16.0)]       # 牌：首次接触 8.0、9.6、15.0 s
+    WINDOWS = [(7.5, 9.0, ["pull"]), (20.0, 22.0, ["oppose"])]           # 标注窗：7.5–9.0、20.0–22.0 s
+    REVEAL, BADGES = "holds/reveal.json", "hud/badges/progress_badges.json"
+    OVERLAY, DECLARATION = "hud/annotations/overlay_plan.json", "draft/annotations.aligned.json"
+
+    def setUp(self):
+        super().setUp()
+        self.derived = write_derived(self.root)
+        write_overlay_plan(self.root, "black-v3", "boulder", self.WINDOWS)
+        write_declaration(self.root / self.DECLARATION, "black-v3", "boulder",
+                          arrows=[("pull", 7.5, 9.0)], tension=[("oppose", 20.0, 22.0)])
+        write_reveal(self.root / self.REVEAL, self.EVENTS)
+        self.badges = write_badges(self.root, self.EVENTS, self.derived["descriptor"])
+
+    def all_list(self, **route):
+        """黑 V3 在派生主片上同时有牌、标注与药丸。"""
+        collection = self.pill_list()
+        collection["sources"][0]["media"] = "derived/main/media.json"
+        collection["routes"][0]["color"] = BLACK_HEX
+        collection["routes"][0]["hud"] = {
+            "progress": {"reveal": self.REVEAL, "badges": self.BADGES},
+            "annotations": {"overlay_plan": self.OVERLAY, "declaration": self.DECLARATION},
+            "pills": {"terms": TERMS, "cues": CUES, "biomech": BIOMECH}}
+        collection["routes"][0].update(route)
+        return collection
+
+    def white_route(self, collection, with_pills=True):
+        """第二条线路白 5.10c（difficulty 3.0–20.0）：只有药丸（它的字幕目录里换一套同样的术语高亮）。"""
+        write_pill_cues(self.root / "subs" / "difficulty", *self.CUES_DOC)
+        write_terms(self.root / "subs" / "difficulty", self.HITS)
+        write_biomech(self.root / "pose" / "difficulty" / "biomech.json", 85.0)
+        collection["sources"].append({"id": "difficulty", "media": "assets/route-difficulty.mp4",
+                                      "subs": "subs/difficulty"})
+        route = {"id": "white-510c", "title": "白 5.10c", "color": "#F4F4F4",
+                 "cuts": [{"source": "difficulty", "in": 3.0, "out": 20.0}]}
+        if with_pills:
+            route["hud"] = {"pills": {"terms": "subs/difficulty/terms.json", "cues": "subs/difficulty/cues.json",
+                                      "biomech": "pose/difficulty/biomech.json"}}
+        collection["routes"].append(route)
+        return collection
+
+    def test_three_families_share_one_set_of_pieces_and_each_track_binds_its_own(self):
+        """牌的边界（8.0、9.6、15.0）、标注窗的边界（7.5、9.0、20.0、22.0）与药丸窗的边界（8.0、9.4、10.0、12.0、20.0、21.2）
+        取并集切成十一段 `_w01…_w11`；每枚牌、每张 HUD、每枚药丸各绑自己盖住的那几段，钩子不切不铺。"""
+        collection = self.all_list()
+        collection["opening"] = {"hooks": [{"source": "boulder", "in": 7.0, "out": 9.5}]}
+        result, plan = self.build_ok(collection)
+        self.assertEqual(self.segments(plan), [
+            ("hook_01", "boulder", 7.0, 9.5, "hook"),
+            ("black-v3_c01_w01", "boulder", 5.55, 7.5, "main"),
+            ("black-v3_c01_w02", "boulder", 7.5, 8.0, "main"),
+            ("black-v3_c01_w03", "boulder", 8.0, 9.0, "main"),
+            ("black-v3_c01_w04", "boulder", 9.0, 9.6, "main"),     # 9.4–9.6 的零头并入：药丸铺到 9.6
+            ("black-v3_c01_w05", "boulder", 9.6, 10.0, "main"),
+            ("black-v3_c01_w06", "boulder", 10.0, 12.0, "main"),
+            ("black-v3_c01_w07", "boulder", 12.0, 15.0, "main"),
+            ("black-v3_c01_w08", "boulder", 15.0, 20.0, "main"),
+            ("black-v3_c01_w09", "boulder", 20.0, 21.2, "main"),
+            ("black-v3_c01_w10", "boulder", 21.2, 22.0, "main"),
+            ("black-v3_c01_w11", "boulder", 22.0, 28.38, "main")])
+        self.assertEqual([overlay["name"] for overlay in plan["overlays"]],
+                         ["term-pills", "annotations", "progress-badges"])
+        self.assertEqual([(clip[0], clip[1]) for clip in self.pills_of(plan)], [
+            ("pill_black-v3_c01_w03", "black-v3_c01_w03"), ("pill_black-v3_c01_w04", "black-v3_c01_w04"),
+            ("pill_black-v3_c01_w06", "black-v3_c01_w06"), ("pill_black-v3_c01_w09", "black-v3_c01_w09")])
+        self.assertEqual([clip[1] for clip in self.track(plan, "annotations")],
+                         ["black-v3_c01_w02", "black-v3_c01_w03", "black-v3_c01_w09", "black-v3_c01_w10"])
+        self.assertEqual([clip[1] for clip in self.track(plan, "progress-badges")],
+                         ["black-v3_c01_w%02d" % index for index in range(3, 12)])
+        # 牌盖到下一个事件为止：第一枚到 9.6、第二枚到 15.0、第三枚到出点
+        self.assertEqual([clip[2] for clip in self.track(plan, "progress-badges")],
+                         [self.badges["events"][index]["image"]["path"] for index in (0, 0, 1, 1, 1, 2, 2, 2, 2)])
+        # 药丸图片：同一枚药丸盖住的两段用同一张图
+        self.assertEqual([clip[2] for clip in self.pills_of(plan)][0], [clip[2] for clip in self.pills_of(plan)][1])
+        ids = [segment["id"] for segment in plan["segments"]] + [
+            clip["id"] for overlay in plan["overlays"] for clip in overlay["clips"]]
+        self.assertEqual(len(ids), len(set(ids)), ids)
+        self.assertEqual(sorted(plan["notes"]), ["annotations", "pills", "progress"])
+        self.assertEqual([(pill["term"], pill["end"]) for pill in self.notes_of(plan)["kept"]],
+                         [("挂脚", 9.4), ("换脚", 12.0), ("勾脚", 21.2)])
+        self.assertIn("pills: %s cuts[0] 药丸「挂脚」 之后只剩 0.20 s，不足 0.4 s，「挂脚」 铺到 9.60" % WHERE,
+                      result.stdout)
+
+    def test_two_routes_with_pills_and_cards_keep_the_bar_on_top(self):
+        """--cards：两条线路，黑 V3 三种 HUD 都有、白 5.10c 只有药丸（子段用 _p）；药丸一轨在最底下，
+        进度条四层压在牌上面，照旧按线路章铺设。"""
+        write_card(self.root / "draft" / "cards" / "card_black-v3.png")
+        write_card(self.root / "draft" / "cards" / "card_white-510c.png")
+        collection = self.white_route(self.all_list(card={"image": "draft/cards/card_black-v3.png"}))
+        collection["routes"][1]["card"] = {"image": "draft/cards/card_white-510c.png"}
+        _, plan = self.build_ok(collection, "--cards")
+        self.assertEqual([(segment["id"], segment["role"]) for segment in plan["segments"]][:2],
+                         [("card_black-v3", "card"), ("black-v3_c01_w01", "main")])
+        # 白 5.10c 的保留区间 3.0–20.0：挂脚、换脚在区间内（勾脚 20.0 s 起正好在出点上，不算）
+        self.assertEqual(self.segments(plan)[-5:], [
+            ("white-510c_c01_p01", "difficulty", 3.0, 8.0, "main"),
+            ("white-510c_c01_p02", "difficulty", 8.0, 9.4, "main"),
+            ("white-510c_c01_p03", "difficulty", 9.4, 10.0, "main"),
+            ("white-510c_c01_p04", "difficulty", 10.0, 12.0, "main"),
+            ("white-510c_c01_p05", "difficulty", 12.0, 20.0, "main")])
+        self.assertEqual([overlay["name"] for overlay in plan["overlays"]],
+                         ["term-pills", "annotations", "progress-badges", "bar-base", "bar-cum", "bar-fill", "bar-chip"])
+        self.assertEqual([(clip[0], clip[1]) for clip in self.pills_of(plan)][-2:], [
+            ("pill_white-510c_c01_p02", "white-510c_c01_p02"), ("pill_white-510c_c01_p04", "white-510c_c01_p04")])
+        self.assertEqual(sorted(plan["notes"]["pills"]), ["black-v3", "white-510c"])
+        self.assertEqual(plan["notes"]["pills"]["white-510c"]["source"], "difficulty")
+        # 两条线路的药丸图各有自己的文件名
+        self.assertEqual(sorted(Path(clip["image"]["path"]).name.split("_")[1] for clip in plan["overlays"][0]["clips"]),
+                         ["black-v3"] * 4 + ["white-510c"] * 2)
+
+
+class PillPlanThroughTheDraftTests(PillUnionTests):
+    """带图卡、牌、标注与药丸的 plan 交给 climbing-jianying-draft：先按 plan 审计，再装一份暂存草稿审。
+    用两条线路：黑 V3 三种 HUD 都有，白 5.10c 只有图卡（只有一条时 bar-cum 没有片段，过不了 chapter_plan_v1 的
+    minItems，既有缺陷，不在本票）。字幕条不落在子段零头上。"""
+
+    def setUp(self):
+        super().setUp()
+        write_card(self.root / "draft" / "cards" / "card_black-v3.png")
+        write_card(self.root / "draft" / "cards" / "card_white-510c.png")
+        # 字幕条换成一套不在零头里的；三枚药丸仍是挂脚 8.0–9.4、换脚 10.0–12.0、勾脚 20.0–21.2
+        write_pill_cues(self.root / "subs" / "boulder", (6.0, 7.0, "我们来看"), (8.0, 9.4, "挂脚"),
+                        (10.0, 12.0, "换脚", "然后"), (13.0, 14.0, "Tiffany"), (16.0, 19.0, "贴墙"),
+                        (20.0, 20.4, "勾脚"), (23.0, 24.0, "V3"))
+        write_terms(self.root / "subs" / "boulder", [
+            ("挂脚", 1, 8.0, 9.4, 2, "术语"), ("换脚", 2, 10.0, 11.0, 3, "术语"), ("Tiffany", 4, 13.0, 14.0, 4, "专名"),
+            ("贴墙", 5, 16.0, 19.0, 5, None), ("勾脚", 6, 20.0, 20.4, 6, "术语"), ("V3", 7, 23.0, 24.0, 7, "项目")])
+        write_json(self.root / "subs" / "difficulty" / "cues.json", [{"start": 3.1, "end": 7.0, "text": "白 5.10c"}])
+        collection = self.white_route(self.all_list(card={"image": "draft/cards/card_black-v3.png"}), with_pills=False)
+        collection["routes"][1]["card"] = {"image": "draft/cards/card_white-510c.png"}
+        result = self.build(collection, "--cards")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_the_plan_passes_the_draft_audit(self):
+        audit = run_capability("climbing-jianying-draft", "audit_draft.py", "--plan", self.project["plan_path"])
+        self.assertEqual(audit.returncode, 0, audit.stdout + audit.stderr)
+        self.assertIn("通过", audit.stdout)
+
+    def test_a_staging_draft_lays_each_pill_over_its_pieces(self):
+        """每枚药丸铺满它绑定的子段（成片上的起止与那段 footage 逐帧相同）；同一轨上的药丸不重叠；
+        term-pills 在 annotations 与 progress-badges 之下，三者都在进度条之下；进度条关键帧照旧每章各一组。
+        挂脚盖住 8.0–9.0 与 9.0–9.6 两段（标注窗的 9.0 边界切开它的窗，9.4–9.6 的零头并入后一段）。"""
+        staging = self.root / "draft" / "staging"
+        built = run_capability("climbing-jianying-draft", "build_draft.py",
+                               "--plan", self.project["plan_path"], "--out", staging)
+        self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
+        self.assertIn("audit: 通过", built.stdout)
+        audit = run_capability("climbing-jianying-draft", "audit_draft.py", staging, "--plan", self.project["plan_path"])
+        self.assertEqual(audit.returncode, 0, audit.stdout + audit.stderr)
+        self.assertIn("keyframes: KFTypePositionX×2 KFTypeScaleX×2", audit.stdout)
+
+        timeline = read_json(staging / "timeline.json")
+        tracks = {track["name"]: track["clips"] for track in timeline["video"]}
+        self.assertEqual(list(tracks), ["footage", "term-pills", "annotations", "progress-badges",
+                                        "bar-base", "bar-cum", "bar-fill", "bar-chip"])
+        footage = {clip["id"]: clip for clip in tracks["footage"]}
+        self.assertEqual([clip["id"] for clip in tracks["footage"]][:5], [
+            "card_black-v3", "black-v3_c01_w01", "black-v3_c01_w02", "black-v3_c01_w03", "black-v3_c01_w04"])
+        pills = tracks["term-pills"]
+        self.assertEqual([clip["id"] for clip in pills], [
+            "pill_black-v3_c01_w03", "pill_black-v3_c01_w04", "pill_black-v3_c01_w06", "pill_black-v3_c01_w09"])
+        for clip in pills:
+            bound = footage[clip["id"][len("pill_"):]]
+            self.assertEqual((clip["start"], clip["end"]), (bound["start"], bound["end"]), clip["id"])
+        self.assertTrue(all(earlier["end"] <= later["start"] for earlier, later in zip(pills, pills[1:])))
+        # 同一枚药丸盖住的两段（w03、w04）用同一张图：两段的素材路径相同；三枚药丸三张不同的图
+        path_of = {entry["id"]: entry["path"] for entry in timeline["files"]}
+        self.assertEqual(path_of[pills[0]["file_id"]], path_of[pills[1]["file_id"]])
+        self.assertEqual(len({path_of[clip["file_id"]] for clip in pills}), 3)
+        # 草稿 JSON：term-pills 轨的片段与 footage 里被绑定的段占同一成片时间
+        content = read_json(staging / "draft_content.json")
+        footage_spans = [segment["target_timerange"] for segment in next(
+            track for track in content["tracks"] if track["name"] == "footage")["segments"]]
+        pill_spans = [segment["target_timerange"] for segment in next(
+            track for track in content["tracks"] if track["name"] == "term-pills")["segments"]]
+        self.assertEqual(pill_spans, [footage_spans[index] for index in (3, 4, 6, 9)])
 
 
 if __name__ == "__main__":
