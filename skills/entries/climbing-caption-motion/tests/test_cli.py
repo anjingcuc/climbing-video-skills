@@ -17,6 +17,7 @@ class CaptionMotionCliTest(unittest.TestCase):
     def run_cli(self, *args: object) -> subprocess.CompletedProcess[str]:
         env = os.environ.copy()
         env["PYTHONDONTWRITEBYTECODE"] = "1"
+        env["CLIMBING_HF_ENV"] = os.devnull
         return subprocess.run(
             [sys.executable, "-B", str(RUN_PY), *(str(arg) for arg in args)],
             capture_output=True,
@@ -155,6 +156,41 @@ class CaptionMotionCliTest(unittest.TestCase):
                 "--gpu", "--browser-gpu",
             ])
             self.assertEqual(output.read_bytes(), b"fake playable mp4")
+
+    def test_render_delegates_to_shared_launcher_without_hyperframes_binary(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            work = root / "work" / "caption-motion"
+            work.mkdir(parents=True)
+            output = root / "dist" / "preview-1080.mp4"
+            launcher = root / "launcher-fixture.py"
+            launcher.write_text(
+                "import json, sys\n"
+                "from pathlib import Path\n"
+                "Path('launcher-argv.json').write_text(json.dumps(sys.argv[1:]), encoding='utf-8')\n"
+                "args = sys.argv[sys.argv.index('--') + 1:]\n"
+                "out = Path(args[args.index('-o') + 1])\n"
+                "out.parent.mkdir(parents=True, exist_ok=True)\n"
+                "out.write_bytes(b'remote playable mp4')\n",
+                encoding="utf-8",
+            )
+
+            result = self.run_cli(
+                "render", "--hf-launcher", launcher, "--hf-version", "0.10.45",
+                "--cwd", work, "--composition", "public", "--output", output, "--fps", 30,
+            )
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            forwarded = json.loads((work / "launcher-argv.json").read_text(encoding="utf-8"))
+            self.assertIn("--version", forwarded)
+            self.assertIn("0.10.45", forwarded)
+            self.assertNotIn("--bin", forwarded)
+            self.assertEqual(forwarded[forwarded.index("--") + 1:], [
+                "render", "public", "-o", str(output.resolve()), "--fps", "30",
+                "--gpu", "--browser-gpu",
+            ])
+            self.assertEqual(output.read_bytes(), b"remote playable mp4")
+
     def test_prepare_accepts_srt_shaped_txt(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "caption-smoke-1208"

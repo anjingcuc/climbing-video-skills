@@ -14,7 +14,7 @@
   },
   "beats": "beats.json",
   "tokens": {"schema": "climbing_design_tokens_v1", "tiles": "hidden"},
-  "hyperframes": {"version": "0.9.84"},
+  "hyperframes": {"version": "0.10.45"},
   "source_time_monotonic": true,
   "n_frames": 375,
   "segments": [

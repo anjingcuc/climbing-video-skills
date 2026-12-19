@@ -108,7 +108,7 @@ class ThreeMuxCliTests(unittest.TestCase):
                      "timing": "flow", "window": [10, 11], "beats": {"step1": {"moment": 10.5}},
                      "arrows": [], "tiles": "hidden"}
             write_json(anim / "beats.json", beats)
-            (anim / "hf_last.log").write_text("[hf.py] version=0.9.84 attempt=1 exit=0\n", encoding="utf-8")
+            (anim / "hf_last.log").write_text("[hf.py] version=0.10.45 attempt=1 exit=0\n", encoding="utf-8")
             result = subprocess.run([sys.executable, str(RUN), "mux", str(anim)],
                                     capture_output=True, text=True, encoding="utf-8", check=False)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -121,7 +121,7 @@ class ThreeMuxCliTests(unittest.TestCase):
             self.assertEqual(meta["video"]["width"], 1080)
             self.assertEqual(meta["video"]["height"], 1920)
             self.assertEqual(meta["video"]["fps"], 30)
-            self.assertEqual(meta["hyperframes"]["version"], "0.9.84")
+            self.assertEqual(meta["hyperframes"]["version"], "0.10.45")
             self.assertTrue(meta["three"]["prebuilt_glb"])
 
 

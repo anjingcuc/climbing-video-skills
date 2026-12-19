@@ -1,33 +1,57 @@
-# HyperFrames · 唯一启动器与版本实测
+# HyperFrames · 共享启动器、版本与渲染节点
 
-`scripts/hf.py` 是全体系唯一启动器。默认 **0.9.84**；`--version x.y.z` 优先，其次 `HF_VERSION`，check 与 render 必须显式保持同一版本。`HYPERFRAMES_BIN` 或 `--bin` 可给固定二进制，否则优先解析 npx 缓存中完全同版本的 package，再回退 npx 安装。
+`scripts/hf.py` 是共享启动器，`scripts/hf_node.py` 是远程节点执行器，默认 **0.10.45**；`--version x.y.z` 优先，其次 `HF_VERSION`。check 与 render 必须保持同一版本。`HYPERFRAMES_BIN` 或 `--bin` 可给本地固定二进制，否则优先解析 npx 缓存中完全同版本的 package，再回退 npx 安装；本地 Node 可用 `--node-bin` 指定。
 
 ```bash
 python scripts/hf.py --cwd <段目录> -- check
 python scripts/hf.py --cwd <段目录> -- render
-HF_VERSION=0.8.6 python scripts/hf.py --cwd <段目录> -- check   # POSIX 示例
+HF_VERSION=0.10.45 python scripts/hf.py --cwd <段目录> -- check   # POSIX 示例
 ```
 
-## 浏览器重试
+攀岩体系独立锁定 HF，不依赖全局 HF 升级。升级窗口用目标版本执行 `npx hyperframes@0.10.45 browser ensure`，本地首次启动让 CLI 管理配套浏览器；不要用旧浏览器路径覆盖快速捕获路径。Windows 本地启动默认 `PRODUCER_WINDOWS_BEGINFRAME=true`，可用同名环境变量显式覆盖；远程 Linux 不需要该开关。升级后必须重跑 check、真实 render、ffprobe 与成片抽帧，并确认摘要为 `beginframe capture`。
 
-第一次失败日志命中浏览器启动标记时，只重试一次：寻找 `HYPERFRAMES_BROWSER_PATH` / `--browser` / 系统浏览器，并加 software ANGLE（调用者未显式给 --gpu 时）。布局、遮挡、媒体适配等合成错误绝不重试。每次尝试有界，日志在 `hf_last_attempt*.log` 与 `hf_last.log`。
+## 本地环境文件
 
-启动器直接共享当前控制台，不加 CREATE_NO_WINDOW；旧经验表明那会让引擎输出和 --help 在 Windows 上无声消失。一次只跑一个 HyperFrames 作业；中断后清理段目录 `.hyperframes/video-state-lock` 再重跑。
+节点连接信息与运行时路径只放本地文件，不进 SKILL 或仓库。加载优先级：进程环境 > `CLIMBING_HF_ENV` 指定文件 > `$CLIMBING_WORKSPACE/hf-render.env` > `$CLIMBING_WORKSPACE/.env`。未设置工作区变量时，从 `--cwd` 向上发现含 `hf-render.env` 的工作区。文件采用无变量展开的 `KEY=VALUE`；`--env-file` 可显式指定。
 
-快照是 `snapshot --at a,b,c -o <dir>`。没有新快照时不要拿旧图充数；最终应从 final.mp4 抽帧确认箭头/HUD 没有因 draw() 回调异常消失。
+```dotenv
+HF_VERSION=0.10.45
+CLIMBING_HF_NODE=gpu-a
+CLIMBING_HF_GPU_A_SSH=<SSH 别名>
+CLIMBING_HF_GPU_A_BROWSER=<远端 Chrome 绝对路径>
+CLIMBING_HF_GPU_A_NPX=<远端 npx 绝对路径>
+CLIMBING_HF_GPU_A_PATH=<远端 Node bin 目录>
+CLIMBING_HF_GPU_A_HOME=<可选隔离 HOME>
+CLIMBING_HF_GPU_A_ROOT=~/.climbing-hf
+CLIMBING_HF_GPU_A_GPU=gpu
+CLIMBING_HF_GPU_A_LANES=2
+CLIMBING_HF_GPU_A_MAX_LOAD1=8
+CLIMBING_HF_GPU_A_MAX_GPU=50
+```
 
-## 0.9.84 与 0.8.6 同素材实测
+逻辑节点名转为大写、非字母数字转为下划线后构成变量前缀。`CLIMBING_HF_NODE=local` 是默认值。远程必须配置 `SSH` 与 `BROWSER`；`GPU` 为 `gpu` 或 `none`，`LANES` 为 1–32，负载阈值可留空。SSH 别名需支持免交互登录，远端需有 Node ≥22.19、npm/npx、ffmpeg、tar、flock、setsid 与已安装 Chrome。
 
-测试方法：同一份 3 s、1080×1920、30 fps 的真实叠加合成，分别指定版本跑 check 与 render；记录 wall time、退出码、日志与 final 可播放性。运行产物只在冒烟目录，不进技能包。
+## 节点路由与并发
 
-| 版本 | check | render | check+render 耗时 | 结论/错误 |
-|---|---|---|---|---|
-| 0.9.84 | 0，14.297 s | 0，20.040 s | **34.337 s** | 通过；final 为 H.264/AAC、1080×1920、30 fps、3.000 s，完整解码通过 |
-| 0.8.6 | 0，17.995 s | 0，24.137 s | **42.132 s** | 通过；同样的媒体与完整解码检查通过 |
+只有 `render` 路由到 `CLIMBING_HF_NODE`；`check`、`snapshot` 与人工审看留在本机。项目首次 render 写 `work/hf-render-context.json`，记录逻辑节点与 HF 版本；后续所有段必须一致，换节点或版本须另建项目目录。旧项目已有 ready 段但无节点记录时，只在本地且所有旧段与本次版本一致才允许续跑。
 
-对照在 2026-12-08 使用同一 Chrome、独立目录与逐份计时日志完成；原始结果见冒烟 `compare.json`。默认继续取 **0.9.84**：本次比 0.8.6 快约 18.5%，没有必要回钉旧版。
+远程协议：tar-over-SSH 上传当前合成（排除缓存、旧渲染与审看产物）→ `setsid` 脱离会话启动 → `flock` 获取车道 → 负载守卫 → `nice -n 10` 渲染 → 拉回单个输出并清理作业目录。每车道使用持久独立 `HYPERFRAMES_CACHE_DIR`，同时设 `HYPERFRAMES_RENDER_LOCK=off`、`umask 022`。多个段可由多个进程并发提交；每节点并发上限由 `LANES` 决定，本地渲染仍一次一个。
 
-首次不指定浏览器时还复现了旧坑：0.9.84 render 在另一进程安装 chrome-headless-shell 的锁上等待，首次 900 s 有界尝试退出后，启动器用已装 Chrome 重试，render 约 20.756 s 完成。故“浏览器路径重试”是默认启动器的必要组成，而不是可选便利；check/render 各自都可能遇到安装锁。
+未传 `-o` 时，远程 MP4 拉回 `<段目录>/renders/remote-<作业id>.mp4`；显式 `-o` 保留调用方输出位置。远程默认格式为 MP4，其它格式必须显式传 `-o`。`hf_last_attempt1.log` 与 `hf_last.log` 保存远端摘要和错误，节点密钥或别名不写入项目节点记录。
+
+## 浏览器重试与审看
+
+本地第一次失败日志命中浏览器启动标记时，只重试一次：寻找 `HYPERFRAMES_BROWSER_PATH` / `--browser` / 系统浏览器，并加 software ANGLE（调用者未显式给 --gpu 时）。布局、遮挡、媒体适配等合成错误不重试。每次尝试有界，日志在 `hf_last_attempt*.log` 与 `hf_last.log`。
+
+快照是 `snapshot --at a,b,c -o <dir>`。没有新快照时不要用旧图充数；最终应从 final.mp4 抽帧确认箭头/HUD 没有因 draw() 回调异常消失。
+
+## 历史实测与当前升级门禁
+
+2026-12-08 的同一份 3 s、1080×1920、30 fps 真实叠加对照中，0.9.84 的 check+render 为 34.337 s，0.8.6 为 42.132 s；两者 H.264/AAC、时长与完整解码均通过。这是历史选型记录，不代表当前版本性能。
+
+0.10.45 升级与多节点改造必须另留同素材 check/render、ffprobe、抽帧和远程摘要证据；跨平台渲染不作逐像素比较，同项目只比较同节点同版本产物。
+
+2026-12-15 冒烟结果：10 s 最小合成在本机默认硬件 BeginFrame 下 render 9.8 s；GPU 远程节点 render 5.0 s、含传输 13.1 s；CPU 远程节点 render 10.5 s、含传输 34.9 s。3 s 真实攀岩叠加在 GPU 节点 render 9.3 s、含传输 18.9 s，`finalize_segment` 已产出 1080×1920、30 fps、90 帧的 ready `final.mp4 + meta.json`。本地旧安装器若长期停在下载阶段，可使用代理获取同一官方 Chrome 构建，再用 `browser ensure` 确认缓存可用。
 
 ## 合成检查要点
 

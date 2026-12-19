@@ -25,6 +25,58 @@ class CaptionMotionError(Exception):
         self.code = code
 
 
+def parse_env_file(path: Path) -> dict[str, str]:
+    values = {}
+    for raw in path.read_text(encoding="utf-8-sig").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("export "):
+            line = line[7:].lstrip()
+        if "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key, value = key.strip(), value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+            value = value[1:-1]
+        if key:
+            values[key] = value
+    return values
+
+
+def hf_environ(explicit_file: str | None = None, cwd: str | None = None) -> dict[str, str]:
+    process = dict(os.environ)
+    selected = explicit_file or process.get("CLIMBING_HF_ENV")
+    if selected and selected == os.devnull:
+        files = []
+    elif selected:
+        path = Path(selected)
+        if not path.is_file():
+            raise CaptionMotionError(EXIT_MISSING, f"HF 环境文件不存在：{path}")
+        files = [path]
+    elif process.get("CLIMBING_WORKSPACE"):
+        workspace = Path(process["CLIMBING_WORKSPACE"])
+        files = [workspace / ".env", workspace / "hf-render.env"]
+    else:
+        start = Path(cwd or os.getcwd()).resolve()
+        files = []
+        for candidate in (start, *start.parents):
+            if (candidate / "hf-render.env").is_file():
+                files = [candidate / ".env", candidate / "hf-render.env"]
+                break
+            if (candidate / "runs").is_dir() and (candidate / ".env").is_file():
+                files = [candidate / ".env"]
+                break
+    values = {}
+    for path in files:
+        if path.is_file():
+            values.update(parse_env_file(path))
+    values.update(process)
+    if files and files[-1].name == "hf-render.env":
+        values["CLIMBING_HF_ENV"] = str(files[-1])
+    return values
+
+
 TIME = r"(\d{2}):(\d{2}):(\d{2})[,.](\d{3})"
 TIMECODE = re.compile(r"^" + TIME + r"\s*-->\s*" + TIME + r"$")
 
@@ -167,11 +219,8 @@ def cmd_check(args: argparse.Namespace) -> int:
 
 
 def cmd_render(args: argparse.Namespace) -> int:
-    binary = Path(args.hyperframes_bin or os.environ.get("HYPERFRAMES_BIN", ""))
+    env = hf_environ(args.env_file, args.cwd)
     cwd = Path(args.cwd).resolve()
-    if not binary.is_file():
-        raise CaptionMotionError(
-            EXIT_MISSING, "缺 HyperFrames CLI；用 --hyperframes-bin 或 HYPERFRAMES_BIN 指定 hyperframes.mjs")
     if not cwd.is_dir():
         raise CaptionMotionError(EXIT_MISSING, f"渲染工作目录不存在：{cwd}")
     output = Path(args.output).resolve()
@@ -179,10 +228,31 @@ def cmd_render(args: argparse.Namespace) -> int:
     hf_args = ["render", args.composition, "-o", str(output), "--fps", str(args.fps)]
     if not args.software:
         hf_args += ["--gpu", "--browser-gpu"]
-    node = args.node or shutil.which("node") or "node"
-    command = [node, str(binary.resolve()), *hf_args]
+    launcher_value = args.hf_launcher or env.get("CLIMBING_HF_LAUNCHER", "")
+    binary_value = args.hyperframes_bin or env.get("HYPERFRAMES_BIN", "")
+    if launcher_value:
+        launcher = Path(launcher_value)
+        if not launcher.is_file():
+            raise CaptionMotionError(EXIT_MISSING, f"共享 HF 启动器不存在：{launcher}")
+        command = [sys.executable, str(launcher.resolve()), "--cwd", str(cwd)]
+        if args.env_file or env.get("CLIMBING_HF_ENV"):
+            command += ["--env-file", str(args.env_file or env["CLIMBING_HF_ENV"])]
+        if args.hf_version:
+            command += ["--version", args.hf_version]
+        if binary_value:
+            command += ["--bin", binary_value]
+        if args.node:
+            command += ["--node-bin", args.node]
+        command += ["--", *hf_args]
+    else:
+        binary = Path(binary_value)
+        if not binary.is_file():
+            raise CaptionMotionError(
+                EXIT_MISSING, "缺 HyperFrames CLI；用 --hyperframes-bin / HYPERFRAMES_BIN，或配置 CLIMBING_HF_LAUNCHER")
+        node = args.node or shutil.which("node") or "node"
+        command = [node, str(binary.resolve()), *hf_args]
     try:
-        result = subprocess.run(command, cwd=str(cwd), check=False)
+        result = subprocess.run(command, cwd=str(cwd), env=env, check=False)
     except OSError as error:
         raise CaptionMotionError(EXIT_RUNTIME, f"无法启动渲染器：{error}") from error
     if result.returncode:
@@ -211,6 +281,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--hyperframes-bin", default=None,
         help="hyperframes.mjs 路径；缺省读 HYPERFRAMES_BIN，不引用其它技能脚本",
     )
+    render.add_argument(
+        "--hf-launcher", default=None,
+        help="共享 HF 启动器；缺省读 CLIMBING_HF_LAUNCHER，远程渲染必须配置",
+    )
+    render.add_argument("--hf-version", default=None, help="共享启动器的固定 HF 版本")
+    render.add_argument("--env-file", default=None, help="本地 HF 环境文件；缺省读 CLIMBING_HF_ENV")
     render.add_argument("--node", default=None, help="Node.js 可执行文件；缺省在 PATH 查找")
     render.add_argument("--cwd", required=True, help="合成与渲染日志所在工作目录")
     render.add_argument("--composition", required=True, help="HyperFrames 合成目录，如 public")
