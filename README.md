@@ -118,10 +118,10 @@ python scripts/install.py
 python scripts/install.py --check --strict
 ```
 
-安装副本排除 `tests/` 与缓存，是只读产物。日常维护在仓库中改技能，跑该技能测试后重新安装；仓库工具自身的回归命令是：
+安装副本排除 `tests/` 与缓存，是只读产物。日常维护在仓库中改技能或工具，统一运行：
 
 ```powershell
-python -m unittest discover scripts/tests
+python scripts/finish_skill.py --skill <name>
 ```
 
 在带有 `tools/package_climbing_skills.py` 的运行工作区打包 14 个 `.skill`：
