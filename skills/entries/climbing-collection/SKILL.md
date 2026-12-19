@@ -9,7 +9,7 @@ description: 把一批线路讲解视频剪成竖屏合集的零转码剪映草�
 
 ## 前置
 
-- 按名调用的能力技能：climbing-media-prep（本地副本与身份记录）、climbing-transcribe（字幕条与词级账本）、climbing-jianying-draft（建、审、装草稿）；线路图卡（可选）来自 climbing-explain-render。
+- 按名调用的能力技能：climbing-media-prep（本地副本与身份记录）、climbing-transcribe（字幕条与词级账本）、climbing-jianying-draft（建、审、装草稿）；线路图卡（可选）来自 climbing-explain-render 的 `readline_still.py route-card`。
 - 本技能的脚本只要 Python 3.8+、`jsonschema`（校验清单）与 Pillow（出章节卡、校验图卡）。字体用 `--font` / `--font-light` 指定，回退环境变量 `CLIMBING_CARD_FONT` / `CLIMBING_CARD_FONT_LIGHT`，都没有时在系统字体目录里找中文黑体。
 - 转写引擎与草稿库的位置见运行工作区 AGENTS.md 的依赖表。本技能只写项目目录的 `draft/`：`collection.json`（合集清单）、`plan.json`（章节计划）、`assets/`（章节卡 PNG）。
 
@@ -52,6 +52,6 @@ description: 把一批线路讲解视频剪成竖屏合集的零转码剪映草�
 - `合集清单不合规，未写计划`：按逐条提示改清单；`schema:` 开头的是形状错误，带 JSON 路径。
 - `…没有身份记录`：副本没经 climbing-media-prep 核对 → 回第 1 步的 `copy`。
 - `…里没有 cues.json`：那份源片还没转写 → 回 climbing-transcribe。
-- `…图卡 … 不存在` / `…必须是全画布 1080×1920 的 PNG`：图卡没出或尺寸格式不对 → 回 climbing-explain-render 重出这条线路的图卡。
+- `…图卡 … 不存在` / `…必须是全画布 1080×1920 的 PNG`：图卡没出或尺寸格式不对 → 用 climbing-explain-render 的 `readline_still.py route-card` 重出这条线路的图卡。
 - `切点未吸附：…词级账本里没有词`：那份源片没有可用词界，切点按计划位置 → 在剪映里抽看有没有切断半句。
 - `找不到中文字体`：用 `--font` 指到一个中文字体文件。

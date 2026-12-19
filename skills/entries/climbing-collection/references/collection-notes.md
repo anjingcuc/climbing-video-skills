@@ -22,9 +22,9 @@
 
 ## 线路图卡
 
-每条线路攀爬前铺的一张全画布静帧（岩点按首次有效接触编号），由读线能力 climbing-explain-render 产出；合集入口只声明与引用。
+每条线路攀爬前铺的一张全画布静帧（岩点按首次有效接触编号），由读线能力 climbing-explain-render 的 `readline_still.py route-card` 产出（`route_card_<sha8>.png`，写在它的 `--out-dir` 下，如 `<项目>/cards/route/`）；合集入口只声明与引用。
 
-- 清单里写 `routes[].card`：`image` 是图卡 PNG 的路径（相对路径相对项目目录），`duration` 是停留秒数，不写 1.5、最短 0.4。没有 `card` 的线路不放图卡，出的 plan 与没有这个字段时一字不差。
+- 清单里写 `routes[].card`：`image` 是那张 PNG 的路径（相对路径相对项目目录），`duration` 是停留秒数，不写 1.5、最短 0.4。没有 `card` 的线路不放图卡，出的 plan 与没有这个字段时一字不差。
 - 图卡必须正好是 1080×1920 的 PNG：`build_plan.py` 先查，文件不存在、读不了、尺寸或格式不对都逐条报出（退出码 2），什么都不写；合格的把 `{path, sha256, width, height}` 写进计划的静帧源，之后图卡变了 sha256 就对不上，审计会拦。
 - 进 plan 后是这条线路章的第一段：静帧源 `card_<线路id>`（`kind=still`）加一段 `role=card`（`in 0`、`out` 停留秒数），静音、靠恒等变换落位。章的计划时长把这段也算进去，进度条上这条线路的段随之变宽——加了图卡要重出 `--cards`。
 

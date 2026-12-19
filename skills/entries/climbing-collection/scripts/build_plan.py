@@ -252,8 +252,8 @@ def route_cards(collection, project):
         written = route["card"]["image"]
         path = resolve(written, project)
         if not path.is_file():
-            errors.append("%s: 图卡 %s 不存在——先用 climbing-explain-render 出这条线路的"
-                          "线路图卡（1080×1920 PNG）" % (where, written))
+            errors.append("%s: 图卡 %s 不存在——先用 climbing-explain-render 的 readline_still.py"
+                          " route-card 出这条线路的线路图卡（1080×1920 PNG）" % (where, written))
             continue
         try:
             with Image.open(path) as image:
