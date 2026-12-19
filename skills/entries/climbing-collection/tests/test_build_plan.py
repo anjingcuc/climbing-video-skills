@@ -38,6 +38,28 @@ class BuildPlanTests(unittest.TestCase):
         self.assertEqual(plan["sources"],
                          [{"id": "boulder", "kind": "source", "media": record["media"]}])
 
+    def test_source_fit_passes_through_to_the_plan_verbatim(self):
+        """清单源上的 fit（横屏源填满画布）原样进 plan 的源条目，不画图、不补默认；
+        不写 fit 时 plan 的源条目与从前一样没有这个键。"""
+        collection = single_route_list()
+        fit = {"mode": "fill", "anchor": [960, 540]}
+        collection["sources"][0]["fit"] = fit
+        write_json(self.project["list_path"], collection)
+        result = self.build()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        plan = read_json(self.project["plan_path"])
+        validate(plan, schema("climbing-jianying-draft", "chapter_plan_v1.schema.json"))
+        self.assertEqual(plan["sources"][0]["fit"], fit)
+        # 只透传：源条目其余字段不变
+        self.assertEqual(sorted(plan["sources"][0]), ["fit", "id", "kind", "media"])
+        self.assertEqual({k: v for k, v in plan["sources"][0].items() if k != "fit"},
+                         {"id": "boulder", "kind": "source",
+                          "media": read_json(self.project["identity_path"])[0]["media"]})
+
+        write_json(self.project["list_path"], single_route_list())
+        self.build()
+        self.assertNotIn("fit", read_json(self.project["plan_path"])["sources"][0])
+
     def test_hooks_then_routes_each_with_their_own_captions(self):
         """钩子排在片头、线路按清单顺序成章；每个源挂自己那份字幕条与词级账本。"""
         collection = read_json(FIXTURES / "collection_list.valid.json")
