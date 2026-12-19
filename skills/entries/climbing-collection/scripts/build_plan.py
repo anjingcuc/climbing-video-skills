@@ -16,6 +16,12 @@
 线路图卡：清单里声明 card 的线路，章首多一段静帧源（in 0、out 停留秒数）。静帧邻居会让
 装配器放弃气口吸附，所以这里的 presnap 先用各源片的词级账本把图卡两侧的切点吸附到词界。
 
+派生主片：sources[].media 按内容识别是 JSON 文档时，它是主片 Guard 的媒体描述（media.json）——
+按 climbing-media-prep 的契约查形状，所指的派生主片要存在且 sha256 与描述一致，旁边的
+occlusion_audit.json 按 climbing-explain-render 的契约查形状，再核对 mode=main、passed、
+decode.complete 与 video_sha256；计划里原样内嵌这份描述，不拿源片身份记录冒充。读不了退出码 2，
+对不上退出码 1。
+
 接触进度牌：清单里声明 hud.progress 的线路，先按生产者的契约核对 reveal（climbing-grip-contact）
 与图层集（climbing-explain-render）——只读它们的 contracts/，不 import——再把它的保留区间按
 接触窗切成不短于 0.4 s 的子段（<线路id>_c01_w01…），每枚牌按时间线段铺成一轨 progress-badges；
@@ -57,6 +63,9 @@ BAR_LAYERS = ("bar-base", "bar-cum", "bar-fill", "bar-chip")
 BADGE_TRACK = "progress-badges"
 BADGE_CLIP_PREFIX = "badge_"
 MIN_SUB_SECONDS = 0.4
+OCCLUSION_AUDIT = "occlusion_audit.json"
+DERIVED_HINT = ("——重跑 climbing-explain-render 的 climber_occlusion.py main，"
+                "让 media.json、main.mp4 与 occlusion_audit.json 一起出")
 
 
 def resolve(path, project) -> Path:
@@ -187,6 +196,10 @@ class UpstreamError(Exception):
     """上游产物没备齐：身份记录缺失或没核对通过、字幕目录里缺文件。"""
 
 
+class ListError(Exception):
+    """清单引用的产物彼此对不上（哈希、模式、语义）：清单不合规，什么都不写。"""
+
+
 def load_identity(identity):
     """读 assets/identity.json：必须是身份记录的数组（climbing-media-prep 的产物）。"""
     try:
@@ -209,34 +222,126 @@ def identity_record(records, media_path, project):
     return None
 
 
-def source_plan(collection, records, project):
-    """每个源 → (源片条目, 字幕条路径, 词级账本路径)。
+def json_document(path, where, written):
+    """sources[].media 按内容识别：是 JSON 文档就返回它（主片 Guard 的媒体描述），不是就返回 None。
 
-    身份记录存在即代表核对通过：这里原样内嵌记录里的媒体描述，不自己探测。
+    文件不存在按本地副本走身份记录（由那边报「没有身份记录」）；视频字节解码不出文本也返回 None；
+    看着是 JSON 却解析不了是上游产物读不了。
+    """
+    try:
+        raw = path.read_bytes()
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise UpstreamError("%s: %s 读不了：%s" % (where, written, exc))
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    if not text.lstrip().startswith(("{", "[")):
+        return None
+    try:
+        return json.loads(text)
+    except ValueError as exc:
+        raise UpstreamError("%s: %s 是 JSON 文档却读不了：%s——它是主片 Guard 的派生媒体描述%s"
+                            % (where, written, exc, DERIVED_HINT))
+
+
+def derived_media(descriptor_path, descriptor, where, project):
+    """主片 Guard 的媒体描述 → 说明行（空表即合格）；计划里原样内嵌这份描述。
+
+    按 climbing-media-prep 的契约查形状；描述所指的派生主片必须存在且 sha256 与描述一致；
+    同一目录的 occlusion_audit.json 按 climbing-explain-render 的契约查形状，再核对它是主片模式的
+    实测审计：mode 为 main、passed 为 true、decode.complete 为 true、video_sha256 等于实际字节
+    （ADR 0006：ready 必须来自实测审计）。读不了抛 UpstreamError；对不上是清单不合规。
+    """
+    media_schema = producer_schema(*MEDIA_CONTRACT[:2], where)
+    problems = product_errors(descriptor, media_schema, media_schema, where,
+                              "派生媒体描述", descriptor_path.name, MEDIA_CONTRACT[1])
+    if problems:
+        return problems
+    media_path = resolve(descriptor["path"], project)
+    if not media_path.is_file():
+        raise UpstreamError("%s: 派生媒体描述 %s 所指的派生主片不存在：%s%s"
+                            % (where, descriptor_path.name, descriptor["path"], DERIVED_HINT))
+    actual = sha256_file(media_path)
+    if descriptor["sha256"] != actual:
+        problems.append("%s: 派生主片 %s 的 sha256 与媒体描述 %s 不一致（描述 %s，实际 %s）"
+                        "——派生主片重出过就重出描述与审计%s"
+                        % (where, media_path, descriptor_path.name, descriptor["sha256"],
+                           actual, DERIVED_HINT))
+    audit_path = descriptor_path.parent / OCCLUSION_AUDIT
+    if not audit_path.is_file():
+        raise UpstreamError("%s: 派生媒体描述 %s 旁边没有遮挡审计 %s%s"
+                            % (where, descriptor_path.name, OCCLUSION_AUDIT, DERIVED_HINT))
+    try:
+        audit = json.loads(audit_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise UpstreamError("%s: 遮挡审计 %s 读不了：%s%s" % (where, audit_path, exc, DERIVED_HINT))
+    if not isinstance(audit, dict):
+        raise UpstreamError("%s: 遮挡审计 %s 不是 JSON 对象%s"
+                            % (where, audit_path, DERIVED_HINT))
+    problems += product_errors(audit, producer_schema(*OCCLUSION_CONTRACT[:2], where), media_schema,
+                               where, "遮挡审计", OCCLUSION_AUDIT, OCCLUSION_CONTRACT[2])
+    if problems:
+        return problems
+    if audit.get("mode") != "main":
+        problems.append("%s: 遮挡审计 %s 的 mode 是 %s，不是 main——合集只收主片 Guard 的派生主片，"
+                        "难点段的审计不能拿来当源" % (where, OCCLUSION_AUDIT, audit.get("mode")))
+    if audit.get("passed") is not True:
+        problems.append("%s: 派生主片 %s 的防遮挡实测审计未通过（passed 不为 true），不能当源"
+                        % (where, media_path))
+    if (audit.get("decode") or {}).get("complete") is not True:
+        problems.append("%s: 派生主片 %s 没有完整解码记录（decode.complete 不为 true）"
+                        % (where, media_path))
+    if audit.get("video_sha256") != actual:
+        problems.append("%s: 遮挡审计 %s 的 video_sha256 与派生主片实际字节不一致（审计 %s，实际 %s）"
+                        "——审计不是这份媒体出的%s"
+                        % (where, OCCLUSION_AUDIT, audit.get("video_sha256"), actual, DERIVED_HINT))
+    return problems
+
+
+def source_plan(collection, records, project):
+    """每个源 → ((源片条目, 字幕条路径, 词级账本路径), …) 与哪些源是派生主片。
+
+    本地副本：身份记录存在即代表核对通过，这里原样内嵌记录里的媒体描述，不自己探测。
+    派生主片：sources[].media 按内容识别是主片 Guard 的媒体描述时按 derived_media 核对，计划里
+    原样内嵌这份描述——不把源片身份记录冒充派生媒体身份（ADR 0007）。
     """
     entries = []
+    derived, problems = set(), []
     for index, source in enumerate(collection["sources"]):
         where = "sources[%d] (%s)" % (index, source["id"])
-        record = identity_record(records, source["media"], project)
-        if record is None:
-            raise UpstreamError(
-                "%s: %s 没有身份记录——先用 climbing-media-prep 的 copy "
-                "把源片复制进 assets/ 并核对" % (where, source["media"]))
-        if record.get("match") is not True:
-            raise UpstreamError(
-                "%s: 身份记录没有核对通过（match 不为 true）——重做 "
-                "climbing-media-prep 的 copy" % where)
+        media_path = resolve(source["media"], project)
+        descriptor = json_document(media_path, where, source["media"])
+        if descriptor is not None:
+            problems += derived_media(media_path, descriptor, where, project)
+            media = descriptor
+            derived.add(source["id"])
+        else:
+            record = identity_record(records, source["media"], project)
+            if record is None:
+                raise UpstreamError(
+                    "%s: %s 没有身份记录——先用 climbing-media-prep 的 copy "
+                    "把源片复制进 assets/ 并核对" % (where, source["media"]))
+            if record.get("match") is not True:
+                raise UpstreamError(
+                    "%s: 身份记录没有核对通过（match 不为 true）——重做 "
+                    "climbing-media-prep 的 copy" % where)
+            media = dict(record["media"])
         subs = resolve(source["subs"], project)
         for name in (CUES_FILE, TRANSCRIPT_FILE):
             if not (subs / name).is_file():
                 raise UpstreamError(
                     "%s: 字幕目录 %s 里没有 %s——先用 climbing-transcribe 转写"
                     % (where, source["subs"], name))
-        entry = {"id": source["id"], "kind": "source", "media": dict(record["media"])}
+        entry = {"id": source["id"], "kind": "source", "media": media}
         if "fit" in source:
             entry["fit"] = source["fit"]            # 横屏源填满画布：原样透传，装配写片段变换
         entries.append((entry, str(subs / CUES_FILE), str(subs / TRANSCRIPT_FILE)))
-    return entries
+    if problems:
+        raise ListError("\n".join(problems))
+    return entries, derived
 
 
 def sha256_file(path) -> str:
@@ -312,6 +417,9 @@ REVEAL_PRODUCT = ("climbing-grip-contact", "reveal.schema.json", "climbing_revea
 BADGES_PRODUCT = ("climbing-explain-render", "progress_badges.schema.json",
                   "climbing_progress_badges_v1")
 MEDIA_CONTRACT = ("climbing-media-prep", "media_description.schema.json")
+# 派生主片的遮挡审计也归 climbing-explain-render：主片 Guard 的实测证据（ADR 0006）
+OCCLUSION_CONTRACT = ("climbing-explain-render", "occlusion_audit.schema.json",
+                      "climbing_occlusion_audit_v1")
 REVEAL_HINT = ("先用 climbing-grip-contact 的 reveal 出这条线路的 reveal.json"
                "（holds/reveal.json）")
 BADGES_HINT = ("先用 climbing-explain-render 的 readline_still.py progress-badges 出这条线路"
@@ -932,7 +1040,7 @@ def main(argv=None):
         args.project if args.project is not None else default_project(args.list))))
     try:
         records = load_identity(project / "assets" / "identity.json")
-        entries = source_plan(collection, records, project)
+        entries, derived = source_plan(collection, records, project)
         cards = route_cards(collection, project)
         hud = hud_progress(collection, entries, project)
         snaps, notes = presnap(collection, entries, cards)
@@ -940,6 +1048,11 @@ def main(argv=None):
     except UpstreamError as exc:
         print(exc)
         return 2
+    except ListError as exc:
+        for line in str(exc).splitlines():
+            print(line)
+        print("合集清单不合规，未写计划")
+        return 1
     colours, colour_notes = route_colours(hud)
     notes = notes + badge_notes + colour_notes
     problems = colour_errors(collection, colours)

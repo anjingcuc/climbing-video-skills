@@ -268,3 +268,46 @@ def bright_pixels(image, box, at_least=200) -> int:
     red, green, blue = image.crop(box).split()[:3]
     return sum(1 for pixel in zip(red.getdata(), green.getdata(), blue.getdata())
                if min(pixel) >= at_least)
+
+
+# ---------------------------------------------------------------- 派生主片与箭头标注夹具
+
+# 主片 Guard 派生主片的画幅与帧率：与抱石那条本地副本同一画幅（2160×3840），时长取整方便切窗。
+DERIVED_MEDIA = {"duration": 90.0, "width": 2160, "height": 3840, "fps": 30.0}
+AUDIT_FIXTURE = CAPABILITIES / "climbing-explain-render" / "tests" / "fixtures" / "occlusion_audit.valid.json"
+OVERLAY_FIXTURE = CAPABILITIES / "climbing-explain-render" / "tests" / "fixtures" / "overlay_plan.valid.json"
+
+
+def occlusion_audit(derived: Path, media: dict, source_sha256: str) -> dict:
+    """main 模式的 occlusion_audit.json：拿 climbing-explain-render 的合规夹具改写——去掉 crux 专属字段，
+    补上 main 专属的派生链，video_sha256 记派生主片的实际字节。"""
+    audit = read_json(AUDIT_FIXTURE)
+    for key in ("segment", "camera_mode", "rendered_sha256"):
+        del audit[key]
+    digest = sha256_file(derived)
+    audit.update({
+        "mode": "main", "passed": True, "video_sha256": digest, "source_sha256": source_sha256,
+        "derived_from": {"path": str(derived) + ".source.mp4", "sha256": source_sha256},
+        "derivative": {"path": str(derived), "sha256": digest},
+        "wall_frame_sha256": "4" * 64, "seg_weights_sha256": "5" * 64,
+    })
+    audit["decode"].update({"width": media["width"], "height": media["height"], "fps": media["fps"]})
+    return audit
+
+
+def write_derived(root: Path, name="main", media=None, data=b"guarded-main" * 100) -> dict:
+    """主片 Guard（climbing-explain-render 的 climber_occlusion.py main）的产物目录 <root>/derived/<name>/：
+    main.mp4（小而真实的字节）、media.json（六字段媒体描述，path 绝对）、occlusion_audit.json（main 模式、
+    passed、完整解码、video_sha256 等于实际字节）。返回各路径与文档：dir、media_path、descriptor_path、
+    descriptor、audit_path、audit。"""
+    folder = Path(root) / "derived" / name
+    folder.mkdir(parents=True, exist_ok=True)
+    media_path = folder / "main.mp4"
+    media_path.write_bytes(data)
+    shape = dict(DERIVED_MEDIA if media is None else media)
+    descriptor = dict(shape, path=str(media_path.resolve()), sha256=sha256_bytes(data))
+    descriptor_path = write_json(folder / "media.json", descriptor)
+    audit = occlusion_audit(media_path, shape, "a" * 64)
+    audit_path = write_json(folder / "occlusion_audit.json", audit)
+    return {"dir": folder, "media_path": media_path, "descriptor_path": descriptor_path,
+            "descriptor": descriptor, "audit_path": audit_path, "audit": audit, "shape": shape}
