@@ -28,10 +28,12 @@ import readline
 
 CANVAS = (1080, 1920)  # the collection canvas = the read-line video's --width 1080 on a 9:16 frame
 ROUTE_CARD_SCHEMA = "climbing_route_card_v1"
+PROGRESS_BADGES_SCHEMA = "climbing_progress_badges_v1"
 DEFAULT_RESERVED_TOP = 110  # the collection's progress bar + chapter chip band, canvas px
 SETTLED_DT = 1.0  # after the 0.55 s expanding ring: colour + highlight + outline + badge
 PNG_OPTIONS = [cv2.IMWRITE_PNG_COMPRESSION, 6]
 BADGE_HEIGHT = 22  # readline.draw_badge paints a 34x22 badge
+BADGE_WIDTH = 34
 
 
 def read_png(path):
@@ -194,6 +196,50 @@ def route_card(args):
     return manifest
 
 
+def badge_overlay(row):
+    """A fully transparent canvas holding only this event's badge where the card has it.
+
+    draw_badge changes nothing outside its rect, so the badge is pasted from a
+    rect-sized tile with full alpha; everything else stays at zero.
+    """
+    x0, y0, x1, y1 = row["badge"]
+    tile = np.zeros((y1 - y0 + 1, x1 - x0 + 1, 3), dtype=np.uint8)
+    readline.draw_badge(tile, (0, 0, BADGE_WIDTH, BADGE_HEIGHT), row["contact"]["contact_order"])
+    overlay = np.zeros((CANVAS[1], CANVAS[0], 4), dtype=np.uint8)
+    overlay[y0:y1 + 1, x0:x1 + 1, :3] = tile
+    overlay[y0:y1 + 1, x0:x1 + 1, 3] = 255
+    return overlay
+
+
+def progress_badges(args):
+    """One transparent badge per reveal event; window i = [t_i, t_{i+1}), the last to the end."""
+    media, hold_map, events, frame, frame_size, frame_sha256 = load_inputs(args)
+    reserved_top = args.reserved_top
+    rows = canvas_rows(hold_map, events, frame_size, reserved_top)
+    duration = float(media["duration"])
+    images, entries = [], []
+    for index, row in enumerate(rows):
+        start = float(row["event"]["t"])
+        end = float(rows[index + 1]["event"]["t"]) if index + 1 < len(rows) else duration
+        data = encode_png(badge_overlay(row))
+        name = hashed_name("badge_%02d" % int(row["event"]["order"]), data)
+        images.append((name, data))
+        entries.append({
+            "order": int(row["event"]["order"]), "hold_id": int(row["event"]["hold_id"]),
+            "t": start, "t_end": float(row["event"]["t_end"]),
+            "window": [start, end], "badge": row["badge"],
+            "image": image_description(args.out_dir / name, data, CANVAS),
+        })
+    manifest = {
+        "schema": PROGRESS_BADGES_SCHEMA,
+        "media": media, "reserved_top": reserved_top, "events": entries,
+    }
+    readline.validate_contract(manifest, "climbing-explain-render", "progress_badges.schema.json",
+                               "接触进度牌图层集")
+    publish(args.out_dir, images, "progress_badges.json", manifest)
+    return manifest
+
+
 def build_parser():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -209,6 +255,9 @@ def build_parser():
                         help="画布顶部保留区高度（默认 %(default)s px：合集进度条与章节牌带）")
     commands.add_parser("route-card", parents=[shared],
                         help="线路图卡：1080×1920 PNG + route_card.json").set_defaults(handler=route_card)
+    commands.add_parser("progress-badges", parents=[shared],
+                        help="接触进度牌图层集：每个 reveal 事件一张透明 PNG + progress_badges.json"
+                        ).set_defaults(handler=progress_badges)
     return parser
 
 

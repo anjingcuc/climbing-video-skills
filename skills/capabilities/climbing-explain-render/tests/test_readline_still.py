@@ -340,6 +340,71 @@ class ReadlineStillCliTests(unittest.TestCase):
 
         self.assert_rejected(self.run_cli(), "reveal 不符合")
 
+    def test_progress_badges_draw_one_transparent_badge_per_reveal_event(self):
+        card = read_png(Path(json.loads(self.run_cli().stdout)["card"]["path"]))
+        result = self.run_cli(command="progress-badges")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        manifest = json.loads(result.stdout)
+        self.assertEqual(manifest["schema"], "climbing_progress_badges_v1")
+        self.validate(manifest, "progress_badges.schema.json")
+        self.assertEqual(json.loads((self.out_dir / "progress_badges.json").read_text(encoding="utf-8")),
+                         manifest)
+        self.assertEqual(manifest["media"], self.media_description())
+        self.assertEqual(manifest["reserved_top"], 110)
+        # window i = [t_i, t_{i+1}); the last one runs to the media duration
+        expected = [(1, 1, 0.5, 1.0, [0.5, 1.5], BADGES[1]),
+                    (2, 2, 1.5, 2.0, [1.5, 2.5], BADGES[2]),
+                    (3, 3, 2.5, 3.5, [2.5, 4.0], BADGES[3])]
+        self.assertEqual(len(manifest["events"]), 3)
+        for row, (order, hold_id, t, t_end, window, rect) in zip(manifest["events"], expected):
+            self.assertEqual((row["order"], row["hold_id"], row["t"], row["t_end"], row["window"],
+                              row["badge"]), (order, hold_id, t, t_end, window, list(rect)))
+            image = row["image"]
+            path = Path(image["path"])
+            self.assertEqual(path, self.out_dir / ("badge_%02d_%s.png" % (order, image["sha256"][:8])))
+            self.assertEqual(image["sha256"], hashlib.sha256(path.read_bytes()).hexdigest())
+            self.assertEqual((image["width"], image["height"]), CANVAS)
+            overlay = read_png(path)
+            self.assertEqual(overlay.shape, (CANVAS[1], CANVAS[0], 4))
+            opaque = overlay[..., 3] > 0
+            self.assertEqual(int(opaque.sum()), 35 * 23, "只有序号牌不透明")
+            self.assertEqual(int(overlay[..., 3].max()), 255)
+            x0, y0, x1, y1 = rect
+            ys, xs = np.where(opaque)
+            self.assertEqual((int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())), tuple(rect))
+            self.assertGreaterEqual(count_colour(overlay, rect, FILL + (255,)), 200)
+            self.assertGreaterEqual(count_colour(overlay, rect, TEXT + (255,)), 1)
+            outside = overlay.copy()
+            outside[y0:y1 + 1, x0:x1 + 1] = 0
+            self.assertEqual(int(outside.max()), 0, "牌外必须全透明")
+            np.testing.assert_array_equal(overlay[y0:y1 + 1, x0:x1 + 1, :3], card[y0:y1 + 1, x0:x1 + 1],
+                                          "进度牌必须与图卡上的同一枚牌逐像素相同")
+        self.assertEqual(len(list(self.out_dir.glob("badge_*.png"))), 3)
+
+        again = json.loads(self.run_cli(command="progress-badges").stdout)
+
+        self.assertEqual(again, manifest)
+
+    def test_progress_badges_share_the_route_card_gates(self):
+        self.frame_path.write_bytes(png_bytes(self.make_frame((FRAME[0] - 2, FRAME[1]))))
+        self.assert_rejected(self.run_cli(command="progress-badges"), "空墙帧尺寸 268x480")
+
+        self.frame_path.write_bytes(png_bytes(self.make_frame(FRAME)))
+        self.update_json(self.reveal_path, lambda d: d.update(events=[], reveal_hold_ids=[]))
+        self.assert_rejected(self.run_cli(command="progress-badges"), "交集为空")
+
+    def test_still_contract_fixtures(self):
+        fixtures = SKILL / "tests" / "fixtures"
+        for name in ("route_card", "progress_badges"):
+            with self.subTest(name=name):
+                schema_name = name + ".schema.json"
+                self.validate(json.loads((fixtures / (name + ".valid.json")).read_text(encoding="utf-8")),
+                              schema_name)
+                with self.assertRaises(jsonschema.ValidationError):
+                    self.validate(json.loads((fixtures / (name + ".invalid.json")).read_text(encoding="utf-8")),
+                                  schema_name)
+
 
 if __name__ == "__main__":
     unittest.main()
