@@ -56,6 +56,11 @@ def image_description(path, data, size):
             "width": int(size[0]), "height": int(size[1])}
 
 
+def size_of(image):
+    """(width, height) of a decoded frame."""
+    return (int(image.shape[1]), int(image.shape[0]))
+
+
 def hashed_name(stem, data):
     """File name with the content hash: the draft caches images by path."""
     return "%s_%s.png" % (stem, hashlib.sha256(data).hexdigest()[:8])
@@ -84,8 +89,8 @@ def publish(out_dir, images, manifest_name, document):
 def load_inputs(args):
     """Gate every input against its contract and against the others before any output.
 
-    Returns (media, hold_map, events, frame BGR, frame size, frame sha256); the
-    events are reveal.events, in reveal order.
+    Returns (media, hold_map, events, frame BGR, frame bytes); the events are
+    reveal.events, in reveal order, and frame bytes are what was decoded.
     """
     for label, path in (("holds", args.holds), ("reveal", args.reveal), ("媒体描述", args.media)):
         if not path.is_file():
@@ -104,10 +109,10 @@ def load_inputs(args):
     # The whole media is the window, so the read-line gates apply unchanged:
     # holds/reveal/media share one display size, the reveal set is non-empty,
     # every event sits in it and order runs 1..n by first contact.
-    allowed, hold_map, events = readline.validate_reveal(
+    _, hold_map, events = readline.validate_reveal(
         holds, reveal, media, 0.0, float(media["duration"]), CANVAS[0])
     frame = read_png(args.frame)
-    frame_size = (int(frame.shape[1]), int(frame.shape[0]))
+    frame_size = size_of(frame)
     media_size = (int(media["width"]), int(media["height"]))
     if frame_size != media_size:
         raise ValueError("空墙帧尺寸 %dx%d 与媒体显示尺寸 %dx%d 不一致" % (frame_size + media_size))
@@ -125,7 +130,7 @@ def load_inputs(args):
         raise ValueError("空墙帧画幅 %dx%d 按读线宽度 %d 缩放得 %dx%d，不是画布 %dx%d；"
                          "本命令只处理 9:16 竖屏帧"
                          % (frame_size + (CANVAS[0],) + (CANVAS[0], height) + CANVAS))
-    return media, hold_map, events, frame, frame_size, frame_sha256
+    return media, hold_map, events, frame, frame_bytes
 
 
 def canvas_rows(hold_map, events, frame_size, reserved_top):
@@ -174,16 +179,15 @@ def warn_reserved(manifest, reserved_top):
 
 
 def route_card(args):
-    media, hold_map, events, frame, frame_size, frame_sha256 = load_inputs(args)
+    media, hold_map, events, frame, frame_bytes = load_inputs(args)
     reserved_top = args.reserved_top
-    rows = canvas_rows(hold_map, events, frame_size, reserved_top)
+    rows = canvas_rows(hold_map, events, size_of(frame), reserved_top)
     data = encode_png(render_route_card(frame, rows, reserved_top))
     name = hashed_name("route_card", data)
     manifest = {
         "schema": ROUTE_CARD_SCHEMA,
         "card": image_description(args.out_dir / name, data, CANVAS),
-        "source_frame": {"path": str(args.frame.resolve()), "sha256": frame_sha256,
-                         "width": frame_size[0], "height": frame_size[1]},
+        "source_frame": image_description(args.frame, frame_bytes, size_of(frame)),
         "media": media,
         "events": [{"order": int(row["event"]["order"]), "hold_id": int(row["event"]["hold_id"]),
                     "bbox": row["bbox"], "badge": row["badge"]} for row in rows],
@@ -213,9 +217,9 @@ def badge_overlay(row):
 
 def progress_badges(args):
     """One transparent badge per reveal event; window i = [t_i, t_{i+1}), the last to the end."""
-    media, hold_map, events, frame, frame_size, frame_sha256 = load_inputs(args)
+    media, hold_map, events, frame, _ = load_inputs(args)
     reserved_top = args.reserved_top
-    rows = canvas_rows(hold_map, events, frame_size, reserved_top)
+    rows = canvas_rows(hold_map, events, size_of(frame), reserved_top)
     duration = float(media["duration"])
     images, entries = [], []
     for index, row in enumerate(rows):
