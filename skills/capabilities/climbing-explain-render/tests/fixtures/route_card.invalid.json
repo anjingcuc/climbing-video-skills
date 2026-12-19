@@ -1,0 +1,26 @@
+{
+  "schema": "climbing_route_card_v1",
+  "card": {
+    "path": "cards/route/route_card_3f9a1c2d.png",
+    "sha256": "3f9a1c2d7b0e4a1c9f2d5e8b3a6c0d1e4f7a9b2c5d8e0f1a3b6c9d2e4f7a9b00",
+    "width": 1080,
+    "height": 1920
+  },
+  "source_frame": {
+    "path": "work/frames/frame_000_0.500s.png",
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "width": 2160,
+    "height": 3840
+  },
+  "media": {
+    "path": "assets/boulder-a.mp4",
+    "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "duration": 97.6,
+    "width": 2160,
+    "height": 3840,
+    "fps": 29.97
+  },
+  "events": [],
+  "reserved_top": 110,
+  "holds_in_reserved": []
+}

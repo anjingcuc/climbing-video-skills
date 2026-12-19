@@ -1,6 +1,6 @@
-# 读线段规则
+# 读线规则：读线段与静态编号产物
 
-何时读：在 climbing-explain-render 内运行或修改 `scripts/readline.py`，编写 `climbing_readline_events_v1`，审读线段的 reveal、meta、audit，或排查旁线显色时。难度入口只按技能名调用本能力并消费这里的契约。
+何时读：在 climbing-explain-render 内运行或修改 `scripts/readline.py` 或 `scripts/readline_still.py`，编写 `climbing_readline_events_v1`，审读线段的 reveal、meta、audit，为合集出线路图卡或接触进度牌图层，或排查旁线显色时。难度入口只按技能名调用本能力并消费这里的契约。
 
 ## 输入与边界
 
@@ -43,3 +43,7 @@ python scripts/readline.py \
 `off_route_kept_grey` 与 `reveal_kept_source_colour` 是真实像素检查，不是代码路径声明：重新解码输出 MP4 和源片，抽取首帧与首个展示事件后约 0.70 s 的帧，在腐蚀后的 GRIP mask 内测量；laser 模式排除当前激光圆盘；两种模式都排除持续显示的序号牌，避免把有意标注误判为旁线保色或 reveal 变色。旁线平均 HSV 饱和度须 ≤36；reveal 相对源片的中位逐通道绝对误差须 ≤28。两项都在 audit 记录 `sample_frames`（帧号与源片秒）、`method`（抽样和阈值）及逐点 `results`。事件后帧不存在、mask 被叠加物覆盖或阈值失败均退出 2，不写新的 MP4/meta/audit。
 
 frames/fps 重新解码实测，duration_s 不用容器时长代替。难度清单引用 media-prep 对 final.mp4 再 probe 的六字段，与 meta.media 精确一致；mode 写入 `readline.mode`，numbered 不标 `laser_readline`。
+
+## 静态编号产物
+
+线路图卡与接触进度牌图层集由 `scripts/readline_still.py` 产出，与本段共用 `grey_lut`、`hold_asset`、`restore_colour`、`highlight` 与 `draw_badge`，编号只来自 reveal 的 `order`；输入门、两个契约与失败规则读 [readline-still.md](readline-still.md)。

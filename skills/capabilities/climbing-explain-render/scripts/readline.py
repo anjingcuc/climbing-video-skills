@@ -272,14 +272,29 @@ def restore_colour(frame, source, asset):
     frame[y0:y1, x0:x1] = np.clip(roi, 0, 255).astype(np.uint8)
 
 
-def sequence_label_rect(asset, output_size):
+def sequence_label_rect(asset, output_size, reserved_top=0):
+    """34x22 badge beside the hold: 6 px right of the bbox (or 40 px left of it
+    when the right side has no room), top edge kept below ``reserved_top``."""
     x0, y0, x1, _ = asset["bbox"]
     tx = x1 + 6 if x1 + 40 <= output_size[0] else max(4, x0 - 40)
-    ty = min(output_size[1] - 26, max(4, y0))
+    ty = min(output_size[1] - 26, max(max(4, int(reserved_top)), y0))
     return tx, ty, tx + 34, ty + 22
 
 
-def highlight(frame, source, asset, event, dt, output_size):
+def draw_badge(frame, rect, order):
+    """Paint one sequence badge: the one badge shared by the video and stills.
+
+    Only the pixels inside ``rect`` change, so an overlay can paste the badge
+    from a rect-sized tile.
+    """
+    tx, ty, _, _ = rect
+    cv2.rectangle(frame, (tx, ty), (tx + 34, ty + 22), (9, 30, 44), -1)
+    cv2.rectangle(frame, (tx, ty), (tx + 34, ty + 22), (220, 210, 112), 1)
+    cv2.putText(frame, "%02d" % int(order), (tx + 4, ty + 16), cv2.FONT_HERSHEY_SIMPLEX,
+                0.43, (240, 248, 250), 1, cv2.LINE_AA)
+
+
+def highlight(frame, source, asset, event, dt, output_size, reserved_top=0):
     x0, y0, x1, y1 = asset["bbox"]
     alpha = min(1.0, max(0.0, dt / 0.30))
     roi = frame[y0:y1, x0:x1].astype(np.float32)
@@ -293,12 +308,8 @@ def highlight(frame, source, asset, event, dt, output_size):
         cx, cy = (x0 + x1) // 2, (y0 + y1) // 2
         cv2.circle(frame, (cx, cy), int(8 + dt * 60), (240, 225, 140), 1, cv2.LINE_AA)
     if dt >= 0.18:
-        label = "%02d" % int(event["contact_order"])
-        tx, ty, _, _ = sequence_label_rect(asset, output_size)
-        cv2.rectangle(frame, (tx, ty), (tx + 34, ty + 22), (9, 30, 44), -1)
-        cv2.rectangle(frame, (tx, ty), (tx + 34, ty + 22), (220, 210, 112), 1)
-        cv2.putText(frame, label, (tx + 4, ty + 16), cv2.FONT_HERSHEY_SIMPLEX,
-                    0.43, (240, 248, 250), 1, cv2.LINE_AA)
+        draw_badge(frame, sequence_label_rect(asset, output_size, reserved_top),
+                   event["contact_order"])
 
 
 def audit_encoded_pixels(encoded_path, source_path, start, start_frame, frame_count, fps,
