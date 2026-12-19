@@ -4,7 +4,7 @@
 
 - 一个技能一个目录 `skills/capabilities/<name>/`，入口是 `SKILL.md`，它的 `name` 等于目录名。
 - 命名 `climbing-<能力>`，如 `climbing-pose-tracking`、`climbing-jianying-draft`。
-- 能力技能都是 model-invoked skill（带 description，常驻模型的技能目录）：入口按技能名调用；技能之间不引用脚本路径，也不设技能目录类的环境变量（[ADR 0002](../../docs/adr/0002-capabilities-as-model-invoked-skills.md)）。
+- 能力技能都是 model-invoked skill（带 description，常驻模型的技能目录）：入口按技能名调用；技能之间不引用脚本路径，也不设技能目录类的环境变量（[ADR 0002](../../docs/adr/0002-capabilities-as-model-invoked-skills.md)，其 2026-12-19 修订：环境变量可指只读的契约根，只用来查 schema，不指脚本）。
 - 用词以仓库根的 [GLOSSARY.md](../../GLOSSARY.md) 为准（能力技能、难点精讲段、接触三态）。
 
 ## 契约约定
