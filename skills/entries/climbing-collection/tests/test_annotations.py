@@ -364,6 +364,19 @@ class AnnotationRejectionTests(AnnotationProject):
         write_json(self.root / DECLARATION, declaration)
         self.assert_stops(1, "抱石标注清单里的 pull 没有 t0/t1", "annotations.aligned.json")
 
+    def test_duplicate_annotation_ids_that_cannot_be_told_apart_are_refused(self):
+        """抱石标注清单里三条箭头都叫 pull：标注引擎给第二处加组名前缀（arrows:pull），第三处就重名且
+        无法区分、重不出计划；合集同样拒绝并点名，不悄悄按最后一条算。两处同名（引擎分得开）照收。"""
+        write_declaration(self.root / DECLARATION, "black-v3", "boulder",
+                          arrows=[("pull", 8.0, 9.2), ("pull", 10.0, 11.2), ("pull", 12.0, 13.2)],
+                          highlights=self.GROUPS["highlights"], tension=self.GROUPS["tension"])
+        self.assert_stops(1, "抱石标注清单里的标注 id 重复且无法区分：arrows:pull", "换 id")
+        write_declaration(self.root / DECLARATION, "black-v3", "boulder",
+                          arrows=[("pull", 8.0, 9.2), ("pull", 12.0, 13.2)],
+                          highlights=self.GROUPS["highlights"], tension=self.GROUPS["tension"])
+        _, plan = self.build_ok(self.annotated_list())
+        self.assertEqual(plan["notes"]["annotations"]["black-v3"]["annotations"], ["pull", "crux-holds", "oppose"])
+
     def test_unknown_annotation_ids_and_legacy_single_layer_clips_are_refused(self):
         """窗口里的标注 id 在清单里找不到，或窗口只有旧的单层 image：都不收。"""
         self.rewrite_plan_clips(0, annotation_ids=["ghost"])

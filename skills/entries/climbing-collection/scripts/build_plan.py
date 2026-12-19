@@ -717,19 +717,23 @@ HUD_IMAGE_SIZE = (1080, 1920)   # 标注窗口的 HUD 图层：全画布透明 P
 
 
 def declaration_index(declaration):
-    """抱石标注清单 → {标注 id: (组, 条目)}。id 规则与标注引擎相同：条目自带的 id，没有就用 <组>_<序号>；
-    撞名时后到的加 <组>: 前缀。"""
+    """抱石标注清单 → ({标注 id: (组, 条目)}, 重名且无法区分的 id)。id 规则与标注引擎相同：条目自带的 id，
+    没有就用 <组>_<序号>；撞名时后到的加 <组>: 前缀，再加前缀还撞名就是重名且无法区分（引擎到这里
+    也拒绝重出计划），逐个报出来，不悄悄按最后一条算。"""
     flow = declaration.get("flow") or {}
-    index, used = {}, set()
+    index, used, duplicated = {}, set(), []
     for group in DECLARATION_GROUPS:
         items = flow.get(group, []) if group in FLOW_GROUPS else declaration.get(group, [])
         for position, item in enumerate(items):
             uid = item.get("id") or "%s_%d" % (group, position)
             if uid in used:
                 uid = "%s:%s" % (group, uid)
+            if uid in used:
+                duplicated.append(uid)
+                continue
             used.add(uid)
             index[uid] = (group, item)
-    return index
+    return index, duplicated
 
 
 def annotation_errors(route, plan, declaration, derived, where):
@@ -758,7 +762,9 @@ def annotation_errors(route, plan, declaration, derived, where):
             problems.append("%s: 叠加图层计划的 %s 是 %s，不是这条线路 cuts 所用的源（%s）"
                             "——抱石标注清单的 src 写合集里这份源的 id"
                             % (where, label, src, "、".join(used)))
-    index = declaration_index(declaration)
+    index, duplicated = declaration_index(declaration)
+    problems += ["%s: 抱石标注清单里的标注 id 重复且无法区分：%s——给同名的标注换 id，再用这份清单重出叠加图层计划"
+                 % (where, uid) for uid in duplicated]
     referenced = {}
     for position, clip in enumerate(clips):
         if "hud_image" not in clip:
