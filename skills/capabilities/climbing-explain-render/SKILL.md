@@ -1,6 +1,6 @@
 ---
 name: climbing-explain-render
-description: 为已确认难点或难度读线渲染讲解段：真实影像慢放叠加、分析样式与激光/编号读线；明确要求时可选三维或换机位。触发：慢动作讲解、姿态分析、激光读线、编号读线、三维动画、讲解段渲染。
+description: 为已确认难点或难度读线渲染讲解段：真实影像慢放叠加、分析样式与激光/编号读线；明确要求时可选三维或换机位。触发：慢动作讲解、姿态分析、激光读线、编号读线、线路图卡、接触进度牌、三维动画、讲解段渲染。
 ---
 
 # 讲解段渲染 · 基座与真实叠加
@@ -34,12 +34,12 @@ description: 为已确认难点或难度读线渲染讲解段：真实影像慢�
 
 - `contracts/beats.schema.json` 与 `contracts/segment.schema.json` 定义分镜和 ready meta；字段、R/E 与布局见 [references/contract.md](references/contract.md)。输入只读生产者契约，不 import 其脚本，消费方测试只用夹具。
 - 三维有 `contracts/scene.schema.json`、`contracts/glb_manifest.schema.json`；换机位有 `contracts/shots.schema.json`、`contracts/refs.schema.json`。
-- 读线有 `contracts/readline_events.schema.json`、`contracts/readline_meta.schema.json`、`contracts/readline_audit.schema.json`；入口不得复制定义。
+- 读线有 `contracts/readline_events.schema.json`、`contracts/readline_meta.schema.json`、`contracts/readline_audit.schema.json`；静态编号产物有 `contracts/route_card.schema.json`（线路图卡）与 `contracts/progress_badges.schema.json`（接触进度牌图层集）；入口不得复制定义。
 - `contracts/occlusion_audit.schema.json` 定义 Guard 审计；真实叠加读 `references/real.md`；追踪、公共 `climber_occlusion.py main|crux`、双层 HUD 与像素审计读 [references/camera-and-occlusion.md](references/camera-and-occlusion.md)；分析用 `scripts/gen_overlay.py`，面板/箭头轨读 [references/analysis.md](references/analysis.md)。
 - 三维入口 `scripts/run.py`，门禁读 [references/3d.md](references/3d.md)；换机位四步 `scripts/run.py gen plan|refs|generate|composite …` 读 [references/gen.md](references/gen.md)。
-- 难度读线入口 `scripts/readline.py`，灰度保色、激光与真实像素审计读 [references/readline.md](references/readline.md)。
+- 读线入口 `scripts/readline.py`（读线段）；合集的线路图卡与接触进度牌图层集由 `scripts/readline_still.py route-card|progress-badges` 产出，编号只来自 reveal。灰度保色、激光、真实像素审计、静帧产物与失败规则读 [references/readline.md](references/readline.md)。
 
 ## 核对
 - tests 与 `check_skills.py` 全过；安装 `--check` 零漂移；打包成功。无跨技能脚本/资产硬引用；非片尾定格只落在该句 moment。
 ## 排错
-- reveal/force/取景/音频查 `references/real.md` 与 `references/contract.md`；分析、三维、换机位查各自 reference；浏览器/版本/合成查 `references/hyperframes.md`；读线灰度与像素抽帧查 `references/readline.md`。
+- reveal/force/取景/音频查 `references/real.md` 与 `references/contract.md`；分析、三维、换机位查各自 reference；浏览器/版本/合成查 `references/hyperframes.md`；读线灰度、像素抽帧与静帧产物的尺寸/分析帧拒绝查 `references/readline.md`。
