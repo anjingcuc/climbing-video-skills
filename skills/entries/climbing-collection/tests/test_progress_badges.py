@@ -368,6 +368,16 @@ class ProgressProductTests(ProgressProject):
                       result.stdout)
         self.assertFalse(self.project["plan_path"].exists())
 
+    def test_producer_contracts_come_from_the_repo_before_the_env_root(self):
+        """生产者的契约按技能名找：仓库里的兄弟技能优先，环境变量 CLIMBING_SKILLS_ROOT 只作兜底——
+        指到一个没有契约的目录也不影响。"""
+        write_json(self.project["list_path"], self.hud_list())
+        empty = self.root / "elsewhere"
+        empty.mkdir()
+        result = run_cli("build_plan", self.project["list_path"],
+                         env={"CLIMBING_SKILLS_ROOT": str(empty)})
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
 
 class ProgressSegmentTests(ProgressProject):
     """声明了 hud.progress 的线路：保留区间按进度牌的显示窗切成不短于 0.4 s 的子段，每枚牌铺在自己的子段上。"""

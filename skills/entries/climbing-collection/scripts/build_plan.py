@@ -305,8 +305,8 @@ def route_cards(collection, project):
 
 # 进度牌消费的两份产物归别的技能：reveal 是 climbing-grip-contact 的事实源（编号、首次接触时刻、
 # 线路岩点的颜色），图层集是 climbing-explain-render 的静帧产物。这里只按技能名读它们的契约来
-# 核对，不 import；契约目录按顺序找三处——环境变量指的外部只读契约根（直接含 <生产者>/contracts）、
-# 安装副本里的兄弟技能、仓库里的 skills/capabilities/。
+# 核对，不 import；契约目录按顺序找三处——仓库里的 skills/capabilities/（权威源）、安装副本里的
+# 兄弟技能、环境变量指的外部只读契约根（直接含 <生产者>/contracts，只作兜底，免得旧副本盖住权威源）。
 CONTRACTS_ENV = "CLIMBING_SKILLS_ROOT"
 REVEAL_PRODUCT = ("climbing-grip-contact", "reveal.schema.json", "climbing_reveal_v1")
 BADGES_PRODUCT = ("climbing-explain-render", "progress_badges.schema.json",
@@ -322,11 +322,10 @@ BADGE_SIZE = (1080, 1920)   # 进度牌图层：全画布透明 PNG，靠恒等�
 def contract_roots(skill):
     """生产者技能的 contracts/ 目录可能在哪里，按优先级列出来。"""
     here = Path(__file__).resolve().parents[1]
-    roots = []
+    roots = [here.parents[1] / "capabilities" / skill / "contracts",
+             here.parent / skill / "contracts"]
     if os.environ.get(CONTRACTS_ENV, "").strip():
         roots.append(Path(os.environ[CONTRACTS_ENV].strip()) / skill / "contracts")
-    roots.append(here.parent / skill / "contracts")
-    roots.append(here.parents[1] / "capabilities" / skill / "contracts")
     return roots
 
 
