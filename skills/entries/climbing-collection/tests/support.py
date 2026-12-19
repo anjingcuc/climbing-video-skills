@@ -167,6 +167,65 @@ def single_route_list():
     }
 
 
+# 加 hud 之前，single_route_list() 出的 plan（LF、临时目录换成 <PROJECT>）：之后必须逐字节不变
+GOLDEN_SINGLE = r"""{
+ "schema": "climbing_chapter_plan_v1",
+ "route_id": "mellow-new-1207",
+ "sources": [
+  {
+   "id": "boulder",
+   "kind": "source",
+   "media": {
+    "duration": 90.001333,
+    "width": 2160,
+    "height": 3840,
+    "fps": 30.035024193954623,
+    "path": "<PROJECT>\\assets\\route-boulder.mp4",
+    "sha256": "8306c043226aa4c173e4862b974003053048c20cf0ec7859c097dc57daa59508"
+   }
+  }
+ ],
+ "segments": [
+  {
+   "id": "black-v3_c01",
+   "src": "boulder",
+   "in": 5.55,
+   "out": 28.38,
+   "role": "main"
+  }
+ ],
+ "chapters": [
+  {
+   "id": "black-v3",
+   "title": "黑 V3",
+   "segment_ids": [
+    "black-v3_c01"
+   ],
+   "short": "黑 V3"
+  }
+ ],
+ "captions": [
+  {
+   "src": "boulder",
+   "file": "<PROJECT>\\subs\\boulder\\cues.json"
+  }
+ ],
+ "breaths": {
+  "boulder": "<PROJECT>\\subs\\boulder\\transcript.json"
+ },
+ "series": "MELLOW · 新线"
+}
+"""
+
+
+def normalized_plan_text(project) -> str:
+    """plan.json 的字节：换行统一成 LF，临时目录换成 <PROJECT>——用来与加功能前的 plan 逐字节比。"""
+    raw = project["plan_path"].read_bytes().decode("utf-8").replace("\r\n", "\n")
+    root = json.dumps(str(project["project"]))[1:-1]
+    assert root in raw
+    return raw.replace(root, "<PROJECT>")
+
+
 def write_card(path: Path, size=(1080, 1920), colour=(31, 31, 31)) -> Path:
     """写一张线路图卡（默认全画布 1080×1920 的 PNG），返回路径。"""
     path = Path(path)

@@ -13,11 +13,10 @@ from pathlib import Path
 
 from PIL import Image
 
-from support import (BLACK_HEX, FIXTURES, bright_pixels, make_project, read_json, run_cli,
-                     schema, sha256_file, single_route_list, validate, write_badges, write_biomech,
+from support import (BLACK_HEX, FIXTURES, GOLDEN_SINGLE, bright_pixels, make_project, normalized_plan_text,
+                     read_json, run_cli, schema, sha256_file, single_route_list, validate, write_badges, write_biomech,
                      write_card, write_declaration, write_derived, write_json, write_overlay_plan, write_pill_cues,
                      write_reveal, write_terms)
-from test_progress_badges import GOLDEN_SINGLE, normalized_plan_text
 
 TERMS, CUES, BIOMECH = "subs/boulder/terms.json", "subs/boulder/cues.json", "pose/boulder/biomech.json"
 WHERE = "routes[0] (black-v3).hud.pills"

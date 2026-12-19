@@ -13,59 +13,10 @@ from pathlib import Path
 
 from PIL import Image
 
-from support import (BLACK_HEX, DIFFICULTY_MEDIA, FIXTURES, bar_mid_row, make_project, read_json,
-                     run_cli, schema, sha256_file, single_route_list,
+from support import (BLACK_HEX, DIFFICULTY_MEDIA, FIXTURES, GOLDEN_SINGLE, bar_mid_row, make_project,
+                     normalized_plan_text, read_json, run_cli, schema, sha256_file, single_route_list,
                      validate, write_badges, write_card, write_json, write_reveal, write_words)
 
-# 加 hud.progress 之前，没有 hud 的清单出的 plan（LF、临时目录换成 <PROJECT>）：之后必须逐字节不变
-GOLDEN_SINGLE = r"""{
- "schema": "climbing_chapter_plan_v1",
- "route_id": "mellow-new-1207",
- "sources": [
-  {
-   "id": "boulder",
-   "kind": "source",
-   "media": {
-    "duration": 90.001333,
-    "width": 2160,
-    "height": 3840,
-    "fps": 30.035024193954623,
-    "path": "<PROJECT>\\assets\\route-boulder.mp4",
-    "sha256": "8306c043226aa4c173e4862b974003053048c20cf0ec7859c097dc57daa59508"
-   }
-  }
- ],
- "segments": [
-  {
-   "id": "black-v3_c01",
-   "src": "boulder",
-   "in": 5.55,
-   "out": 28.38,
-   "role": "main"
-  }
- ],
- "chapters": [
-  {
-   "id": "black-v3",
-   "title": "黑 V3",
-   "segment_ids": [
-    "black-v3_c01"
-   ],
-   "short": "黑 V3"
-  }
- ],
- "captions": [
-  {
-   "src": "boulder",
-   "file": "<PROJECT>\\subs\\boulder\\cues.json"
-  }
- ],
- "breaths": {
-  "boulder": "<PROJECT>\\subs\\boulder\\transcript.json"
- },
- "series": "MELLOW · 新线"
-}
-"""
 
 GOLDEN_FIXTURE = r"""{
  "schema": "climbing_chapter_plan_v1",
@@ -168,14 +119,6 @@ GOLDEN_FIXTURE = r"""{
  "series": "MELLOW · 新线"
 }
 """
-
-
-def normalized_plan_text(project) -> str:
-    """plan.json 的字节：换行统一成 LF，临时目录换成 <PROJECT>——用来与加功能前的 plan 逐字节比。"""
-    raw = project["plan_path"].read_bytes().decode("utf-8").replace("\r\n", "\n")
-    root = json.dumps(str(project["project"]))[1:-1]
-    assert root in raw
-    return raw.replace(root, "<PROJECT>")
 
 
 class NoHudRegressionTests(unittest.TestCase):
