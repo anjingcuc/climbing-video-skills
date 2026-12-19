@@ -1,6 +1,18 @@
-# 合集笔记 · 合集清单、定剪、进度条与章节卡
+# 合集笔记 · 合集清单、图卡、进度牌、箭头标注、定剪与章节卡
 
-这里只写合集独有、climbing-jianying-draft 的 references/plan-contract.md 与 references/jianying-notes.md 里没有的规则。何时读：写 `draft/collection.json`、定保留区间、给线路铺接触进度牌、改章节卡的版式或文案、交付前核验进度条。
+这里只写合集独有、climbing-jianying-draft 的 references/plan-contract.md 与 references/jianying-notes.md 里没有的规则。何时读：写 `draft/collection.json`、定保留区间、给线路放图卡、铺接触进度牌、画箭头 / 力量流动标注、改章节卡的版式或文案、交付前核验进度条。
+
+## 目录
+
+1. 合集清单
+2. 线路图卡
+3. 派生主片
+4. 接触进度牌
+5. 箭头 / 力量流动标注
+6. 定剪
+7. 进度条
+8. 章节卡
+9. 交付前看一眼
 
 ## 合集清单
 
@@ -9,14 +21,14 @@
 | 部分 | 写什么 | 进 plan 的哪里 |
 |---|---|---|
 | `collection_id`、`series` | 这期合集的 id 与系列名 | `route_id`、`series`；系列名还画在进度条下方，并作标题卡的标签 |
-| `sources[]` | 用到的每份源片：`id`、`media`（`assets/` 里本地副本的路径）、`subs`（它的字幕目录）；横屏源可加 `fit` | `kind=source` 的源，内嵌身份记录里的媒体描述；`captions` 指向 `<subs>/cues.json`，`breaths` 指向 `<subs>/transcript.json`；`fit` 原样透传 |
+| `sources[]` | 用到的每份源片：`id`、`media`（`assets/` 里本地副本的路径，或主片 Guard 派生主片的 `media.json`，见「派生主片」）、`subs`（它的字幕目录）；横屏源可加 `fit` | `kind=source` 的源，内嵌身份记录里的媒体描述（派生主片则内嵌它的 `media.json`）；`captions` 指向 `<subs>/cues.json`，`breaths` 指向 `<subs>/transcript.json`；`fit` 原样透传 |
 | `opening`（可选） | `hooks[]`（从某份源片截几句预告）、`title_card`（文案与停留秒数） | 钩子各成一段 `role=hook`；标题卡是一张静帧加一段 `role=title`。两者一起归「开场」这一章，排在线路之前 |
-| `routes[]` | 线路，按播放顺序：`id`、`title`、`short`、`color`、`cuts[]`，可选的 `card`（线路图卡）与 `hud.progress`（接触进度牌） | 每条一章；声明了 `card` 的线路章首先铺一段静帧 `card_<线路id>`，再每个保留区间成一段 `role=main`，段名是 `<线路id>_c01`、`_c02`……；声明了 `hud.progress` 的线路每个保留区间按接触窗切成子段 `<线路id>_c01_w01`、`_w02`…… |
+| `routes[]` | 线路，按播放顺序：`id`、`title`、`short`、`color`、`cuts[]`，可选的 `card`（线路图卡）、`hud.progress`（接触进度牌）与 `hud.annotations`（箭头 / 力量流动标注） | 每条一章；声明了 `card` 的线路章首先铺一段静帧 `card_<线路id>`，再每个保留区间成一段 `role=main`，段名是 `<线路id>_c01`、`_c02`……；声明了 `hud.progress` 的线路每个保留区间按接触窗切成子段 `<线路id>_c01_w01`、`_w02`……，只有 `hud.annotations` 的线路按标注窗切、用 `_a01`、`_a02`…… |
 
 - **几份源片各一个字幕目录**：一个项目里有几份源片，就让 climbing-transcribe 把每份的产物写进 `subs/<源片id>/`（`run.py --outdir`），清单的 `subs` 指到那里。
 - **一条线路可以跨几份源片**：`cuts` 的每一段各写自己的 `source`。
 - **`out: null` 表示用到源尾**：之后不能再有同一份源片的保留区间。
-- **保留字**：`title_card`（片头标题卡的静帧源）与 `opening`（开场这一章）不能用作源或线路的 id；`card_<线路id>` 是脚本给图卡起的静帧 id，不能用作源的 id；`badge_<线路id>` 是脚本给进度牌片段起的名字，不能用作线路的 id。
+- **保留字**：`title_card`（片头标题卡的静帧源）与 `opening`（开场这一章）不能用作源或线路的 id；`card_<线路id>` 是脚本给图卡起的静帧 id，不能用作源的 id；`badge_<线路id>` 与 `annotation_<线路id>` 是脚本给进度牌、标注片段起的名字，不能用作线路的 id。
 - **相对路径相对项目目录**：清单放在项目的 `draft/` 里时，项目目录默认取 `draft/` 的上一级；放在别处就加 `--project`。
 - **不带 `--cards` 出的 plan 没有章节卡**，只用来给出图定几何；拿去装配的是带 `--cards` 的那一份。
 - **横屏源加 `fit` 填满竖屏画布**：`{"mode": "fill", "anchor": [x, y]}`，锚点是线路岩点外接框中心的源像素，没有岩点数据时取画面中心（竖屏源不写）。清单只透传，缩放与位移由草稿装配写进片段，零转码；算式见 climbing-jianying-draft 的 references/plan-contract.md。
@@ -29,6 +41,16 @@
 - 图卡必须正好是 1080×1920 的 PNG：`build_plan.py` 先查，文件不存在、读不了、尺寸或格式不对都逐条报出（退出码 2），什么都不写；合格的把 `{path, sha256, width, height}` 写进计划的静帧源，之后图卡变了 sha256 就对不上，审计会拦。
 - 进 plan 后是这条线路章的第一段：静帧源 `card_<线路id>`（`kind=still`）加一段 `role=card`（`in 0`、`out` 停留秒数），静音、靠恒等变换落位。章的计划时长把这段也算进去，进度条上这条线路的段随之变宽——加了图卡要重出 `--cards`。
 
+## 派生主片
+
+带箭头 / 力量流动标注的线路，源不是本地副本而是主片 Guard 的派生主片（ADR 0006、ADR 0007）：墙面层（岩点高亮、箭头、张力线、重心轨迹）已经烘进画面、画在人物身后，HUD（箭头文字标签、图例、支撑药丸）仍留作草稿里可编辑的叠加图层。只有带墙面标注的线路才发生这一次受控重编码，没有标注的线路继续用本地副本。
+
+- **清单里怎么写**：`sources[].media` 指向 Guard 产物目录里的 `media.json`（如 `derived/main/media.json`）。`build_plan.py` 按内容识别——文件是 JSON 文档就是 Guard 的媒体描述，不看后缀；不是 JSON 就必须是身份记录里的本地副本（`match: true`），与从前一样。
+- **核对什么**：媒体描述按 climbing-media-prep 的契约查形状（六字段）；描述所指的派生主片必须存在，sha256 等于描述；同一目录的 `occlusion_audit.json` 按 climbing-explain-render 的契约查形状，再核对 `mode` 为 `main`、`passed` 为 `true`、`decode.complete` 为 `true`、`video_sha256` 等于派生主片的实际字节。不拿源片的身份记录冒充派生媒体身份。
+- **退出码**：描述、派生主片或审计缺失、读不了 → 2；哈希、模式、契约形状对不上 → 1（清单不合规，逐条列出）；都不写 plan。
+- **进 plan 后**：源条目里原样内嵌这份媒体描述（`path` 是绝对路径）；`fit`、字幕目录、钩子与保留区间的写法与本地副本完全一样——钩子从同一份派生主片截取，同画幅、不叠 HUD（墙面层在片里，HUD 只按线路的子段铺）。
+- **怎么出**：`climber_occlusion.py main --video <本地副本> --overlay-plan <叠加图层计划> --wall-frame <空墙帧> --seg-weights … --output <项目>/derived/main/`，命令、门禁与审计字段见 climbing-explain-render 的 references/camera-and-occlusion.md。
+
 ## 接触进度牌
 
 正片上标在「最新首次接触的岩点」旁的编号牌（编号与线路图卡同一套），由读线能力 climbing-explain-render 的 `readline_still.py progress-badges` 产出图层集：每个 reveal 事件一张 1080×1920 全透明 PNG（只有序号牌处不透明）加一份 `progress_badges.json`（`climbing_progress_badges_v1`）。合集入口只声明、核对与铺设；牌的样式、位置与顶部保留区钳位都在读线能力那边（它的 references/readline-still.md）。
@@ -40,6 +62,19 @@
 - **铺法**：一轨叠加图层 `progress-badges`，片段 `badge_<时间线段 id>` 按 `segment` 绑定子段（成片上与那段 footage 逐帧同宽），图就是图层集里那张 PNG（`path`、`sha256`、`width`、`height` 原样）；没有牌的子段没有片段，一枚牌都没有时不出这一轨。钩子不切子段、不铺牌。加 `--cards` 时这一轨在最底下，进度条与章节牌压在它上面。
 - **装配器的气口吸附只动换源的切点**：子段之间同源相接，边界不动；第一条子段的入点、末条子段的出点仍按原规则吸附（前后是别的源片时最多 1.2 s），盖住刀头的牌可能早显示、末枚牌可能晚消失。
 - **字幕条跨子段边界**：装配器把每条字幕按所在的段裁开，跨过子段边界的字幕拆成首尾相接的两段连续显示；落在某一段里不足 0.3 s 的那一截会被丢弃——牌越密切点越多，交付前越要抽看有没有字幕迟到或早退。
+- **与箭头标注并存时边界取并集**：同一条线路还声明了 `hud.annotations` 时，牌的显示窗与标注窗的边界取并集切成同一批子段（仍用 `_w`），两条轨绑的是同一批子段；见下一节。
+
+## 箭头 / 力量流动标注
+
+关键动作处指向岩点的箭头与发力方向，由讲解段渲染 climbing-explain-render 的标注引擎产出：`align_narration.py` 把抱石标注清单的口播词对齐成源片秒，`annotate.py` 合成每个标注窗口的墙面 / HUD 两层 PNG 并写出叠加图层计划（`overlay_plan.json`，`climbing_boulder_overlay_plan_v1`），主片 Guard 烘墙面层、另交派生主片。合集入口只声明、核对与铺设；标注怎么写、坐标口径与版面在那边（references/annotation-engine.md）。
+
+- **清单里写 `routes[].hud.annotations`**：`overlay_plan` 是叠加图层计划的项目内路径（Guard 输出目录里那份，或 annotate.py 的输出，形状相同），`declaration` 是生成这份计划的抱石标注清单（`climbing_boulder_annotations_v1`，`align_narration.py` 对齐后的 `annotations.aligned.json`）的项目内路径，两者都要给——计划只带标注 id，合集靠清单认出每个窗口画的是哪一类。写抱石标注清单时 `route_id` 用合集里这条线路的 id，`src` 用合集里这份源的 id。
+- **只收三类**：箭头（force / motion）、力量流动（facing / tension / flow / contact）与岩点高亮。窗口里画了技术卡（prompts）或原理条（flow.principle）就拒绝，并点名是哪一条——合集不做技术卡与原理条，那是抱石讲解的深度。
+- **上限**：每条线路不超过 6 条标注（窗口里出现的标注 id，含落在保留区间之外的），每条标注在清单里声明的窗口不短于 1.2 s。facing / tension / contact 被引擎按 0.4 s 采样切成小窗时仍算一条——量的是声明的窗口，不是切出来的窗。
+- **源必须是派生主片**：这条线路的每一刀都取自派生主片（见「派生主片」）；有一刀取自本地副本就拒绝——墙面层在派生主片里，本地副本带不上。
+- **先核对再铺**：计划与清单各按生产者契约查形状；计划的 `route_id` 是这条线路的 id，`src` 与每窗的 `src` 是这条线路 cuts 所用的源；窗口引用的标注 id 都在清单里找得到；窗口互不重叠；每窗要有 `hud_image`（旧的单层 `image` 不收），且是全画布 1080×1920 的 PNG、与计划记录的 sha256 一致。文件缺失或读不了退出码 2；对不上退出码 1；不写 plan。
+- **子段**：这条线路在标注所在源上的每一刀，按标注窗的 t0/t1 切成子段 `<线路id>_c<刀序号>_a<子段序号>`，每段不短于 0.4 s；同时声明了 `hud.progress` 的线路仍用 `_w`，牌的显示窗与标注窗的边界**取并集**切成同一批子段，两条轨绑的是同一批子段。裁到刀内的零头与牌同一规则：刀头不足 0.4 s 并入后一段（那张 HUD 从入点铺起，最多早显示不到 0.4 s），刀尾并入前一段（前一张 HUD 或前一张牌铺到出点）；stdout 的 `annotations:` 行记下每一处。
+- **铺法**：一轨叠加图层 `annotations`，片段 `annotation_<时间线段 id>` 按 `segment` 绑定子段，图就是计划里那窗的 `hud_image`（`path`、`sha256`、`width`、`height` 原样）；在 `progress-badges` 之下（牌压在标注上），两者都在进度条四层之下。钩子不切子段、不铺标注。`notes.annotations` 记下每条线路的计划与清单（路径、sha256）、窗口里出现的标注 id 与窗口数，装配不读。
 
 ## 定剪
 
