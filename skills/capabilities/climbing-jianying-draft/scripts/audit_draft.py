@@ -473,9 +473,78 @@ def audit_draft(draft_dir, plan=None, project=None, check_media=True):
         errors.extend(plan_errors)
         if not plan_errors:
             errors.extend(plan_cross_errors(plan, project, content))
+            errors.extend(fill_transform_errors(plan, project, content))
             errors.extend(protected_atom_source_errors(
                 plan, project, content, summary))
     return errors, summary
+
+
+def fill_transform_errors(plan, project, content):
+    """声明了 fit=fill 的源，它的片段 scale 与 transform 必须等于独立复算的结果。
+
+    这里不调用装配的函数，从几何重新推一遍——装配算错时审计不能再跟着错：
+      contain 倍率 k = min(画布宽/源宽, 画布高/源高)
+      填充倍率 s = max(画布宽/(源宽·k), 画布高/(源高·k))
+      片段以自己的中心为基准平移，锚点（源像素，缺省画面中心）离源片中心多远，
+      片段就往反方向挪多远；剪映单位是半画布、y 向上为正：
+        transform.x = (源宽/2 − 锚点x)·k·s / (画布宽/2)
+        transform.y = −(源高/2 − 锚点y)·k·s / (画布高/2)
+    没声明 fit 的源不查（恒等变换，由其余审计兜底）。
+    """
+    canvas = content.get("canvas_config") or {}
+    if not _positive(canvas.get("width")) or not _positive(canvas.get("height")):
+        return []
+    canvas_w, canvas_h = canvas["width"], canvas["height"]
+    # 媒体路径 → 声明了 fit 的源
+    wanted = {}
+    for source in plan["sources"]:
+        if "fit" in source:
+            wanted[_normal(resolve(source["media"]["path"], project))] = source
+    if not wanted:
+        return []
+    materials = {item.get("id"): item
+                 for item in (content.get("materials") or {}).get("videos") or []
+                 if isinstance(item, dict)}
+    footage = [track for track in content.get("tracks") or []
+               if isinstance(track, dict) and track.get("name") == FOOTAGE_TRACK
+               and track.get("type") == "video"]
+    errors = []
+    for position, segment in enumerate(footage[0].get("segments") or []) \
+            if len(footage) == 1 else []:
+        material = materials.get(segment.get("material_id"))
+        if not isinstance(material, dict):
+            continue
+        source = wanted.get(_normal(material.get("path", "")))
+        if source is None:
+            continue
+        media, fit = source["media"], source["fit"]
+        where = "tracks[0] (footage).segments[%d]" % position
+        if fit.get("mode") != "fill":
+            continue
+        w, h = float(media["width"]), float(media["height"])
+        k = min(canvas_w / w, canvas_h / h)
+        s = max(canvas_w / (w * k), canvas_h / (h * k))
+        anchor = fit.get("anchor", [w / 2, h / 2])
+        expect_x = (w / 2 - float(anchor[0])) * k * s / (canvas_w / 2)
+        expect_y = -(h / 2 - float(anchor[1])) * k * s / (canvas_h / 2)
+        clip = segment.get("clip") or {}
+        scale, transform = clip.get("scale") or {}, clip.get("transform") or {}
+        uniform = segment.get("uniform_scale") or {}
+        for label, actual, expected in (
+                ("scale.x", scale.get("x"), s), ("scale.y", scale.get("y"), s),
+                ("transform.x", transform.get("x"), expect_x),
+                ("transform.y", transform.get("y"), expect_y),
+                ("uniform_scale.value", uniform.get("value"), s)):
+            if (not isinstance(actual, (int, float)) or isinstance(actual, bool)
+                    or abs(actual - expected) > 1e-4):
+                errors.append(
+                    "%s: 源 %s 声明了 fit=fill，clip.%s 应为 %.6f，现在是 %r"
+                    "——缩放与位移写错了，横屏源盖不住画布或锚点不在画布中心"
+                    % (where, source["id"], label, expected, actual))
+        if uniform.get("on") is not True:
+            errors.append("%s: 源 %s 声明了 fit=fill，uniform_scale.on 必须为 true，"
+                          "否则剪映界面会把两轴缩放拆开" % (where, source["id"]))
+    return errors
 
 
 def document_errors(documents):

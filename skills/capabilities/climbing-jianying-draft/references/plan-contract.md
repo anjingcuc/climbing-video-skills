@@ -34,7 +34,7 @@ plan 里没列出的字段一律不许有（schema `additionalProperties: false`
 
 ## 2. 源与媒体描述
 
-`sources[]` 每项是 `id`、`kind`、`media`：
+`sources[]` 每项是 `id`、`kind`、`media`，可选 `fit`（横屏源填满画布，见本节末）：
 
 - `kind=source`：源片原片，零转码接入。
 - `kind=explain`：讲解段成片，已经渲染好的新媒体，同样按路径链接。
@@ -45,6 +45,30 @@ plan 里没列出的字段一律不许有（schema `additionalProperties: false`
 装配只信这六个字段，不 ffprobe、不开打媒体：`out: null` 的段用到 `duration`，入出点以它为界。媒体变了（重渲染的讲解段、换过的源片）就重新探测、重写 plan；`audit_draft.py <草稿目录> --plan` 会核对 sha256。
 
 讲解段源指向具体的成片文件（如 `segments/<crux_id>/final.mp4`），不指向目录——目录里「最新的那个 mp4」是哪一份，草稿说不清。
+
+### fit：横屏源填满画布（可选）
+
+横屏源（如 3840×2160）在竖屏画布上默认 contain，上下留黑边。源上加 `fit` 让它填满画布——零转码：缩放与位移写进片段，剪映里照样可改；不重编码、不裁像素。
+
+```json
+{"id": "v01", "kind": "source", "media": {...}, "fit": {"mode": "fill", "anchor": [960, 540]}}
+```
+
+| 字段 | 必填 | 说明 |
+|---|---|---|
+| `fit.mode` | 是 | 目前只有 `fill`。不写 `fit` 即 contain（恒等变换，与从前逐字节一致） |
+| `fit.anchor` | 否 | 锚点，源片的**显示像素** `[x, y]`（已应用旋转，原点在左上）；装配把它放到画布中心。不写取画面中心 |
+
+算式（画布 1080×1920；源宽高取自 `media.width/height`）：
+
+- contain 倍率 `k = min(1080/源宽, 1920/源高)`，片段 contain 后是 `源宽·k × 源高·k`
+- 填充倍率 `s = max(1080/(源宽·k), 1920/(源高·k))`——两轴都盖住画布的那个倍率，写在片段的 `scale.x/y` 与 `uniform_scale.value`
+- 位移以片段自己的中心为基准：锚点离源片中心多远，片段就往反方向挪多远。剪映单位是半画布、y 向上为正：
+  `transform.x = (源宽/2 − 锚点x)·k·s / 540`，`transform.y = −(源高/2 − 锚点y)·k·s / 960`
+
+例：源 3840×2160、锚点 (1920, 1080) → `k = 0.28125`、`s = 1920/607.5 ≈ 3.160494`、`transform = (0, 0)`；锚点 (960, 540)（中心左上）→ `transform ≈ (1.580247, −0.5)`。
+
+锚点严格落位，不夹紧：横屏源只有横向有余量，锚点的纵向若偏离画面中心，上下会露黑边——想要盖满就把锚点的 y 写在画面中心（1080）。锚点怎么取是入口的事：ADR 0007 定「线路岩点外接框中心，没有岩点数据时取画面中心」。竖屏源写 `fill` 得到的是 `s = 1`、位移 0，与不写一样。`audit_draft.py <草稿目录> --plan` 对每个声明了 `fit` 的源的片段独立复算 `scale`、`transform` 与 `uniform_scale.value`，不符即拒绝。
 
 ## 3. 时间线段与角色
 
@@ -106,6 +130,7 @@ plan 里没列出的字段一律不许有（schema `additionalProperties: false`
 - 章节按顺序覆盖全部时间线段。
 - 讲解段有字幕；有字幕的源片有词级账本。
 - 叠加图层是全画布图片，`segment` / `chapter` 引用存在，`sweep_left` 在画布内且属于按章铺设的片段。
+- `fit` 只能是 `mode=fill`，`anchor` 是两个数的源像素（schema 查形状；写入值由草稿审计复算）。
 - `explain_subtitle_y` 把字幕行留在画布内。
 - 媒体、字幕、词账本文件存在（`--skip-media` 跳过；给了草稿目录时再核对 sha256）。
 

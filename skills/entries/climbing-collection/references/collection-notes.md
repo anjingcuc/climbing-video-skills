@@ -9,7 +9,7 @@
 | 部分 | 写什么 | 进 plan 的哪里 |
 |---|---|---|
 | `collection_id`、`series` | 这期合集的 id 与系列名 | `route_id`、`series`；系列名还画在进度条下方，并作标题卡的标签 |
-| `sources[]` | 用到的每份源片：`id`、`media`（`assets/` 里本地副本的路径）、`subs`（它的字幕目录） | `kind=source` 的源，内嵌身份记录里的媒体描述；`captions` 指向 `<subs>/cues.json`，`breaths` 指向 `<subs>/transcript.json` |
+| `sources[]` | 用到的每份源片：`id`、`media`（`assets/` 里本地副本的路径）、`subs`（它的字幕目录）；横屏源可加 `fit` | `kind=source` 的源，内嵌身份记录里的媒体描述；`captions` 指向 `<subs>/cues.json`，`breaths` 指向 `<subs>/transcript.json`；`fit` 原样透传 |
 | `opening`（可选） | `hooks[]`（从某份源片截几句预告）、`title_card`（文案与停留秒数） | 钩子各成一段 `role=hook`；标题卡是一张静帧加一段 `role=title`。两者一起归「开场」这一章，排在线路之前 |
 | `routes[]` | 线路，按播放顺序：`id`、`title`、`short`、`color`、`cuts[]`，可选的 `card`（线路图卡）与 `hud.progress`（接触进度牌） | 每条一章；声明了 `card` 的线路章首先铺一段静帧 `card_<线路id>`，再每个保留区间成一段 `role=main`，段名是 `<线路id>_c01`、`_c02`……；声明了 `hud.progress` 的线路每个保留区间按接触窗切成子段 `<线路id>_c01_w01`、`_w02`…… |
 
@@ -19,6 +19,7 @@
 - **保留字**：`title_card`（片头标题卡的静帧源）与 `opening`（开场这一章）不能用作源或线路的 id；`card_<线路id>` 是脚本给图卡起的静帧 id，不能用作源的 id；`badge_<线路id>` 是脚本给进度牌片段起的名字，不能用作线路的 id。
 - **相对路径相对项目目录**：清单放在项目的 `draft/` 里时，项目目录默认取 `draft/` 的上一级；放在别处就加 `--project`。
 - **不带 `--cards` 出的 plan 没有章节卡**，只用来给出图定几何；拿去装配的是带 `--cards` 的那一份。
+- **横屏源加 `fit` 填满竖屏画布**：`{"mode": "fill", "anchor": [x, y]}`，锚点是线路岩点外接框中心的源像素，没有岩点数据时取画面中心（竖屏源不写）。清单只透传，缩放与位移由草稿装配写进片段，零转码；算式见 climbing-jianying-draft 的 references/plan-contract.md。
 
 ## 线路图卡
 

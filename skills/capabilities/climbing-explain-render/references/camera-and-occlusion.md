@@ -22,7 +22,7 @@
 
 ## 3. 主片公共命令与派生身份
 
-先用抱石入口 `annotate.py` 生成含 `wall_image`、`hud_image` 和兼容 `image` 的 overlay_plan，再执行：
+先用本技能的 `annotate.py`（见 [annotation-engine.md](annotation-engine.md)）生成含 `wall_image`、`hud_image` 和兼容 `image` 的 overlay_plan，再执行：
 
 ```bash
 python scripts/climber_occlusion.py main \
@@ -47,7 +47,7 @@ python scripts/climber_occlusion.py main \
 
 默认墙面和 HUD 重叠硬门均为 0，可分别用 `--max-wall-on-climber-px`、`--max-hud-on-climber-px` 显式调整。退出码：0 通过并交出派生主片；2 输入或编解码失败；3 审计失败，只保留审计与证据，不写 `main.mp4` / `media.json` / `overlay_plan.json`。
 
-入口按 `occlusion_audit.schema.json` 核验 main 审计与媒体 SHA-256；媒体描述按 JSON 内容识别。缺失、失败或哈希不匹配均拒绝，只装配 `hud_image`。抱石读取失败退出 2。main 输入 `clips=[]` 时没有可测 HUD，`hud_status=measured` 与空 `hud_windows` 合法；该例外不适用于 crux。
+入口按 `occlusion_audit.schema.json` 核验 main 审计与媒体 SHA-256；媒体描述按 JSON 内容识别。缺失、失败或哈希不匹配均拒绝，只装配 `hud_image`。入口读取失败退出 2。main 输入 `clips=[]` 时没有可测 HUD，`hud_status=measured` 与空 `hud_windows` 合法；该例外不适用于 crux。
 
 ## 4. 难点段执行命令
 

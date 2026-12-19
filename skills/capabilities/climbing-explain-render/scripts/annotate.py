@@ -5,8 +5,8 @@
        --biomech <biomech.json> --contacts <contacts.jsonl>
        --output <draft/overlay_plan.json> --assets-dir <draft/assets> --tokens <tokens.json> [--font 字库]
 
-只拼装标注规则，不 import 其它技能。视觉口径见 references/boulder-style.md；
-讲解段的逐帧 boulder 渲染仍归 climbing-explain-render。
+只拼装标注规则，不 import 其它技能；入口按技能名调用，不保留副本。
+字段与视觉口径见 references/annotation-engine.md；讲解段的逐帧 boulder 渲染见 references/real.md。
 """
 import argparse
 import hashlib
@@ -650,7 +650,7 @@ def main(argv=None):
     parser.add_argument("--contacts", required=True)
     parser.add_argument("--output", required=True)
     parser.add_argument("--assets-dir", required=True)
-    parser.add_argument("--tokens", required=True, help="climbing-explain-render 的 assets/tokens.json")
+    parser.add_argument("--tokens", required=True, help="climbing_design_tokens_v1，本技能默认 assets/tokens.json")
     parser.add_argument("--font", default=None)
     parser.add_argument("--hud-offset-y", type=int, default=0,
                         help="技术卡、接触药丸、原理条与图例的整体纵向偏移像素；岩点与箭头不动")

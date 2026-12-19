@@ -10,6 +10,7 @@ description: 把章节计划装配成零转码剪映草稿：原生文本轨字�
 ## 前置
 
 - 输入是合规的 `chapter_plan_v1`。媒体描述来自 `climbing-media-prep`，字幕条与词级账本来自 `climbing-transcribe`，讲解段成片来自 `climbing-explain-render`；本技能只消费这些产物。
+- 横屏源要在竖屏画布上填满而不留黑边，由入口在源上加 `fit`（缩放与位移写进片段，零转码，剪映里可改）；竖屏源不写。算式与锚点见 `references/plan-contract.md`。
 - Python 3.8+、`jsonschema` 与 `jieba`。有 Pillow 且新青年体文件可读时按真实字体测宽，否则保守估算；脚本只读 JSON，不开打媒体。
 - 草稿库由 `--drafts-root` 或 `CLIMBING_JIANYING_DRAFTS` 给出。可选 `CLIMBING_SUBTITLE_FONT` 让字体声明与测量共用新青年体；本机位置见运行工作区依赖表。
 - 只写项目 `draft/staging/` 与 `draft/install.json`。安装前退出剪映（含托盘），草稿名必须未被使用。
@@ -54,7 +55,7 @@ description: 把章节计划装配成零转码剪映草稿：原生文本轨字�
 ## 核对
 
 - [ ] plan、build、staging 与安装前审计均退出码 0，build 输出 `audit: 通过`。
-- [ ] 媒体使用绝对路径且 sha256 相符，项目与草稿库没有媒体副本；footage 铺满，叠加图层同轨不重叠。
+- [ ] 媒体使用绝对路径且 sha256 相符，项目与草稿库没有媒体副本；footage 铺满，叠加图层同轨不重叠；声明了 `fit` 的源，其片段的缩放与位移经审计复算。
 - [ ] Subtitles 是原生文本轨；每条至多 2 行，逐行/底框不超宽，文本保真且保护原子完整。
 - [ ] 无 `KFTypeAlpha`，进度条使用可编辑原生关键帧；安装记录完整。
 - [ ] 用户已在剪映拖查；布局合规与语义/长静音评估分别记录，没有笼统写成「准确率 100%」。

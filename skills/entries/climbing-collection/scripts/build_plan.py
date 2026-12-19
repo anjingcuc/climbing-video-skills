@@ -232,9 +232,10 @@ def source_plan(collection, records, project):
                 raise UpstreamError(
                     "%s: 字幕目录 %s 里没有 %s——先用 climbing-transcribe 转写"
                     % (where, source["subs"], name))
-        entries.append((
-            {"id": source["id"], "kind": "source", "media": dict(record["media"])},
-            str(subs / CUES_FILE), str(subs / TRANSCRIPT_FILE)))
+        entry = {"id": source["id"], "kind": "source", "media": dict(record["media"])}
+        if "fit" in source:
+            entry["fit"] = source["fit"]            # 横屏源填满画布：原样透传，装配写片段变换
+        entries.append((entry, str(subs / CUES_FILE), str(subs / TRANSCRIPT_FILE)))
     return entries
 
 

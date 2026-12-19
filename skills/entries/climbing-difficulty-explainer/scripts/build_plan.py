@@ -142,7 +142,7 @@ def read_overlay_clips(direction, project):
         return []
     path = resolve(direction["overlay_plan"], project)
     overlay = load_json(path)
-    validate_contract(overlay, "climbing-boulder-explainer",
+    validate_contract(overlay, "climbing-explain-render",
                       "overlay_plan.schema.json", "实攀标注叠加计划")
     if overlay["route_id"] != direction["route_id"]:
         raise DirectionError("实攀标注叠加计划的 route_id 与难度清单不一致")

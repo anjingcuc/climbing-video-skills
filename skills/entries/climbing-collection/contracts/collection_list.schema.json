@@ -87,6 +87,29 @@
         "subs": {
           "$ref": "#/$defs/path",
           "description": "这条源片的字幕目录（climbing-transcribe 的产物），里面要有 cues.json 与 transcript.json。"
+        },
+        "fit": {
+          "$ref": "#/$defs/fit",
+          "description": "画面适配（可选）：横屏源填满竖屏画布。原样透传进章节计划的源条目；不写即 contain。"
+        }
+      }
+    },
+    "fit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode"],
+      "description": "与章节计划的 fit 同形（climbing-jianying-draft 的 references/plan-contract.md）：缩放与位移由草稿装配写进片段，零转码。",
+      "properties": {
+        "mode": {
+          "const": "fill",
+          "description": "目前只有 fill（放大到盖住画布）；contain 是不写 fit 时的默认。"
+        },
+        "anchor": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {"type": "number"},
+          "description": "锚点，源片的显示像素坐标 [x, y]（已应用旋转，原点在左上）；装配把它放到画布中心。不写取画面中心。"
         }
       }
     },
