@@ -1050,6 +1050,161 @@ def select_pills(route, found, duration_of):
     return kept, dropped, counted
 
 
+# 躯干：COCO-17 的左右肩（5、6）与左右髋（11、12），重心（com）也算；药丸的槽位被躯干占着就不放那里
+TORSO_JOINTS = (5, 6, 11, 12)
+CANVAS_WIDTH, CANVAS_HEIGHT = 1080.0, 1920.0
+PILL_CLEARANCE = 16         # 躯干离药丸盒子不到这么多画布像素也算占着（药丸不贴着人）
+PILL_OCCUPIED = 0.5         # 窗口里超过这个比例的时间躯干在槽位里，槽位就算被占
+
+
+def canvas_map(media, fit):
+    """源片显示像素 → 画布像素，与装配器写片段变换同一口径：没有 fit 是 contain（等比缩放居中），
+    fit=fill 先按 contain 倍率 k 再放大到盖住画布，锚点落到画布中心。"""
+    width, height = float(media["width"]), float(media["height"])
+    k = min(CANVAS_WIDTH / width, CANVAS_HEIGHT / height)
+    if not fit:
+        return lambda x, y: (x * k + (CANVAS_WIDTH - width * k) / 2, y * k + (CANVAS_HEIGHT - height * k) / 2)
+    scale = max(CANVAS_WIDTH / (width * k), CANVAS_HEIGHT / (height * k)) * k
+    anchor_x, anchor_y = fit.get("anchor", [width / 2, height / 2])
+    return lambda x, y: (CANVAS_WIDTH / 2 + (x - float(anchor_x)) * scale,
+                         CANVAS_HEIGHT / 2 + (y - float(anchor_y)) * scale)
+
+
+def convex_hull(points):
+    """点的凸包（Andrew 单调链）；两点退化为线段，一点退化为点。"""
+    points = sorted(set(points))
+    if len(points) <= 2:
+        return points
+
+    def turn(a, b, c):
+        return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+
+    lower, upper = [], []
+    for point in points:
+        while len(lower) >= 2 and turn(lower[-2], lower[-1], point) <= 0:
+            lower.pop()
+        lower.append(point)
+    for point in reversed(points):
+        while len(upper) >= 2 and turn(upper[-2], upper[-1], point) <= 0:
+            upper.pop()
+        upper.append(point)
+    return lower[:-1] + upper[:-1]
+
+
+def shape_meets_rect(points, rect):
+    """凸多边形（或点、线段）与轴对齐矩形是否相交：分离轴——x 轴、y 轴与各边的法线。"""
+    x0, y0, x1, y1 = rect
+    corners = [(x0, y0), (x1, y0), (x0, y1), (x1, y1)]
+    edges = list(zip(points, points[1:]))
+    if len(points) > 2:
+        edges.append((points[-1], points[0]))
+    axes = [(1.0, 0.0), (0.0, 1.0)] + [
+        (-(b[1] - a[1]), b[0] - a[0]) for a, b in edges if a != b]
+    for ax, ay in axes:
+        length = math.hypot(ax, ay)
+        ax, ay = ax / length, ay / length
+        mine = [px * ax + py * ay for px, py in points]
+        theirs = [px * ax + py * ay for px, py in corners]
+        if max(mine) < min(theirs) - 1e-9 or max(theirs) < min(mine) - 1e-9:
+            return False
+    return True
+
+
+def slot_occupancy(biomech, to_canvas, start, end, rect):
+    """药丸窗口 [start, end) 里躯干（外扩 PILL_CLEARANCE）与槽位盒子相交的时间占比、生物力学摘要覆盖到的占比。
+
+    每帧代表从它的 t 到下一帧的 t（末帧到 t + 1/fps），裁到窗口内；没有姿态的帧不算占着，但算覆盖；
+    窗口里没有帧的时刻（摘要没覆盖到）按没遮挡算，由调用方提示。"""
+    frames, step = biomech["frames"], 1.0 / float(biomech["fps"])
+    x0, y0, x1, y1 = rect
+    padded = (x0 - PILL_CLEARANCE, y0 - PILL_CLEARANCE, x1 + PILL_CLEARANCE, y1 + PILL_CLEARANCE)
+    covered = occupied = 0.0
+    for index, frame in enumerate(frames):
+        following = frames[index + 1]["t"] if index + 1 < len(frames) else frame["t"] + step
+        overlap = min(following, end) - max(frame["t"], start)
+        if overlap <= 0:
+            continue
+        covered += overlap
+        if frame["com"] is None:
+            continue
+        shape = [to_canvas(*frame["kpts"][joint]) for joint in TORSO_JOINTS if frame["kpts"][joint] is not None]
+        shape.append(to_canvas(*frame["com"]))
+        if shape_meets_rect(convex_hull(shape), padded):
+            occupied += overlap
+    total = end - start
+    return occupied / total, covered / total
+
+
+def draw_pills(collection, pills, entries, args, project):
+    """给每条线路选出的药丸定槽位、出图 → ({线路 id: {where, found, kept, dropped}}, 提示行)。
+
+    药丸由入口自己画（gen_cards 的 Pillow 出图与字体，与章节卡同一套），写在 --assets-dir（默认
+    <项目>/draft/assets）下，文件名带内容哈希。筛选规则见 select_pills。槽位：先章节牌之下靠左，躯干在窗口里
+    过半时间经过那里就退到字幕带之上靠右，两处都被占就不铺它。躯干取自生物力学摘要的帧，按源片的 fit 映射到画布。
+    """
+    try:
+        import gen_cards
+    except ImportError as exc:
+        raise UpstreamError("出术语药丸需要 Pillow：%s" % exc)
+    try:
+        fonts = gen_cards.Fonts(*gen_cards.resolve_fonts(args.font, args.font_light))
+    except gen_cards.InputError as exc:
+        raise UpstreamError(str(exc))
+    assets = resolve(args.assets_dir if args.assets_dir is not None
+                     else Path(project) / "draft" / "assets", project)
+    assets.mkdir(parents=True, exist_ok=True)
+    source_of = {entry[0]["id"]: entry[0] for entry in entries}
+    duration_of = {entry[0]["id"]: entry[0]["media"]["duration"] for entry in entries}
+    order = (gen_cards.SLOT_TOP_LEFT, gen_cards.SLOT_BOTTOM_RIGHT)     # 先章节牌之下，再字幕带之上
+    drawn, notes = {}, []
+    for route in collection["routes"]:
+        found = pills.get(route["id"])
+        if found is None:
+            continue
+        kept, dropped, counted = select_pills(route, found, duration_of)
+        source = source_of[found["source"]]
+        to_canvas = canvas_map(source["media"], source.get("fit"))
+        shown = []
+        for index, pill in enumerate(kept, 1):
+            slots = gen_cards.pill_slots(pill["term"], fonts)
+            occupied = {slot: slot_occupancy(found["biomech"], to_canvas, pill["start"], pill["end"], box)
+                        for slot, box in slots.items()}
+            free = [slot for slot in order if occupied[slot][0] <= PILL_OCCUPIED + 1e-9]
+            if not free:
+                dropped.append({"term": pill["term"], "start": pill["start"], "why": "slot",
+                                "reason": "两个槽位都被躯干占着（章节牌之下 %d%%、字幕带之上 %d%%），没有地方放"
+                                          % tuple(round(100 * occupied[slot][0]) for slot in order)})
+                continue
+            pill["slot"] = free[0]
+            pill["occupied"] = {slot: round(occupied[slot][0], 2) for slot in order}
+            uncovered = min(occupied[slot][1] for slot in order)
+            if uncovered < 1.0 - 1e-9:
+                notes.append("pills: %s 「%s」的窗口 %.2f–%.2f s 里生物力学摘要只覆盖 %.2f s，没覆盖的时刻按没遮挡算"
+                             % (found["where"], pill["term"], pill["start"], pill["end"],
+                                uncovered * (pill["end"] - pill["start"])))
+            pill["image"] = gen_cards.save(gen_cards.term_pill(pill["term"], slots[pill["slot"]], fonts), assets,
+                                           "%s%s_%02d" % (PILL_CLIP_PREFIX, route["id"], index))
+            shown.append(pill)
+        notes += pill_notes(found["where"], shown, dropped, counted)
+        drawn[route["id"]] = {"where": found["where"], "found": found, "kept": shown, "dropped": dropped}
+    return drawn, notes
+
+
+def pill_notes(where, kept, dropped, counted):
+    """药丸的提示行：一条总览，丢掉的按原因点名（保留区间外、超出 8 枚各一行，够不到 1.2 s 与槽位被占的各一枚一行）。"""
+    lines = ["pills: %s 命中 %d 处：术语 %d、专名 %d、项目 %d、未分节 %d；铺 %d 枚"
+             % (where, sum(counted.values()), counted["术语"], counted["专名"], counted["项目"],
+                counted["未分节"], len(kept))]
+    for why, head in (("outside", "词首落在保留区间之外，不出药丸："),
+                      ("cap", "超出 %d 枚，不铺：" % MAX_PILLS)):
+        names = ["%s（%.2f s）" % (item["term"], item["start"]) for item in dropped if item["why"] == why]
+        if names:
+            lines.append("pills: %s %s%s" % (where, head, "、".join(names)))
+    lines += ["pills: %s 「%s」%.2f s 起，%s，不铺它" % (where, item["term"], item["start"], item["reason"])
+              for item in dropped if item["why"] not in ("outside", "cap")]
+    return lines
+
+
 def shown_events(reveal, badges, where, notes):
     """要显示的牌，按首次接触排序 → [{order, t, image}]。
 
@@ -1496,161 +1651,6 @@ def add_overlays(plan, collection, rendered):
          "clips": [{"id": "bar_chip_" + route_id, "chapter": route_id,
                     "image": image("bar_chip_" + route_id)} for route_id in routes]},
     ]
-
-
-# 躯干：COCO-17 的左右肩（5、6）与左右髋（11、12），重心（com）也算；药丸的槽位被躯干占着就不放那里
-TORSO_JOINTS = (5, 6, 11, 12)
-CANVAS_WIDTH, CANVAS_HEIGHT = 1080.0, 1920.0
-PILL_CLEARANCE = 16         # 躯干离药丸盒子不到这么多画布像素也算占着（药丸不贴着人）
-PILL_OCCUPIED = 0.5         # 窗口里超过这个比例的时间躯干在槽位里，槽位就算被占
-PILL_SLOTS = ("top-left", "bottom-right")     # 先章节牌之下，再字幕带之上（gen_cards 的槽位名）
-
-
-def canvas_map(media, fit):
-    """源片显示像素 → 画布像素，与装配器写片段变换同一口径：没有 fit 是 contain（等比缩放居中），
-    fit=fill 先按 contain 倍率 k 再放大到盖住画布，锚点落到画布中心。"""
-    width, height = float(media["width"]), float(media["height"])
-    k = min(CANVAS_WIDTH / width, CANVAS_HEIGHT / height)
-    if not fit:
-        return lambda x, y: (x * k + (CANVAS_WIDTH - width * k) / 2, y * k + (CANVAS_HEIGHT - height * k) / 2)
-    scale = max(CANVAS_WIDTH / (width * k), CANVAS_HEIGHT / (height * k)) * k
-    anchor_x, anchor_y = fit.get("anchor", [width / 2, height / 2])
-    return lambda x, y: (CANVAS_WIDTH / 2 + (x - float(anchor_x)) * scale,
-                         CANVAS_HEIGHT / 2 + (y - float(anchor_y)) * scale)
-
-
-def convex_hull(points):
-    """点的凸包（Andrew 单调链）；两点退化为线段，一点退化为点。"""
-    points = sorted(set(points))
-    if len(points) <= 2:
-        return points
-
-    def turn(a, b, c):
-        return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
-
-    lower, upper = [], []
-    for point in points:
-        while len(lower) >= 2 and turn(lower[-2], lower[-1], point) <= 0:
-            lower.pop()
-        lower.append(point)
-    for point in reversed(points):
-        while len(upper) >= 2 and turn(upper[-2], upper[-1], point) <= 0:
-            upper.pop()
-        upper.append(point)
-    return lower[:-1] + upper[:-1]
-
-
-def shape_meets_rect(points, rect):
-    """凸多边形（或点、线段）与轴对齐矩形是否相交：分离轴——x 轴、y 轴与各边的法线。"""
-    x0, y0, x1, y1 = rect
-    corners = [(x0, y0), (x1, y0), (x0, y1), (x1, y1)]
-    edges = list(zip(points, points[1:]))
-    if len(points) > 2:
-        edges.append((points[-1], points[0]))
-    axes = [(1.0, 0.0), (0.0, 1.0)] + [
-        (-(b[1] - a[1]), b[0] - a[0]) for a, b in edges if a != b]
-    for ax, ay in axes:
-        length = math.hypot(ax, ay)
-        ax, ay = ax / length, ay / length
-        mine = [px * ax + py * ay for px, py in points]
-        theirs = [px * ax + py * ay for px, py in corners]
-        if max(mine) < min(theirs) - 1e-9 or max(theirs) < min(mine) - 1e-9:
-            return False
-    return True
-
-
-def slot_occupancy(biomech, to_canvas, start, end, rect):
-    """药丸窗口 [start, end) 里躯干（外扩 PILL_CLEARANCE）与槽位盒子相交的时间占比、生物力学摘要覆盖到的占比。
-
-    每帧代表从它的 t 到下一帧的 t（末帧到 t + 1/fps），裁到窗口内；没有姿态的帧不算占着，但算覆盖；
-    窗口里没有帧的时刻（摘要没覆盖到）按没遮挡算，由调用方提示。"""
-    frames, step = biomech["frames"], 1.0 / float(biomech["fps"])
-    x0, y0, x1, y1 = rect
-    padded = (x0 - PILL_CLEARANCE, y0 - PILL_CLEARANCE, x1 + PILL_CLEARANCE, y1 + PILL_CLEARANCE)
-    covered = occupied = 0.0
-    for index, frame in enumerate(frames):
-        following = frames[index + 1]["t"] if index + 1 < len(frames) else frame["t"] + step
-        overlap = min(following, end) - max(frame["t"], start)
-        if overlap <= 0:
-            continue
-        covered += overlap
-        if frame["com"] is None:
-            continue
-        shape = [to_canvas(*frame["kpts"][joint]) for joint in TORSO_JOINTS if frame["kpts"][joint] is not None]
-        shape.append(to_canvas(*frame["com"]))
-        if shape_meets_rect(convex_hull(shape), padded):
-            occupied += overlap
-    total = end - start
-    return occupied / total, covered / total
-
-
-def draw_pills(collection, pills, entries, args, project):
-    """给每条线路选出的药丸定槽位、出图 → ({线路 id: {where, found, kept, dropped}}, 提示行)。
-
-    药丸由入口自己画（gen_cards 的 Pillow 出图与字体，与章节卡同一套），写在 --assets-dir（默认
-    <项目>/draft/assets）下，文件名带内容哈希。筛选规则见 select_pills。槽位：先章节牌之下靠左，躯干在窗口里
-    过半时间经过那里就退到字幕带之上靠右，两处都被占就不铺它。躯干取自生物力学摘要的帧，按源片的 fit 映射到画布。
-    """
-    try:
-        import gen_cards
-    except ImportError as exc:
-        raise UpstreamError("出术语药丸需要 Pillow：%s" % exc)
-    try:
-        fonts = gen_cards.Fonts(*gen_cards.resolve_fonts(args.font, args.font_light))
-    except gen_cards.InputError as exc:
-        raise UpstreamError(str(exc))
-    assets = resolve(args.assets_dir if args.assets_dir is not None
-                     else Path(project) / "draft" / "assets", project)
-    assets.mkdir(parents=True, exist_ok=True)
-    source_of = {entry[0]["id"]: entry[0] for entry in entries}
-    duration_of = {entry[0]["id"]: entry[0]["media"]["duration"] for entry in entries}
-    drawn, notes = {}, []
-    for route in collection["routes"]:
-        found = pills.get(route["id"])
-        if found is None:
-            continue
-        kept, dropped, counted = select_pills(route, found, duration_of)
-        source = source_of[found["source"]]
-        to_canvas = canvas_map(source["media"], source.get("fit"))
-        shown = []
-        for index, pill in enumerate(kept, 1):
-            slots = gen_cards.pill_slots(pill["term"], fonts)
-            occupied = {slot: slot_occupancy(found["biomech"], to_canvas, pill["start"], pill["end"], box)
-                        for slot, box in slots.items()}
-            free = [slot for slot in PILL_SLOTS if occupied[slot][0] <= PILL_OCCUPIED + 1e-9]
-            if not free:
-                dropped.append({"term": pill["term"], "start": pill["start"], "why": "slot",
-                                "reason": "两个槽位都被躯干占着（章节牌之下 %d%%、字幕带之上 %d%%），没有地方放"
-                                          % tuple(round(100 * occupied[slot][0]) for slot in PILL_SLOTS)})
-                continue
-            pill["slot"] = free[0]
-            pill["occupied"] = {slot: round(occupied[slot][0], 2) for slot in PILL_SLOTS}
-            uncovered = min(occupied[slot][1] for slot in PILL_SLOTS)
-            if uncovered < 1.0 - 1e-9:
-                notes.append("pills: %s 「%s」的窗口 %.2f–%.2f s 里生物力学摘要只覆盖 %.2f s，没覆盖的时刻按没遮挡算"
-                             % (found["where"], pill["term"], pill["start"], pill["end"],
-                                uncovered * (pill["end"] - pill["start"])))
-            pill["image"] = gen_cards.save(gen_cards.term_pill(pill["term"], slots[pill["slot"]], fonts), assets,
-                                           "%s%s_%02d" % (PILL_CLIP_PREFIX, route["id"], index))
-            shown.append(pill)
-        notes += pill_notes(found["where"], shown, dropped, counted)
-        drawn[route["id"]] = {"where": found["where"], "found": found, "kept": shown, "dropped": dropped}
-    return drawn, notes
-
-
-def pill_notes(where, kept, dropped, counted):
-    """药丸的提示行：一条总览，丢掉的按原因点名（保留区间外、超出 8 枚各一行，够不到 1.2 s 与槽位被占的各一枚一行）。"""
-    lines = ["pills: %s 命中 %d 处：术语 %d、专名 %d、项目 %d、未分节 %d；铺 %d 枚"
-             % (where, sum(counted.values()), counted["术语"], counted["专名"], counted["项目"],
-                counted["未分节"], len(kept))]
-    for why, head in (("outside", "词首落在保留区间之外，不出药丸："),
-                      ("cap", "超出 %d 枚，不铺：" % MAX_PILLS)):
-        names = ["%s（%.2f s）" % (item["term"], item["start"]) for item in dropped if item["why"] == why]
-        if names:
-            lines.append("pills: %s %s%s" % (where, head, "、".join(names)))
-    lines += ["pills: %s 「%s」%.2f s 起，%s，不铺它" % (where, item["term"], item["start"], item["reason"])
-              for item in dropped if item["why"] not in ("outside", "cap")]
-    return lines
 
 
 def with_cards(plan, collection, args, project, entries, cards=None, progress=None):

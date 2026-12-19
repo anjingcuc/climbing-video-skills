@@ -5,7 +5,6 @@
 
 只测公开接口（命令行）：术语高亮、字幕条与生物力学摘要由 support.py 按生产者契约的形状现写，不调真实生产者。
 """
-import copy
 import tempfile
 import unittest
 from pathlib import Path
