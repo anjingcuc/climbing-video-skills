@@ -1002,9 +1002,9 @@ def select_pills(route, found, duration_of):
     """一条线路的术语高亮命中 → (药丸, 丢掉的, 按分节的命中数)。
 
     只取 section 为「术语」的命中；同一术语只出首次（词首最早的）；词首要落在保留区间内；每条线路不超过
-    MAX_PILLS 枚，多的丢掉；窗口是 [词首, 所在字幕条的止)，不足 MIN_PILL_SECONDS 就向后拉长，但不超过这条
-    线路上下一枚药丸的词首、也不超过所在保留区间的出点——还够不到就不铺它。丢掉的每条记 why（outside / cap /
-    short，之后画图时还有 slot）与给人看的原因。"""
+    MAX_PILLS 枚，多的丢掉；窗口是 [词首, 所在字幕条的止)，止于这条线路上下一枚药丸的词首与所在保留区间的
+    出点之中最早的（同一条字幕条里连说两个术语，两枚药丸前后相接，不重叠）；不足 MIN_PILL_SECONDS 就向后拉长，
+    但不超过这两处——还够不到就不铺它。丢掉的每条记 why（outside / cap / short，之后画图时还有 slot）与给人看的原因。"""
     where, cue_of = found["where"], {cue["id"]: cue for cue in found["cues"]}
     hits = found["terms"]["terms"]
     counted = {name: 0 for name in ("术语", "专名", "项目", "未分节")}
@@ -1032,8 +1032,8 @@ def select_pills(route, found, duration_of):
     kept, following = [], None       # following：这条线路上下一枚铺着的药丸（倒着走）
     for hit, (cut_in, cut_out, cut) in reversed(inside[:MAX_PILLS]):
         start = hit["start"]
-        end = min(cue_of[hit["cue"]]["end"], cut_out)
         limit = cut_out if following is None else min(cut_out, following["start"])
+        end = min(cue_of[hit["cue"]]["end"], limit)
         if end - start < MIN_PILL_SECONDS - 1e-9:
             end = min(round(start + MIN_PILL_SECONDS, 3), limit)
         if end - start < MIN_PILL_SECONDS - 1e-9:
@@ -1237,9 +1237,10 @@ def cut_pieces(start, end, shown, clips, pills=()):
     for piece_start, piece_end in zip(bounds, bounds[1:]):
         covering = [event for event in shown if event["t"] <= piece_start]
         hit = [clip for clip in clips if clip["t0"] <= piece_start < clip["t1"]]
+        # 药丸按时间先后给：窗有重叠时（select_pills 已不让它发生）这一段显示词首最晚的那一枚
         showing = [pill for pill in pills if pill["start"] <= piece_start < pill["end"]]
         pieces.append([piece_start, piece_end, covering[-1] if covering else None,
-                       hit[0] if hit else None, showing[0] if showing else None])
+                       hit[0] if hit else None, showing[-1] if showing else None])
     return pieces
 
 

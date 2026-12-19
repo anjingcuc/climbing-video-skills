@@ -228,6 +228,30 @@ class PillSelectionTests(PillProject):
         self.assertIn("pills: %s 命中 7 处：术语 4、专名 1、项目 1、未分节 1；铺 3 枚" % WHERE, result.stdout)
         self.assertNotIn("不铺", result.stdout)
 
+    def test_two_terms_in_one_cue_get_consecutive_pieces_each_bound_to_its_own_pill(self):
+        """同一条字幕条里说到两个术语（8–12 s，挂脚 8.0 s、换脚 10.0 s）：挂脚的窗到换脚的词首为止，
+        换脚铺到字幕条结束——两枚药丸前后相接，各绑自己那一段，各用自己的图；不会两段都铺挂脚、
+        换脚画了却铺不上。"""
+        write_pill_cues(self.root / "subs" / "boulder", (8.0, 12.0, "挂脚", "换脚"))
+        write_terms(self.root / "subs" / "boulder",
+                    [("挂脚", 0, 8.0, 10.0, 1, "术语"), ("换脚", 1, 10.0, 12.0, 1, "术语")])
+        result, plan = self.build_ok(self.pill_list())
+        self.assertEqual([(pill["term"], pill["start"], pill["end"]) for pill in self.notes_of(plan)["kept"]],
+                         [("挂脚", 8.0, 10.0), ("换脚", 10.0, 12.0)])
+        self.assertEqual(self.segments(plan), [
+            ("black-v3_c01_p01", "boulder", 5.55, 8.0, "main"),
+            ("black-v3_c01_p02", "boulder", 8.0, 10.0, "main"),
+            ("black-v3_c01_p03", "boulder", 10.0, 12.0, "main"),
+            ("black-v3_c01_p04", "boulder", 12.0, 28.38, "main")])
+        clips = self.pills_of(plan)
+        self.assertEqual([(clip[0], clip[1]) for clip in clips],
+                         [("pill_black-v3_c01_p02", "black-v3_c01_p02"),
+                          ("pill_black-v3_c01_p03", "black-v3_c01_p03")])
+        images = [clip["image"] for clip in plan["overlays"][0]["clips"]]
+        self.assertEqual(images, [pill["image"] for pill in self.notes_of(plan)["kept"]])
+        self.assertNotEqual(images[0]["path"], images[1]["path"])
+        self.assertIn("pills: %s 命中 2 处：术语 2、专名 0、项目 0、未分节 0；铺 2 枚" % WHERE, result.stdout)
+
     def test_notes_record_the_products_and_every_decision(self):
         """plan 的 notes 记下三份产物（路径与 sha256）、药丸源片、每枚药丸的词、窗、槽位与图；装配不读。"""
         _, plan = self.build_ok(self.pill_list())
