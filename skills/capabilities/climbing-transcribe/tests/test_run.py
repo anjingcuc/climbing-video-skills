@@ -121,6 +121,18 @@ class RunCli(CallMixin, unittest.TestCase):
         self.assertEqual([hit["term"] for hit in doc["terms"]], ["挂脚", "贴墙"])
         self.assertEqual([hit["cue"] for hit in doc["terms"]], [1, 1])
 
+    def test_terms_carry_sections_when_the_lexicon_wrote_them_beside_the_glossary(self):
+        """lexicon 在 glossary 旁边留了 sections.json：转写后出的 terms.json 的命中就带分节；
+        没有这个文件时照旧不带 section 键。"""
+        result = self.call("--llm", "never")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(all("section" not in hit for hit in read_json(self.outdir / "terms.json")["terms"]))
+        write_json(self.glossary.parent / "sections.json", {"挂脚": "术语", "贴墙": "专名"})
+        result = self.call("--llm", "never")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([(hit["term"], hit["section"]) for hit in read_json(self.outdir / "terms.json")["terms"]],
+                         [("挂脚", "术语"), ("贴墙", "专名")])
+
     def test_missing_inputs_exit_1_before_the_engine_runs(self):
         """媒体、glossary、corrections、引擎入口任一缺失：退出码 1，引擎没被调用。"""
         missing = self.tmp / "missing.txt"
