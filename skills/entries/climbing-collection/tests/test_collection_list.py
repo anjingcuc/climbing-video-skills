@@ -85,6 +85,37 @@ class CollectionListSchemaTests(unittest.TestCase):
                                      "duration": 2.0}
         self.assertEqual(self.errors_of(doc), [])
 
+    def test_list_with_progress_badges_is_valid(self):
+        """接触进度牌是每条线路可选的 hud.progress：reveal 与图层集的项目内路径，两者都要写。"""
+        doc = valid_list()
+        doc["routes"][0]["hud"] = {"progress": {
+            "reveal": "holds/reveal.json", "badges": "hud/badges/progress_badges.json"}}
+        self.assertEqual(self.errors_of(doc), [])
+
+    def test_progress_badges_need_both_products_and_nothing_else(self):
+        """hud 只认 progress；progress 里 reveal 与 badges 缺一不可，也不收别的键。"""
+        defects = {
+            "进度牌缺 reveal": (["routes", 0, "hud"], {"progress": {"badges": "hud/badges/progress_badges.json"}}),
+            "进度牌缺图层集": (["routes", 0, "hud"], {"progress": {"reveal": "holds/reveal.json"}}),
+            "进度牌多出键": (["routes", 0, "hud"],
+                             {"progress": {"reveal": "holds/reveal.json",
+                                           "badges": "hud/badges/progress_badges.json", "top": 110}}),
+            "hud 为空": (["routes", 0, "hud"], {}),
+            "hud 多出键": (["routes", 0, "hud"],
+                          {"progress": {"reveal": "holds/reveal.json",
+                                        "badges": "hud/badges/progress_badges.json"},
+                           "terms": "subs/boulder/terms.json"}),
+            "进度牌路径为空串": (["routes", 0, "hud"],
+                                 {"progress": {"reveal": "", "badges": "hud/badges/progress_badges.json"}}),
+        }
+        for name, (path, value) in defects.items():
+            with self.subTest(defect=name):
+                doc = copy.deepcopy(valid_list())
+                set_path(doc, path, value)
+                self.assertTrue(self.errors_of(doc), "写坏之后仍被放行：%s" % name)
+        # 没有声明 hud.progress 的线路照旧合规：这是向后兼容的可选字段
+        self.assertEqual(self.errors_of(valid_list()), [])
+
 
 if __name__ == "__main__":
     unittest.main()
