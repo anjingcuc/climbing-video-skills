@@ -1,6 +1,7 @@
 """recut.py 公共 CLI：审核文本保留、两行/时长硬门、原子失败与 terms 联动。"""
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import tempfile
@@ -148,6 +149,39 @@ class RecutCli(unittest.TestCase):
         self.assertEqual([(hit["term"], hit["cue"]) for hit in terms["terms"]],
                          [("挂脚", 1), ("贴墙", 2)])
         self.assertNotIn(99, {hit["cue"] for hit in terms["terms"]})
+
+    def test_terms_are_recomputed_with_their_sections_from_the_lexicon(self):
+        """recut 重算 terms 时也读 glossary 旁边的 sections.json（lexicon 写的分节表）：命中带 section，
+        报告记下分节表的路径与哈希、带分节的命中数；没有 sections.json 的项目照旧不带 section。"""
+        ledger = make_ledger(["挂", "脚", "贴", "墙"], step=0.5)
+        cues = [old_cue(99, "挂脚贴墙", ledger, 0, 3)]
+        result = self.call(ledger, "--max-dur", "1.0", "--content-width-px", "1000", cues=cues)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(all("section" not in hit for hit in read_json(self.outdir / "terms.json")["terms"]))
+        report = read_json(self.outdir / "recut_report.json")
+        self.assertEqual((report["terms"]["with_section"], report["inputs"]["sections"]), (0, None))
+
+        write_json(self.tmp / "sections.json", {"挂脚": "术语", "贴墙": "术语", "交叉脚": "专名"})
+        result = self.call(ledger, "--max-dur", "1.0", "--content-width-px", "1000", cues=cues,
+                           outdir=self.tmp / "with-sections")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        terms = read_json(self.tmp / "with-sections" / "terms.json")
+        self.assertEqual([(hit["term"], hit["section"]) for hit in terms["terms"]],
+                         [("挂脚", "术语"), ("贴墙", "术语")])
+        report = read_json(self.tmp / "with-sections" / "recut_report.json")
+        self.assertEqual(report["terms"]["with_section"], 2)
+        self.assertEqual(report["inputs"]["sections"], {
+            "path": str((self.tmp / "sections.json").resolve()),
+            "sha256": hashlib.sha256((self.tmp / "sections.json").read_bytes()).hexdigest()})
+
+    def test_a_malformed_sections_json_fails_the_batch_before_writing(self):
+        """sections.json 坏了：退出码 1、指到文件，四件产物一个都不写。"""
+        write(self.tmp / "sections.json", '["挂脚"]')
+        ledger = make_ledger(["挂", "脚"], step=0.5)
+        result = self.call(ledger, cues=[old_cue(1, "挂脚", ledger, 0, 1)], outdir=self.tmp / "fresh")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("sections.json", result.stderr)
+        self.assertFalse((self.tmp / "fresh").exists() and any((self.tmp / "fresh").iterdir()))
 
     def test_reading_floor_merges_only_when_merge_does_not_need_three_lines(self):
         # 强句号先形成短 cue；合并后两行容得下，阅读地板执行一次真实合并。

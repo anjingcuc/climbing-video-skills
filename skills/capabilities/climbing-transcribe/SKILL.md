@@ -17,7 +17,7 @@ description: 攀岩口播词级转写：把攀岩词典 DICT.md 与项目 fixes.
 
 1. **词典 → 引擎输入**：
    `python scripts/lexicon.py --dict DICT.md [--fixes <项目>/subs/fixes.json] --outdir <项目>/subs/lexicon`
-   完成判据：退出码 0，stderr 无 FAIL；`glossary.txt` 是一行顿号分隔，`corrections.json` 是扁平映射，传入的项目规则确已进入产物。
+   完成判据：退出码 0，stderr 无 FAIL；`glossary.txt` 是一行顿号分隔，`corrections.json` 是扁平映射，`sections.json` 给每个热词记了分节（术语 / 专名 / 项目），传入的项目规则确已进入产物。
 2. **转写与校对**：
    `python scripts/run.py <媒体> --outdir <项目>/subs --glossary <项目>/subs/lexicon/glossary.txt --corrections <项目>/subs/lexicon/corrections.json --python <转写 python> --llm never`
    需要标点/逐词 LLM 校对时改用 `--llm auto --config <llm.json>` 重跑；环境音拖尾可按 `--speech-end` 截掉。完成判据：退出码 0，transcript/cues/SRT/terms 齐，词时间单调且口播覆盖完整。
@@ -30,7 +30,7 @@ description: 攀岩口播词级转写：把攀岩词典 DICT.md 与项目 fixes.
 
 ## 契约
 
-- `contracts/transcript.schema.json`：词级账本；`contracts/cues.schema.json`：字幕条；`contracts/terms.schema.json`：术语高亮。
+- `contracts/transcript.schema.json`：词级账本；`contracts/cues.schema.json`：字幕条；`contracts/terms.schema.json`：术语高亮（命中可带词典分节 `section`：术语 / 专名 / 项目，来自 lexicon 的 `sections.json`；合集的术语药丸只取「术语」）。
 - `subtitles.srt` 与 cues 同版，不另立 schema。字段、消费方法、退出码与审计文件以 `references/contract.md` 为准。
 
 ## 分支
@@ -44,6 +44,7 @@ description: 攀岩口播词级转写：把攀岩词典 DICT.md 与项目 fixes.
 - [ ] lexicon/run/recut 均退出码 0；四件最终产物与 report 来自同一次 recut，transcript 未改。
 - [ ] 每条至多 2 行；文本、gid 顺序、词派生时间与保护原子检查全过，字体实测/估算方法已注明。
 - [ ] terms 按新 cue id 重算且 glossary 无缺失 warning；SRT 与 cues 同版。
+- [ ] 要出术语药丸的项目：`sections.json` 在，terms 的命中都带分节（stdout 没有「没有分节」的 WARN，recut 报告的 `terms.with_section` 等于命中数）。
 - [ ] 长静音只按正词 gap + 重叠音频静音证据报告，非必需；语义/ASR 已另行人工审听。
 - [ ] 新错听按通用/项目归属沉淀，用户标签、项目索引、书源与英文名没有混写。
 

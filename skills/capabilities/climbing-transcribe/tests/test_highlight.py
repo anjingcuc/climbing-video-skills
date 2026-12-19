@@ -98,6 +98,22 @@ class FindHits(unittest.TestCase):
         doc = highlight.find_hits(ledger(*words), [], GLOSSARY)
         self.assertEqual([(hit["term"], hit["gid_end"]) for hit in doc["terms"]], [("Dyno", 0), ("Dyno", 1)])
 
+    def test_each_hit_records_the_dictionary_section_of_its_term(self):
+        """给了分节表（lexicon 的 sections.json）：命中带上它的热词所属的分节；表里没有的词不带 section，
+        不编一个。"""
+        sections = {"挂脚": "术语", "Dyno": "专名"}
+        words = [word(0, "挂脚", 0.0, 0.3), word(1, "dyno", 0.4, 0.7), word(2, "贴墙", 0.8, 1.1)]
+        doc = highlight.find_hits(ledger(*words), [], GLOSSARY, sections=sections)
+        self.assertEqual([(hit["term"], hit.get("section")) for hit in doc["terms"]],
+                         [("挂脚", "术语"), ("Dyno", "专名"), ("贴墙", None)])
+        self.assertEqual(highlight.unsectioned(GLOSSARY, sections), ["三点平衡", "贴墙", "高脚", "侧身高脚", "换脚", "勾脚", "交叉脚"])
+
+    def test_without_sections_nothing_changes(self):
+        """不给分节表：命中与从前一字不差，没有 section 键。"""
+        self.assertEqual(highlight.find_hits(ledger(*WORDS), [cue(1, *WORDS)], GLOSSARY, sections=None),
+                         highlight.find_hits(ledger(*WORDS), [cue(1, *WORDS)], GLOSSARY))
+        self.assertNotIn("section", highlight.find_hits(ledger(*WORDS), [], GLOSSARY)["terms"][0])
+
 
 class HighlightCli(unittest.TestCase):
     def setUp(self):
@@ -115,6 +131,62 @@ class HighlightCli(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         doc = read_json(self.tmp / "terms.json")
         self.assertEqual([hit["term"] for hit in doc["terms"]], ["挂脚", "贴墙"])
+
+    def test_without_sections_json_the_hits_carry_no_section_key(self):
+        """glossary.txt 旁边没有 sections.json（旧项目、手写的 glossary）：产物与从前一字不差。"""
+        result = run_cli("highlight", "--transcript", str(self.tmp / "transcript.json"),
+                         "--cues", str(self.tmp / "cues.json"),
+                         "--glossary", str(self.tmp / "glossary.txt"), "--outdir", str(self.tmp))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(all("section" not in hit for hit in read_json(self.tmp / "terms.json")["terms"]))
+        self.assertNotIn("sections", result.stdout)
+
+    def test_cli_marks_hits_with_the_sections_json_beside_the_glossary(self):
+        """glossary.txt 旁边有 lexicon 写的 sections.json：命中带上它的热词所属的分节，stdout 报各分节几处；
+        表里漏掉的热词提示一句（多半是 sections.json 旧了），命中它时不带 section。"""
+        write_json(self.tmp / "sections.json", {"三点平衡": "术语", "贴墙": "术语", "挂脚": "术语",
+                                                "高脚": "术语", "侧身高脚": "术语", "换脚": "术语",
+                                                "勾脚": "术语", "交叉脚": "术语"})
+        result = run_cli("highlight", "--transcript", str(self.tmp / "transcript.json"),
+                         "--cues", str(self.tmp / "cues.json"),
+                         "--glossary", str(self.tmp / "glossary.txt"), "--outdir", str(self.tmp))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([(hit["term"], hit["section"]) for hit in read_json(self.tmp / "terms.json")["terms"]],
+                         [("挂脚", "术语"), ("贴墙", "术语")])
+        self.assertIn("sections 术语 2、专名 0、项目 0 ← %s" % (self.tmp / "sections.json"), result.stdout)
+        self.assertIn("WARN glossary 里有 1 个词在 sections.json 里没有分节：Dyno", result.stderr)
+
+    def test_lexicon_then_highlight_carries_the_dictionary_sections_through(self):
+        """真实流程：lexicon 从带两节的 DICT.md 出 glossary.txt 与 sections.json，highlight 按它标分节——
+        口播高频术语是「术语」、线路 / 人名是「专名」、项目 fixes 的热词是「项目」。"""
+        write(self.tmp / "DICT.md", "## 线路 / 人名\nTiffany · 霜老师\n\n## 口播高频术语\n挂脚 · 贴墙\n\n"
+                                   "## 纠错映射\n点墙 => 蹬墙\n")
+        fixes = write_json(self.tmp / "fixes.json", {"glossary": ["黑 V3"]})
+        lexicon = run_cli("lexicon", "--dict", str(self.tmp / "DICT.md"), "--fixes", str(fixes),
+                          "--outdir", str(self.tmp / "subs" / "lexicon"))
+        self.assertEqual(lexicon.returncode, 0, lexicon.stderr)
+        self.assertIn("sections 术语 2、专名 2、项目 1", lexicon.stdout)
+        words = [word(0, "挂脚", 0.0, 0.3), word(1, "Tiffany", 0.4, 0.9), word(2, "V3", 1.0, 1.3),
+                 word(3, "霜老师", 1.4, 2.0)]
+        write_json(self.tmp / "transcript.json", ledger(*words))
+        write_json(self.tmp / "cues.json", [cue(1, *words)])
+        result = run_cli("highlight", "--transcript", str(self.tmp / "transcript.json"),
+                         "--cues", str(self.tmp / "cues.json"),
+                         "--glossary", str(self.tmp / "subs" / "lexicon" / "glossary.txt"),
+                         "--outdir", str(self.tmp / "subs"))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([(hit["term"], hit["section"]) for hit in read_json(self.tmp / "subs" / "terms.json")["terms"]],
+                         [("挂脚", "术语"), ("Tiffany", "专名"), ("V3", "项目"), ("霜老师", "专名")])
+
+    def test_malformed_sections_json_exits_1_and_writes_nothing(self):
+        """sections.json 在却不是 {词: 分节} 对象：退出码 1、指到文件，不写 terms.json。"""
+        write(self.tmp / "sections.json", "[\"挂脚\", \"术语\"]\n")
+        result = run_cli("highlight", "--transcript", str(self.tmp / "transcript.json"),
+                         "--cues", str(self.tmp / "cues.json"),
+                         "--glossary", str(self.tmp / "glossary.txt"), "--outdir", str(self.tmp / "out"))
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("sections.json", result.stderr)
+        self.assertFalse((self.tmp / "out" / "terms.json").exists())
 
     def test_cli_exit_1_on_unreadable_inputs(self):
         """账本读不出、字幕条不是数组：退出码 1，不写 terms.json。"""

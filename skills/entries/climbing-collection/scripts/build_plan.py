@@ -36,11 +36,20 @@ cuts 所用的派生主片、窗口只画箭头 / 力量流动 / 岩点高亮（
 0.4 s 的子段（<线路id>_c01_a01…；同时有牌仍用 _w），每窗的 hud_image 按时间线段铺成一轨 annotations
 （片段 id 是 annotation_<时间线段 id>，在 progress-badges 之下）；钩子不切也不铺。
 
-退出码：0 写出 plan；1 清单不合规（逐条列出，什么都不写）；2 清单或上游产物读不了。
+术语药丸：清单里声明 hud.pills 的线路，先按生产者的契约核对术语高亮与字幕条（climbing-transcribe）、
+生物力学摘要（climbing-pose-tracking）——只读它们的 contracts/，不 import——再核对字幕条是这条线路某一刀所用
+源片的字幕目录、术语高亮与它同一目录同一批。只取 section 为「术语」的命中、同一术语只出首次、每条线路不超过
+8 枚、窗口 [词首, 所在字幕条的止) 不短于 1.2 s（不超过下一枚的词首与保留区间的出点）；药丸由入口画成全画布
+透明 PNG，先放章节牌之下靠左，躯干在窗口里过半时间经过那里就退到字幕带之上靠右，仍被占就不铺。保留区间按
+药丸窗（与牌、标注的边界取并集）切成不短于 0.4 s 的子段（<线路id>_c01_p01…），每枚药丸铺成一轨 term-pills
+（片段 id 是 pill_<时间线段 id>，在最底下）；钩子不切也不铺。
+
+退出码：0 写出 plan；1 清单不合规（逐条列出，什么都不写）；2 清单或上游产物读不了（含字体）。
 """
 import argparse
 import hashlib
 import json
+import math
 import os
 import sys
 from pathlib import Path
@@ -76,6 +85,14 @@ ANNOTATION_TRACK = "annotations"
 ANNOTATION_CLIP_PREFIX = "annotation_"
 MAX_ANNOTATIONS = 6
 MIN_ANNOTATION_SECONDS = 1.2
+# 术语药丸：一轨 term-pills，每枚药丸画在全画布透明 PNG 里、按子段铺设（segment）；片段 id 是 pill_<时间线段 id>。
+# 只取术语高亮里 section 为「术语」的命中（线路名、人名、项目词不出药丸），同一术语只出首次，每条线路不超过 8 枚，
+# 从词首显示到所在字幕条结束、不短于 1.2 s（观众来得及看清写法）。
+PILL_TRACK = "term-pills"
+PILL_CLIP_PREFIX = "pill_"
+PILL_SECTION = "术语"
+MAX_PILLS = 8
+MIN_PILL_SECONDS = 1.2
 OCCLUSION_AUDIT = "occlusion_audit.json"
 DERIVED_HINT = ("——重跑 climbing-explain-render 的 climber_occlusion.py main，"
                 "让 media.json、main.mp4 与 occlusion_audit.json 一起出")
@@ -166,8 +183,8 @@ def validate_list(collection):
             if "card" in route and source["id"] == card_id(route["id"]):
                 errors.append("sources[%d] (%s): id 留给 %s 的线路图卡静帧，换一个"
                               % (index, source["id"], route["id"]))
-    # 进度牌片段叫 badge_<时间线段 id>、标注片段叫 annotation_<时间线段 id>：线路不能占这些前缀
-    # 加另一条有 HUD 的线路 id，否则 plan 里重名
+    # 进度牌片段叫 badge_<时间线段 id>、标注片段叫 annotation_<时间线段 id>、药丸片段叫 pill_<时间线段 id>：
+    # 线路不能占这些前缀加另一条有 HUD 的线路 id，否则 plan 里重名
     for index, route in enumerate(routes):
         for other in routes:
             hud = other.get("hud", {})
@@ -176,6 +193,9 @@ def validate_list(collection):
                               % (index, route["id"], other["id"]))
             if "annotations" in hud and route["id"] == ANNOTATION_CLIP_PREFIX + other["id"]:
                 errors.append("routes[%d] (%s): id 留给 %s 的箭头标注片段，换一个"
+                              % (index, route["id"], other["id"]))
+            if "pills" in hud and route["id"] == PILL_CLIP_PREFIX + other["id"]:
+                errors.append("routes[%d] (%s): id 留给 %s 的术语药丸片段，换一个"
                               % (index, route["id"], other["id"]))
 
     # 保留区间引用的源必须已声明；出点必须大于入点；用到源尾之后不能再有同一源的区间
@@ -375,12 +395,14 @@ def card_id(route_id):
 
 
 def sub_suffix(route):
-    """有子段的线路的子段后缀：进度牌 _w、只有箭头标注 _a；不切子段的线路返回 None。"""
+    """有子段的线路的子段后缀：进度牌 _w、只有箭头标注 _a、只有术语药丸 _p；不切子段的线路返回 None。"""
     hud = route.get("hud", {})
     if "progress" in hud:
         return "w"
     if "annotations" in hud:
         return "a"
+    if "pills" in hud:
+        return "p"
     return None
 
 
@@ -478,8 +500,8 @@ def producer_schema(skill, name, where):
         % (where, skill, name, "、".join(str(root) for root in roots), CONTRACTS_ENV))
 
 
-def load_product(path, label, written, where, hint, errors):
-    """读一份上游产物：存在、读得了、是 JSON 对象；不合格记一条错误并返回 None。"""
+def load_product(path, label, written, where, hint, errors, array=False):
+    """读一份上游产物：存在、读得了、是 JSON 对象（array=True 时是数组，如字幕条）；不合格记一条错误并返回 None。"""
     if not path.is_file():
         errors.append("%s: %s %s 不存在——%s" % (where, label, written, hint))
         return None
@@ -488,24 +510,29 @@ def load_product(path, label, written, where, hint, errors):
     except (OSError, ValueError) as exc:
         errors.append("%s: %s %s 读不了：%s" % (where, label, written, exc))
         return None
-    if not isinstance(document, dict):
-        errors.append("%s: %s %s 不是 JSON 对象——%s" % (where, label, written, hint))
+    shape, wanted = (list, "数组") if array else (dict, "对象")
+    if not isinstance(document, shape):
+        errors.append("%s: %s %s 不是 JSON %s——%s" % (where, label, written, wanted, hint))
         return None
     return document
 
 
-def product_errors(document, schema_doc, media_schema, where, label, written, contract):
-    """一份上游产物按生产者契约查形状 → 说明行（带 JSON 路径，最多 5 条）。"""
+def need_jsonschema(what):
     try:
         import jsonschema
         from referencing import Registry, Resource
     except ImportError:
         raise SystemExit(
-            "校验 reveal 与接触进度牌需要 jsonschema：请用带 jsonschema 的 Python 运行"
-            "（base Python 3.13 自带），或先 pip install jsonschema")
-    registry = Registry().with_resources(
-        [(doc["$id"], Resource.from_contents(doc)) for doc in (schema_doc, media_schema)])
-    validator = jsonschema.Draft202012Validator(schema_doc, registry=registry)
+            "校验 %s需要 jsonschema：请用带 jsonschema 的 Python 运行"
+            "（base Python 3.13 自带），或先 pip install jsonschema" % what)
+    return jsonschema, Registry, Resource
+
+
+def shape_lines(document, schema_doc, where, label, written, contract, registry=None):
+    """一份上游产物按生产者契约查形状 → 说明行（带 JSON 路径，最多 5 条）。"""
+    jsonschema, _Registry, _Resource = need_jsonschema("上游产物")
+    validator = (jsonschema.Draft202012Validator(schema_doc, registry=registry) if registry is not None
+                 else jsonschema.Draft202012Validator(schema_doc))
     errors = ["%s: %s %s 不符合 %s：schema: %s：%s"
               % (where, label, written, contract, error.json_path, error.message)
               for error in validator.iter_errors(document)]
@@ -513,6 +540,14 @@ def product_errors(document, schema_doc, media_schema, where, label, written, co
         errors = errors[:5] + ["%s: %s %s ……另有 %d 条形状错误"
                                % (where, label, written, len(errors) - 5)]
     return errors
+
+
+def product_errors(document, schema_doc, media_schema, where, label, written, contract):
+    """一份上游产物按生产者契约查形状（契约引用了媒体描述的 $id）→ 说明行（带 JSON 路径，最多 5 条）。"""
+    _jsonschema, Registry, Resource = need_jsonschema("reveal 与接触进度牌")
+    registry = Registry().with_resources(
+        [(doc["$id"], Resource.from_contents(doc)) for doc in (schema_doc, media_schema)])
+    return shape_lines(document, schema_doc, where, label, written, contract, registry)
 
 
 def mismatch_errors(reveal, badges, where):
@@ -853,6 +888,323 @@ def hud_annotations(collection, derived, project):
     return annotations
 
 
+# ---------------------------------------------------------------- 术语药丸
+
+# 术语高亮与字幕条归 climbing-transcribe（同一次 recut 出的），生物力学摘要归 climbing-pose-tracking：帧里的躯干
+# （肩、髋、重心）用来判断药丸的槽位有没有被攀爬者占着。这里只按技能名读它们的契约来核对，不 import。
+TERMS_PRODUCT = ("climbing-transcribe", "terms.schema.json", "climbing-transcribe 的 terms 契约")
+CUES_PRODUCT = ("climbing-transcribe", "cues.schema.json", "climbing-transcribe 的 cues 契约")
+BIOMECH_PRODUCT = ("climbing-pose-tracking", "biomech.schema.json", "climbing_biomech_v1")
+PILLS_HINT = ("——先用 climbing-transcribe 转写这份源片（lexicon → run → recut 同批出 terms.json 与 cues.json），"
+              "再用 climbing-pose-tracking 的 biomech.py 出它的 biomech.json")
+
+
+def pill_source_errors(route, subs_of, paths, where):
+    """cues 必须是这条线路某一刀所用源片在清单里声明的字幕目录，terms 与 cues 同一目录 → (说明行, 源片 id)。
+
+    药丸的时间（词首、字幕条的止）是那份源片上的秒：指到别的源片的字幕目录，时间就对不上画面。"""
+    declared = route["hud"]["pills"]
+    problems = []
+    wanted = os.path.normcase(os.path.normpath(str(paths["cues"])))
+    used = list(dict.fromkeys(cut["source"] for cut in route["cuts"]))
+    same = [source_id for source_id in used
+            if os.path.normcase(os.path.normpath(subs_of[source_id][1])) == wanted]
+    if not same:
+        problems.append(
+            "%s: cues %s 不是这条线路任一刀所用源片的字幕目录（%s）——cues 写 cuts 所用源片在清单里声明的字幕目录"
+            % (where, declared["cues"],
+               "、".join("%s：%s" % (source_id, subs_of[source_id][0]) for source_id in used)))
+    folders = [os.path.normcase(os.path.normpath(str(paths[key].parent))) for key in ("terms", "cues")]
+    if folders[0] != folders[1]:
+        problems.append("%s: 术语高亮 %s 与字幕条 %s 不在同一字幕目录——terms.json 是 recut 与 cues.json 同批写出的"
+                        % (where, declared["terms"], declared["cues"]))
+    return problems, (same[0] if same else None)
+
+
+def batch_errors(terms, cues, where):
+    """terms.json 的每处命中都要指回 cues.json 里的一条、时间落在那条之内：对不上就是两份不同批。"""
+    cue_of = {cue["id"]: cue for cue in cues}
+    problems = []
+    for hit in terms["terms"]:
+        cue = cue_of.get(hit["cue"])
+        if cue is None:
+            problems.append(
+                "%s: terms.json 的命中「%s」%s——terms.json 与 cues.json 要是同一次 recut 出的，"
+                "重跑 climbing-transcribe 的 recut（或 highlight）"
+                % (where, hit["term"], "不在任何字幕条里（cue 为 null）" if hit["cue"] is None
+                   else "指回 cue %s，cues.json 里没有这一条" % hit["cue"]))
+        elif hit["start"] < cue["start"] - 0.01 or hit["end"] > cue["end"] + 0.01:
+            problems.append(
+                "%s: terms.json 的命中「%s」的时间 %.2f–%.2f s 落在它所指的 cue %d（%.2f–%.2f s）之外"
+                "——两份不是同一次 recut 出的，重跑 climbing-transcribe 的 recut"
+                % (where, hit["term"], hit["start"], hit["end"], cue["id"], cue["start"], cue["end"]))
+    return problems
+
+
+def route_pills(index, route, subs_of, schemas, project):
+    """一条线路的 hud.pills → (依据, 读不了的错误, 对不上的错误)；有错时第一项是 None。"""
+    where = "routes[%d] (%s).hud.pills" % (index, route["id"])
+    declared = route["hud"]["pills"]
+    read_errors, problems = [], []
+    paths = {key: resolve(declared[key], project) for key in ("terms", "cues", "biomech")}
+    terms = load_product(paths["terms"], "术语高亮", declared["terms"], where, PILLS_HINT, read_errors)
+    cues = load_product(paths["cues"], "字幕条", declared["cues"], where, PILLS_HINT, read_errors, array=True)
+    biomech = load_product(paths["biomech"], "生物力学摘要", declared["biomech"], where, PILLS_HINT, read_errors)
+    if read_errors:
+        return None, read_errors, []
+    terms_schema, cues_schema, biomech_schema = schemas
+    problems += shape_lines(terms, terms_schema, where, "术语高亮", declared["terms"], TERMS_PRODUCT[2])
+    problems += shape_lines(cues, cues_schema, where, "字幕条", declared["cues"], CUES_PRODUCT[2])
+    problems += shape_lines(biomech, biomech_schema, where, "生物力学摘要", declared["biomech"],
+                            BIOMECH_PRODUCT[2])
+    if problems:
+        return None, [], problems
+    problems, source = pill_source_errors(route, subs_of, paths, where)
+    problems += batch_errors(terms, cues, where)
+    if problems:
+        return None, [], problems
+    return {"where": where, "terms": terms, "cues": cues, "biomech": biomech, "source": source,
+            "terms_path": str(paths["terms"]), "cues_path": str(paths["cues"]),
+            "biomech_path": str(paths["biomech"])}, [], []
+
+
+def hud_pills(collection, entries, project):
+    """每条声明了 hud.pills 的线路 → {线路 id: {where, terms, cues, biomech, source, 三份产物的路径}}。
+
+    术语高亮与字幕条按 climbing-transcribe 的契约、生物力学摘要按 climbing-pose-tracking 的契约查形状；
+    字幕条必须是这条线路某一刀所用源片的字幕目录，术语高亮与它同一目录、同一批（每处命中指回一条字幕条且时间落在
+    那条之内）。读不了的逐条列出（退出码 2），对不上是清单不合规（退出码 1）；都不写 plan。没有线路声明时不读任何文件。
+    """
+    declared = [(index, route) for index, route in enumerate(collection["routes"])
+                if "pills" in route.get("hud", {})]
+    if not declared:
+        return {}
+    first = "routes[%d] (%s).hud.pills" % (declared[0][0], declared[0][1]["id"])
+    schemas = tuple(producer_schema(*product[:2], first)
+                    for product in (TERMS_PRODUCT, CUES_PRODUCT, BIOMECH_PRODUCT))
+    resolved = {entry[0]["id"]: entry[1] for entry in entries}
+    subs_of = {source["id"]: (source["subs"], resolved[source["id"]]) for source in collection["sources"]}
+    pills, read_errors, problems = {}, [], []
+    for index, route in declared:
+        found, unreadable, mismatches = route_pills(index, route, subs_of, schemas, project)
+        read_errors += unreadable
+        problems += mismatches
+        if found is not None:
+            pills[route["id"]] = found
+    if read_errors:
+        raise UpstreamError("\n".join(read_errors + problems))
+    if problems:
+        raise ListError("\n".join(problems))
+    return pills
+
+
+def select_pills(route, found, duration_of):
+    """一条线路的术语高亮命中 → (药丸, 丢掉的, 按分节的命中数)。
+
+    只取 section 为「术语」的命中；同一术语只出首次（词首最早的）；词首要落在保留区间内；每条线路不超过
+    MAX_PILLS 枚，多的丢掉；窗口是 [词首, 所在字幕条的止)，不足 MIN_PILL_SECONDS 就向后拉长，但不超过这条
+    线路上下一枚药丸的词首、也不超过所在保留区间的出点——还够不到就不铺它。丢掉的每条记 why（outside / cap /
+    short，之后画图时还有 slot）与给人看的原因。"""
+    where, cue_of = found["where"], {cue["id"]: cue for cue in found["cues"]}
+    hits = found["terms"]["terms"]
+    counted = {name: 0 for name in ("术语", "专名", "项目", "未分节")}
+    for hit in hits:
+        counted[hit.get("section", "未分节")] += 1
+    first = {}
+    for hit in hits:
+        if hit.get("section") == PILL_SECTION:
+            first.setdefault(hit["term"], hit)
+    cuts = []       # 这条线路在药丸源片上的每一刀 (入点, 出点, cut)
+    for cut in route["cuts"]:
+        if cut["source"] == found["source"]:
+            end = float(duration_of[cut["source"]]) if cut["out"] is None else cut["out"]
+            cuts.append((cut["in"], end, cut))
+    inside, dropped = [], []
+    for hit in first.values():
+        cut = next((item for item in cuts if item[0] <= hit["start"] < item[1]), None)
+        if cut is None:
+            dropped.append({"term": hit["term"], "start": hit["start"], "why": "outside",
+                            "reason": "词首落在保留区间之外"})
+        else:
+            inside.append((hit, cut))
+    dropped += [{"term": hit["term"], "start": hit["start"], "why": "cap",
+                 "reason": "超出 %d 枚" % MAX_PILLS} for hit, _cut in inside[MAX_PILLS:]]
+    kept, following = [], None       # following：这条线路上下一枚铺着的药丸（倒着走）
+    for hit, (cut_in, cut_out, cut) in reversed(inside[:MAX_PILLS]):
+        start = hit["start"]
+        end = min(cue_of[hit["cue"]]["end"], cut_out)
+        limit = cut_out if following is None else min(cut_out, following["start"])
+        if end - start < MIN_PILL_SECONDS - 1e-9:
+            end = min(round(start + MIN_PILL_SECONDS, 3), limit)
+        if end - start < MIN_PILL_SECONDS - 1e-9:
+            blocked = ("下一枚药丸「%s」%.2f s 就开始" % (following["term"], following["start"])
+                       if following is not None and following["start"] < cut_out
+                       else "保留区间 %.2f s 就结束" % cut_out)
+            dropped.append({"term": hit["term"], "start": start, "why": "short",
+                            "reason": "%s，够不到 %.1f s" % (blocked, MIN_PILL_SECONDS)})
+            continue
+        kept.append({"term": hit["term"], "start": start, "end": round(end, 3), "cut": cut})
+        following = kept[-1]
+    kept.reverse()
+    dropped.sort(key=lambda item: item["start"])
+    return kept, dropped, counted
+
+
+# 躯干：COCO-17 的左右肩（5、6）与左右髋（11、12），重心（com）也算；药丸的槽位被躯干占着就不放那里
+TORSO_JOINTS = (5, 6, 11, 12)
+CANVAS_WIDTH, CANVAS_HEIGHT = 1080.0, 1920.0
+PILL_CLEARANCE = 16         # 躯干离药丸盒子不到这么多画布像素也算占着（药丸不贴着人）
+PILL_OCCUPIED = 0.5         # 窗口里超过这个比例的时间躯干在槽位里，槽位就算被占
+
+
+def canvas_map(media, fit):
+    """源片显示像素 → 画布像素，与装配器写片段变换同一口径：没有 fit 是 contain（等比缩放居中），
+    fit=fill 先按 contain 倍率 k 再放大到盖住画布，锚点落到画布中心。"""
+    width, height = float(media["width"]), float(media["height"])
+    k = min(CANVAS_WIDTH / width, CANVAS_HEIGHT / height)
+    if not fit:
+        return lambda x, y: (x * k + (CANVAS_WIDTH - width * k) / 2, y * k + (CANVAS_HEIGHT - height * k) / 2)
+    scale = max(CANVAS_WIDTH / (width * k), CANVAS_HEIGHT / (height * k)) * k
+    anchor_x, anchor_y = fit.get("anchor", [width / 2, height / 2])
+    return lambda x, y: (CANVAS_WIDTH / 2 + (x - float(anchor_x)) * scale,
+                         CANVAS_HEIGHT / 2 + (y - float(anchor_y)) * scale)
+
+
+def convex_hull(points):
+    """点的凸包（Andrew 单调链）；两点退化为线段，一点退化为点。"""
+    points = sorted(set(points))
+    if len(points) <= 2:
+        return points
+
+    def turn(a, b, c):
+        return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+
+    lower, upper = [], []
+    for point in points:
+        while len(lower) >= 2 and turn(lower[-2], lower[-1], point) <= 0:
+            lower.pop()
+        lower.append(point)
+    for point in reversed(points):
+        while len(upper) >= 2 and turn(upper[-2], upper[-1], point) <= 0:
+            upper.pop()
+        upper.append(point)
+    return lower[:-1] + upper[:-1]
+
+
+def shape_meets_rect(points, rect):
+    """凸多边形（或点、线段）与轴对齐矩形是否相交：分离轴——x 轴、y 轴与各边的法线。"""
+    x0, y0, x1, y1 = rect
+    corners = [(x0, y0), (x1, y0), (x0, y1), (x1, y1)]
+    edges = list(zip(points, points[1:]))
+    if len(points) > 2:
+        edges.append((points[-1], points[0]))
+    axes = [(1.0, 0.0), (0.0, 1.0)] + [
+        (-(b[1] - a[1]), b[0] - a[0]) for a, b in edges if a != b]
+    for ax, ay in axes:
+        length = math.hypot(ax, ay)
+        ax, ay = ax / length, ay / length
+        mine = [px * ax + py * ay for px, py in points]
+        theirs = [px * ax + py * ay for px, py in corners]
+        if max(mine) < min(theirs) - 1e-9 or max(theirs) < min(mine) - 1e-9:
+            return False
+    return True
+
+
+def slot_occupancy(biomech, to_canvas, start, end, rect):
+    """药丸窗口 [start, end) 里躯干（外扩 PILL_CLEARANCE）与槽位盒子相交的时间占比、生物力学摘要覆盖到的占比。
+
+    每帧代表从它的 t 到下一帧的 t（末帧到 t + 1/fps），裁到窗口内；没有姿态的帧不算占着，但算覆盖；
+    窗口里没有帧的时刻（摘要没覆盖到）按没遮挡算，由调用方提示。"""
+    frames, step = biomech["frames"], 1.0 / float(biomech["fps"])
+    x0, y0, x1, y1 = rect
+    padded = (x0 - PILL_CLEARANCE, y0 - PILL_CLEARANCE, x1 + PILL_CLEARANCE, y1 + PILL_CLEARANCE)
+    covered = occupied = 0.0
+    for index, frame in enumerate(frames):
+        following = frames[index + 1]["t"] if index + 1 < len(frames) else frame["t"] + step
+        overlap = min(following, end) - max(frame["t"], start)
+        if overlap <= 0:
+            continue
+        covered += overlap
+        if frame["com"] is None:
+            continue
+        shape = [to_canvas(*frame["kpts"][joint]) for joint in TORSO_JOINTS if frame["kpts"][joint] is not None]
+        shape.append(to_canvas(*frame["com"]))
+        if shape_meets_rect(convex_hull(shape), padded):
+            occupied += overlap
+    total = end - start
+    return occupied / total, covered / total
+
+
+def draw_pills(collection, pills, entries, args, project):
+    """给每条线路选出的药丸定槽位、出图 → ({线路 id: {where, found, kept, dropped}}, 提示行)。
+
+    药丸由入口自己画（gen_cards 的 Pillow 出图与字体，与章节卡同一套），写在 --assets-dir（默认
+    <项目>/draft/assets）下，文件名带内容哈希。筛选规则见 select_pills。槽位：先章节牌之下靠左，躯干在窗口里
+    过半时间经过那里就退到字幕带之上靠右，两处都被占就不铺它。躯干取自生物力学摘要的帧，按源片的 fit 映射到画布。
+    """
+    try:
+        import gen_cards
+    except ImportError as exc:
+        raise UpstreamError("出术语药丸需要 Pillow：%s" % exc)
+    try:
+        fonts = gen_cards.Fonts(*gen_cards.resolve_fonts(args.font, args.font_light))
+    except gen_cards.InputError as exc:
+        raise UpstreamError(str(exc))
+    assets = resolve(args.assets_dir if args.assets_dir is not None
+                     else Path(project) / "draft" / "assets", project)
+    assets.mkdir(parents=True, exist_ok=True)
+    source_of = {entry[0]["id"]: entry[0] for entry in entries}
+    duration_of = {entry[0]["id"]: entry[0]["media"]["duration"] for entry in entries}
+    order = (gen_cards.SLOT_TOP_LEFT, gen_cards.SLOT_BOTTOM_RIGHT)     # 先章节牌之下，再字幕带之上
+    drawn, notes = {}, []
+    for route in collection["routes"]:
+        found = pills.get(route["id"])
+        if found is None:
+            continue
+        kept, dropped, counted = select_pills(route, found, duration_of)
+        source = source_of[found["source"]]
+        to_canvas = canvas_map(source["media"], source.get("fit"))
+        shown = []
+        for index, pill in enumerate(kept, 1):
+            slots = gen_cards.pill_slots(pill["term"], fonts)
+            occupied = {slot: slot_occupancy(found["biomech"], to_canvas, pill["start"], pill["end"], box)
+                        for slot, box in slots.items()}
+            free = [slot for slot in order if occupied[slot][0] <= PILL_OCCUPIED + 1e-9]
+            if not free:
+                dropped.append({"term": pill["term"], "start": pill["start"], "why": "slot",
+                                "reason": "两个槽位都被躯干占着（章节牌之下 %d%%、字幕带之上 %d%%），没有地方放"
+                                          % tuple(round(100 * occupied[slot][0]) for slot in order)})
+                continue
+            pill["slot"] = free[0]
+            pill["occupied"] = {slot: round(occupied[slot][0], 2) for slot in order}
+            uncovered = min(occupied[slot][1] for slot in order)
+            if uncovered < 1.0 - 1e-9:
+                notes.append("pills: %s 「%s」的窗口 %.2f–%.2f s 里生物力学摘要只覆盖 %.2f s，没覆盖的时刻按没遮挡算"
+                             % (found["where"], pill["term"], pill["start"], pill["end"],
+                                uncovered * (pill["end"] - pill["start"])))
+            pill["image"] = gen_cards.save(gen_cards.term_pill(pill["term"], slots[pill["slot"]], fonts), assets,
+                                           "%s%s_%02d" % (PILL_CLIP_PREFIX, route["id"], index))
+            shown.append(pill)
+        notes += pill_notes(found["where"], shown, dropped, counted)
+        drawn[route["id"]] = {"where": found["where"], "found": found, "kept": shown, "dropped": dropped}
+    return drawn, notes
+
+
+def pill_notes(where, kept, dropped, counted):
+    """药丸的提示行：一条总览，丢掉的按原因点名（保留区间外、超出 8 枚各一行，够不到 1.2 s 与槽位被占的各一枚一行）。"""
+    lines = ["pills: %s 命中 %d 处：术语 %d、专名 %d、项目 %d、未分节 %d；铺 %d 枚"
+             % (where, sum(counted.values()), counted["术语"], counted["专名"], counted["项目"],
+                counted["未分节"], len(kept))]
+    for why, head in (("outside", "词首落在保留区间之外，不出药丸："),
+                      ("cap", "超出 %d 枚，不铺：" % MAX_PILLS)):
+        names = ["%s（%.2f s）" % (item["term"], item["start"]) for item in dropped if item["why"] == why]
+        if names:
+            lines.append("pills: %s %s%s" % (where, head, "、".join(names)))
+    lines += ["pills: %s 「%s」%.2f s 起，%s，不铺它" % (where, item["term"], item["start"], item["reason"])
+              for item in dropped if item["why"] not in ("outside", "cap")]
+    return lines
+
+
 def shown_events(reveal, badges, where, notes):
     """要显示的牌，按首次接触排序 → [{order, t, image}]。
 
@@ -873,99 +1225,127 @@ def shown_events(reveal, badges, where, notes):
     return shown
 
 
-def cut_pieces(start, end, shown, clips):
-    """一刀内的子段 [入点, 各显示事件的首次接触时刻与各标注窗的 t0 / t1（取并集）, …, 出点)，
-    每段配显示窗盖住它的那张牌与标注窗盖住它的那一张 HUD（没有就 None）。"""
+def cut_pieces(start, end, shown, clips, pills=()):
+    """一刀内的子段 [入点, 各显示事件的首次接触时刻、各标注窗的 t0 / t1 与各药丸窗的起止（取并集）, …, 出点)，
+    每段配显示窗盖住它的那张牌、标注窗盖住它的那一张 HUD 与药丸窗盖住它的那一枚药丸（没有就 None）。"""
     bounds = {start, end}
     bounds.update(event["t"] for event in shown if start < event["t"] < end)
     bounds.update(t for clip in clips for t in (clip["t0"], clip["t1"]) if start < t < end)
+    bounds.update(t for pill in pills for t in (pill["start"], pill["end"]) if start < t < end)
     bounds = sorted(bounds)
     pieces = []
     for piece_start, piece_end in zip(bounds, bounds[1:]):
         covering = [event for event in shown if event["t"] <= piece_start]
         hit = [clip for clip in clips if clip["t0"] <= piece_start < clip["t1"]]
+        showing = [pill for pill in pills if pill["start"] <= piece_start < pill["end"]]
         pieces.append([piece_start, piece_end, covering[-1] if covering else None,
-                       hit[0] if hit else None])
+                       hit[0] if hit else None, showing[0] if showing else None])
     return pieces
 
 
-def merge_short(pieces, where, cut_index, notes, annotation_where=None):
-    """不足 MIN_SUB_SECONDS 的子段不单独成段（装配器不收）：并入前一段——前一张牌 / 前一个标注窗铺到它的末尾；
-    它是这一刀的第一段时并入后一段——后一张牌 / 后一个标注窗从入点铺起。牌的提示用 where，标注窗的用
-    annotation_where（没有标注的线路不传）。"""
+# 每一类 HUD：在子段里的位置、提示用的家族名、说明行里的名词（「入点到」「里」用）与直接指它的写法（「从入点」「铺到」用）
+PIECE_KINDS = (
+    (2, "progress", " order %d", "order %d"),
+    (3, "annotations", "标注窗 %s", "%s"),
+    (4, "pills", "药丸「%s」", "「%s」"),
+)
+
+
+def merge_short(pieces, where, cut_index, notes, annotation_where=None, pill_where=None):
+    """不足 MIN_SUB_SECONDS 的子段不单独成段（装配器不收）：并入前一段——前一张牌 / 前一个标注窗 / 前一枚药丸铺到它的
+    末尾，这一段上与前一段不同的那张牌 / 标注 / 药丸就不显示了；它是这一刀的第一段时并入后一段——后一张牌 / 后一个
+    标注窗 / 后一枚药丸从入点铺起。牌的提示用 where，标注窗的用 annotation_where，药丸的用 pill_where（没有的
+    家族不传）。pieces 每段是 [入点, 出点, 牌, 标注窗, 药丸]。"""
+    wheres = {"progress": where, "annotations": annotation_where, "pills": pill_where}
+    kinds = [kind for kind in PIECE_KINDS if wheres[kind[1]] is not None]
+
+    def name(item, family):
+        """这张牌的 order、这个标注窗的 id、这枚药丸的词——各类 HUD 认人的那个名字。"""
+        if family == "progress":
+            return item["order"]
+        return item["id"] if family == "annotations" else item["term"]
+
     merged, lead = [], None
-    for start, end, badge, clip in pieces:
+    for start, end, badge, clip, pill in pieces:
         piece_start = start
+        items = (badge, clip, pill)
         if lead is not None:
             start = lead[0]
-            if badge is not None:
-                notes.append("progress: %s cuts[%d] 入点到 order %d 只有 %.2f s，不足 %.1f s，"
-                             "order %d 从入点 %.2f 铺起"
-                             % (where, cut_index, badge["order"], piece_start - start,
-                                MIN_SUB_SECONDS, badge["order"], start))
-            if clip is not None:
-                notes.append("annotations: %s cuts[%d] 入点到标注窗 %s 只有 %.2f s，不足 %.1f s，"
-                             "%s 从入点 %.2f 铺起"
-                             % (annotation_where, cut_index, clip["id"], piece_start - start,
-                                MIN_SUB_SECONDS, clip["id"], start))
+            for position, family, noun, short in kinds:
+                if items[position - 2] is not None:
+                    notes.append("%s: %s cuts[%d] 入点到%s 只有 %.2f s，不足 %.1f s，%s 从入点 %.2f 铺起"
+                                 % (family, wheres[family], cut_index, noun % name(items[position - 2], family),
+                                    piece_start - start, MIN_SUB_SECONDS,
+                                    short % name(items[position - 2], family), start))
             lead = None
         if end - start < MIN_SUB_SECONDS - 1e-9:
             if merged:
-                # 零头上的牌与前一段是同一张（边界来自标注窗）时它并没被丢掉，不用报
-                if badge is not None and badge is not merged[-1][2]:
-                    notes.append("progress: %s cuts[%d] 里 order %d 只剩 %.2f s，不足 %.1f s，"
-                                 "这一刀不显示它，前一张牌铺到 %.2f"
-                                 % (where, cut_index, badge["order"], end - start,
-                                    MIN_SUB_SECONDS, end))
-                if clip is not None:
-                    notes.append("annotations: %s cuts[%d] 里标注窗 %s 只剩 %.2f s，不足 %.1f s，"
-                                 "这一刀不铺它"
-                                 % (annotation_where, cut_index, clip["id"], end - start, MIN_SUB_SECONDS))
-                elif merged[-1][3] is not None:
-                    notes.append("annotations: %s cuts[%d] 标注窗 %s 之后只剩 %.2f s，不足 %.1f s，"
-                                 "%s 铺到 %.2f"
-                                 % (annotation_where, cut_index, merged[-1][3]["id"], end - start,
-                                    MIN_SUB_SECONDS, merged[-1][3]["id"], end))
+                previous = merged[-1]
+                # 零头上的牌 / 标注 / 药丸与前一段是同一个（边界来自别的家族的窗）时它并没被丢掉，不用报
+                for position, family, noun, _short in kinds:
+                    item = items[position - 2]
+                    if item is None or item is previous[position]:
+                        continue
+                    if family == "progress":
+                        notes.append("progress: %s cuts[%d] 里%s 只剩 %.2f s，不足 %.1f s，这一刀不显示它，"
+                                     "前一张牌铺到 %.2f"
+                                     % (where, cut_index, noun % name(item, family), end - start,
+                                        MIN_SUB_SECONDS, end))
+                    else:
+                        notes.append("%s: %s cuts[%d] 里%s 只剩 %.2f s，不足 %.1f s，这一刀不铺它"
+                                     % (family, wheres[family], cut_index, noun % name(item, family),
+                                        end - start, MIN_SUB_SECONDS))
+                # 牌延到下一事件是常态，不报；标注窗与药丸被拉长了要说
+                for position, family, noun, short in kinds[1:]:
+                    item = previous[position]
+                    if item is not None and items[position - 2] is None:
+                        notes.append("%s: %s cuts[%d] %s 之后只剩 %.2f s，不足 %.1f s，%s 铺到 %.2f"
+                                     % (family, wheres[family], cut_index, noun % name(item, family),
+                                        end - start, MIN_SUB_SECONDS, short % name(item, family), end))
                 merged[-1][1] = end
             else:
-                lead = [start, end, badge, clip]
+                lead = [start, end, badge, clip, pill]
             continue
-        merged.append([start, end, badge, clip])
+        merged.append([start, end, badge, clip, pill])
     if lead is not None:
         merged.append(lead)      # 整刀都不足最小长度：是保留区间自己的事，留给审计去报
     return merged
 
 
-def split_routes(collection, hud, annotations, entries):
-    """声明了 hud.progress 或 hud.annotations 的线路 → ({线路 id: [(时间线段 id, cut, in, out, 牌, 标注窗), ...]}, 提示)。
+def split_routes(collection, hud, annotations, entries, pills=None):
+    """声明了 hud.progress、hud.annotations 或 hud.pills 的线路 → ({线路 id: [(时间线段 id, cut, in, out, 牌, 标注窗, 药丸), …]}, 提示)。
 
-    牌的显示窗与标注窗的边界取并集，切成同一批子段——两条轨绑的是同一批子段。只切攀爬源
-    （图层集的媒体）与标注所在源上的那一刀，别的源上的刀原样一段；用到源尾的刀，末段的 out 仍是 null。
-    时间线段 id 是 <线路id>_c<刀序号>_<w|a><子段序号>（有进度牌用 w，只有标注用 a），没有牌也没有
-    标注窗的子段也照此编号。
+    牌的显示窗、标注窗与药丸窗的边界取并集，切成同一批子段——三条轨绑的是同一批子段。只切攀爬源
+    （图层集的媒体）、标注与药丸所在源上的那一刀，别的源上的刀原样一段；用到源尾的刀，末段的 out 仍是 null。
+    时间线段 id 是 <线路id>_c<刀序号>_<w|a|p><子段序号>（有进度牌用 w，只有标注用 a，只有药丸用 p），
+    没有任何窗的子段也照此编号。
     """
     media_of = {entry[0]["id"]: entry[0]["media"] for entry in entries}
     pieces_of, notes = {}, []
     for route in collection["routes"]:
         progress, marked = hud.get(route["id"]), annotations.get(route["id"])
-        if progress is None and marked is None:
+        pilled = (pills or {}).get(route["id"])
+        if progress is None and marked is None and pilled is None:
             continue
-        where = progress["where"] if progress else marked["where"]
+        where = (progress or marked or pilled)["where"]
         shown = (shown_events(progress["reveal"], progress["badges"], progress["where"], notes)
                  if progress else [])
         windows = marked["plan"]["clips"] if marked else []
+        terms = pilled["kept"] if pilled else []
         suffix = sub_suffix(route)
         pieces = []
         for cut_index, cut in enumerate(route["cuts"], 1):
             end = float(media_of[cut["source"]]["duration"]) if cut["out"] is None else cut["out"]
             parts = cut_pieces(cut["in"], end,
                                shown if progress and cut["source"] == progress["source"] else [],
-                               [clip for clip in windows if clip["src"] == cut["source"]])
-            parts = merge_short(parts, where, cut_index - 1, notes, marked["where"] if marked else None)
-            for part_index, (start, stop, badge, clip) in enumerate(parts, 1):
+                               [clip for clip in windows if clip["src"] == cut["source"]],
+                               [pill for pill in terms if pill["cut"] is cut])
+            parts = merge_short(parts, where, cut_index - 1, notes,
+                                marked["where"] if marked else None, pilled["where"] if pilled else None)
+            for part_index, (start, stop, badge, clip, pill) in enumerate(parts, 1):
                 pieces.append(("%s_c%02d_%s%02d" % (route["id"], cut_index, suffix, part_index), cut,
                                start, None if cut["out"] is None and part_index == len(parts)
-                               else stop, badge, clip))
+                               else stop, badge, clip, pill))
         pieces_of[route["id"]] = pieces
     return pieces_of, notes
 
@@ -1009,7 +1389,8 @@ def colour_errors(collection, colours):
 
 def progress_notes(progress):
     """plan.notes：每条有进度牌的线路记下推导出的颜色与两份产物（路径、sha256），每条有标注的线路记下
-    叠加图层计划与抱石标注清单（路径、sha256）、窗口里出现的标注；装配不读，只给人追溯。"""
+    叠加图层计划与抱石标注清单（路径、sha256）、窗口里出现的标注，每条有药丸的线路记下三份产物（路径、sha256）、
+    铺下的药丸（词、窗、槽位、图）与丢掉的（原因）；装配不读，只给人追溯。"""
     notes = {}
     if progress["hud"]:
         notes["progress"] = {}
@@ -1028,6 +1409,18 @@ def progress_notes(progress):
                 "overlay_plan_sha256": sha256_file(found["overlay_plan_path"]),
                 "declaration": found["declaration_path"],
                 "declaration_sha256": sha256_file(found["declaration_path"])}
+    if progress.get("pills"):
+        notes["pills"] = {}
+        for route_id, found in progress["pills"].items():
+            source = found["found"]
+            notes["pills"][route_id] = {
+                "source": source["source"],
+                "terms": source["terms_path"], "terms_sha256": sha256_file(source["terms_path"]),
+                "cues": source["cues_path"], "cues_sha256": sha256_file(source["cues_path"]),
+                "biomech": source["biomech_path"], "biomech_sha256": sha256_file(source["biomech_path"]),
+                "kept": [{key: pill[key] for key in ("term", "start", "end", "slot", "occupied", "image")}
+                         for pill in found["kept"]],
+                "dropped": found["dropped"]}
     return notes
 
 
@@ -1146,10 +1539,11 @@ def assemble(collection, entries, title=None, cards=None, progress=None):
     title 是片头标题卡的静帧源与停留秒数（{"media", "duration"}）：给了就在钩子之后、
     线路之前插一段 role=title。cards 是各线路的线路图卡（route_cards 的返回）：声明了
     的线路章首先铺一段静帧 role=card，再接它的保留区间。progress 是有子段的线路的拼装依据
-    （main 里由 split_routes、hud_progress、hud_annotations、route_colours 凑成）：声明了 hud.progress
-    或 hud.annotations 的线路每个保留区间按接触窗与标注窗切成子段，每枚牌按时间线段铺成一轨
+    （main 里由 split_routes、hud_progress、hud_annotations、draw_pills、route_colours 凑成）：声明了 hud.progress、
+    hud.annotations 或 hud.pills 的线路每个保留区间按接触窗、标注窗与药丸窗切成子段，每枚牌按时间线段铺成一轨
     progress-badges（片段 id 是 badge_<时间线段 id>），每张标注 HUD 铺成一轨 annotations
-    （片段 id 是 annotation_<时间线段 id>，在进度牌之下），notes 记下推导出的颜色与产物。
+    （片段 id 是 annotation_<时间线段 id>，在进度牌之下），每枚药丸铺成一轨 term-pills
+    （片段 id 是 pill_<时间线段 id>，在最底下），notes 记下推导出的颜色与产物。
     章节卡的叠加图层不在这里加（见 add_overlays）。
     """
     sources = [entry[0] for entry in entries]
@@ -1157,7 +1551,8 @@ def assemble(collection, entries, title=None, cards=None, progress=None):
     captions = [{"src": entry[0]["id"], "file": entry[1]} for entry in entries]
     breaths = {entry[0]["id"]: entry[2] for entry in entries}
 
-    segments, chapters, badge_clips, annotation_clips = [], [], [], []
+    segments, chapters = [], []
+    pill_clips, annotation_clips, badge_clips = [], [], []
     opening = collection.get("opening")
     opening_ids = []
     for index, hook in enumerate(opening.get("hooks", []) if opening else [], 1):
@@ -1186,10 +1581,13 @@ def assemble(collection, entries, title=None, cards=None, progress=None):
             ids.append(still_id)
         pieces = (progress or {}).get("pieces", {}).get(route["id"])
         if pieces is not None:
-            for segment_id, cut, start, end, badge, clip in pieces:
+            for segment_id, cut, start, end, badge, clip, pill in pieces:
                 segments.append({"id": segment_id, "src": cut["source"],
                                  "in": start, "out": end, "role": "main"})
                 ids.append(segment_id)
+                if pill is not None:
+                    pill_clips.append({"id": PILL_CLIP_PREFIX + segment_id,
+                                       "segment": segment_id, "image": dict(pill["image"])})
                 if clip is not None:
                     annotation_clips.append({"id": ANNOTATION_CLIP_PREFIX + segment_id,
                                              "segment": segment_id, "image": dict(clip["hud_image"])})
@@ -1213,6 +1611,9 @@ def assemble(collection, entries, title=None, cards=None, progress=None):
     if "series" in collection:
         plan["series"] = collection["series"]
     overlays = []
+    # 自底向上：药丸在最底下，标注压着药丸，进度牌压着标注；章节卡的进度条再压在上面（add_overlays）
+    if pill_clips:
+        overlays.append({"name": PILL_TRACK, "clips": pill_clips})
     if annotation_clips:
         overlays.append({"name": ANNOTATION_TRACK, "clips": annotation_clips})
     if badge_clips:
@@ -1317,8 +1718,11 @@ def main(argv=None):
         cards = route_cards(collection, project)
         hud = hud_progress(collection, entries, project)
         annotations = hud_annotations(collection, derived, project)
+        pills = hud_pills(collection, entries, project)
         snaps, notes = presnap(collection, entries, cards)
-        pieces, badge_notes = split_routes(collection, hud, annotations, entries)
+        # 药丸的窗口要落在预吸附之后的保留区间内，所以先吸附再选药丸
+        drawn, pill_lines = draw_pills(collection, pills, entries, args, project) if pills else ({}, [])
+        pieces, badge_notes = split_routes(collection, hud, annotations, entries, drawn)
     except UpstreamError as exc:
         print(exc)
         return 2
@@ -1335,8 +1739,9 @@ def main(argv=None):
             print(problem)
         print("合集清单不合规，未写计划")
         return 1
-    progress = (None if not hud and not annotations
-                else {"pieces": pieces, "hud": hud, "colours": colours, "annotations": annotations})
+    progress = (None if not hud and not annotations and not drawn
+                else {"pieces": pieces, "hud": hud, "colours": colours, "annotations": annotations,
+                      "pills": drawn})
 
     plan = assemble(collection, entries, cards=cards, progress=progress)
     if args.cards:
@@ -1358,7 +1763,7 @@ def main(argv=None):
     for snap in snaps:
         print("presnap: %s:%s %s->%s" % (snap["segment"], snap["edge"],
                                          snap["from"], snap["to"]))
-    for note in notes:
+    for note in notes + pill_lines:
         print(note)
     return 0
 

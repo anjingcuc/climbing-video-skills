@@ -32,6 +32,16 @@ DIM, LIT = 92, 242     # 同一段的两种状态：未播（底图）、已播�
 CHIP_H = 56            # 章节牌的高度，紧贴在进度条下方
 TITLE_BG = (11, 13, 18)
 TITLE_ACCENT = (255, 210, 74)
+# 术语药丸：粗体的术语写在深色半透明、浅色描边的圆角盒子里；两个固定槽位——章节牌（y 59–115）之下靠左，
+# 或原生字幕带（y 1640 起）之上靠右。药丸在哪个槽位由 build_plan.py 按躯干位置定，这里只给盒子与出图
+PILL_FONT = 34
+PILL_PAD_X, PILL_PAD_Y = 22, 12
+PILL_TOP = 120
+PILL_FILL = (10, 12, 16, 176)
+PILL_EDGE = (255, 255, 255, 70)
+SUBTITLE_BAND_TOP = 1640    # 原生字幕带的上缘（装配器的字幕线），药丸不进字幕带
+PILL_BOTTOM_GAP = 16        # 回退槽位与字幕带的间距
+SLOT_TOP_LEFT, SLOT_BOTTOM_RIGHT = "top-left", "bottom-right"
 
 FONT_ENV = "CLIMBING_CARD_FONT"
 FONT_LIGHT_ENV = "CLIMBING_CARD_FONT_LIGHT"
@@ -197,6 +207,35 @@ def bar_chip(index, count, label, rgb, fonts):
     draw.text((PAD + 48, middle - 15), label, font=name_font, fill=(255, 255, 255, 255))
     draw.text((width - draw.textlength(counter, font=count_font) - 24, middle - 12),
               counter, font=count_font, fill=(255, 255, 255, 140))
+    return image
+
+
+def pill_size(term, fonts):
+    """药丸盒子的大小 (宽, 高)：字宽加左右各 PILL_PAD_X，字高加上下各 PILL_PAD_Y。"""
+    left, top, right, bottom = fonts(PILL_FONT).getbbox(term)
+    return (right - left) + 2 * PILL_PAD_X, (bottom - top) + 2 * PILL_PAD_Y
+
+
+def pill_slots(term, fonts):
+    """同一枚药丸在两个槽位里的盒子 (x0, y0, x1, y1)（画布像素）：{槽位名: 盒子}。
+    top-left 在章节牌之下、左缘与进度条对齐；bottom-right 在字幕带之上、右缘与进度条对齐。"""
+    width, height = pill_size(term, fonts)
+    bottom = SUBTITLE_BAND_TOP - PILL_BOTTOM_GAP
+    return {SLOT_TOP_LEFT: (PAD, PILL_TOP, PAD + width, PILL_TOP + height),
+            SLOT_BOTTOM_RIGHT: (WIDTH - PAD - width, bottom - height, WIDTH - PAD, bottom)}
+
+
+def term_pill(term, box, fonts):
+    """一枚术语药丸：全画布透明底上，深色半透明的圆角盒子加浅色描边，里面是粗体的术语。
+    透明底上直接存想要的不透明度（ImageDraw 的 RGBA 填充是替换像素）。"""
+    image = canvas()
+    draw = ImageDraw.Draw(image)
+    x0, y0, x1, y1 = box
+    draw.rounded_rectangle((x0, y0, x1, y1), radius=(y1 - y0) / 2,
+                           fill=PILL_FILL, outline=PILL_EDGE, width=2)
+    font = fonts(PILL_FONT)
+    left, top, right, bottom = font.getbbox(term)
+    draw.text((x0 + PILL_PAD_X - left, y0 + PILL_PAD_Y - top), term, font=font, fill=(255, 255, 255, 255))
     return image
 
 

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "climbing-collection/contracts/collection_list.schema.json",
   "title": "collection_list_v1",
-  "description": "合集清单：把一批线路讲解视频排成合集的输入——有序的线路（可选每条的线路图卡、接触进度牌 hud.progress 与箭头 / 力量流动标注 hud.annotations）、每条的源片（本地副本或主片 Guard 的派生主片）与字幕目录、保留区间，可选的开场（钩子与片头标题卡）。由智能体按本 schema 写进项目目录的 draft/collection.json，本入口的 build_plan.py 读它写章节计划；别的技能不读。字段含义与 schema 表达不了的规则（引用、保留区间的顺序、图卡尺寸、颜色与 reveal 簇一致、派生主片核对、子段）见 climbing-collection 的 references/collection-notes.md。",
+  "description": "合集清单：把一批线路讲解视频排成合集的输入——有序的线路（可选每条的线路图卡、接触进度牌 hud.progress、箭头 / 力量流动标注 hud.annotations 与术语药丸 hud.pills）、每条的源片（本地副本或主片 Guard 的派生主片）与字幕目录、保留区间，可选的开场（钩子与片头标题卡）。由智能体按本 schema 写进项目目录的 draft/collection.json，本入口的 build_plan.py 读它写章节计划；别的技能不读。字段含义与 schema 表达不了的规则（引用、保留区间的顺序、图卡尺寸、颜色与 reveal 簇一致、派生主片核对、子段、药丸筛选与槽位）见 climbing-collection 的 references/collection-notes.md。",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "collection_id", "sources", "routes"],
@@ -230,14 +230,14 @@
         },
         "hud": {
           "$ref": "#/$defs/hud",
-          "description": "这条线路正片上叠的 HUD 家族及其证据路径（可选）：接触进度牌与箭头 / 力量流动标注各可选；不写则这条线路不叠 HUD，保留区间不切子段。"
+          "description": "这条线路正片上叠的 HUD 家族及其证据路径（可选）：接触进度牌、箭头 / 力量流动标注与术语药丸各可选；不写则这条线路不叠 HUD，保留区间不切子段。"
         }
       }
     },
     "hud": {
       "type": "object",
       "additionalProperties": false,
-      "description": "这条线路启用的 HUD 家族：每个家族指向它的证据产物，至少启用一个。",
+      "description": "这条线路启用的 HUD 家族：每个家族指向它的证据产物，至少启用一个（接触进度牌、箭头标注、术语药丸）。",
       "properties": {
         "progress": {
           "$ref": "#/$defs/progress",
@@ -246,11 +246,16 @@
         "annotations": {
           "$ref": "#/$defs/annotations",
           "description": "箭头 / 力量流动标注（可选）：正片上叠的标注窗口 HUD 图层；墙面层已由主片 Guard 烘进这条线路的派生主片。"
+        },
+        "pills": {
+          "$ref": "#/$defs/pills",
+          "description": "术语药丸（可选）：教练说到攀岩术语时在正片上弹出的小牌，内容取自术语高亮。"
         }
       },
       "anyOf": [
         {"required": ["progress"]},
-        {"required": ["annotations"]}
+        {"required": ["annotations"]},
+        {"required": ["pills"]}
       ]
     },
     "progress": {
@@ -282,6 +287,26 @@
         "declaration": {
           "$ref": "#/$defs/path",
           "description": "生成这份叠加图层计划的抱石标注清单（climbing_boulder_annotations_v1，align_narration.py 对齐后的 annotations.aligned.json）的项目内路径：build_plan.py 靠它认出每个窗口画的是哪类标注，并数窗口、量时长。"
+        }
+      }
+    },
+    "pills": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["terms", "cues", "biomech"],
+      "description": "术语药丸：术语高亮、与它同一批的字幕条与这条线路源片的生物力学摘要，三者都要给。build_plan.py 只取 section 为「术语」的命中、同一术语只出首次、每条线路不超过 8 枚、从词首显示到所在字幕条结束且不短于 1.2 s；药丸画在全画布透明 PNG 里，铺在一轨 term-pills 上，按子段绑定；钩子里不铺。",
+      "properties": {
+        "terms": {
+          "$ref": "#/$defs/path",
+          "description": "climbing-transcribe 的 terms.json（术语高亮）的项目内路径：药丸的词条与词时间取自它，只取 section 为「术语」的命中（线路名、人名与项目词不出药丸）。必须与 cues 同一字幕目录、同一次 recut 出的。"
+        },
+        "cues": {
+          "$ref": "#/$defs/path",
+          "description": "同一字幕目录的 cues.json（climbing-transcribe 的字幕条）：每枚药丸显示到所在字幕条结束。它必须是这条线路某一刀所用源片的字幕目录，药丸的时间才是那份源片上的秒。"
+        },
+        "biomech": {
+          "$ref": "#/$defs/path",
+          "description": "climbing-pose-tracking 的 biomech.json（climbing_biomech_v1）的项目内路径：按帧取躯干（肩、髋、重心）位置，判断药丸槽位是否被攀爬者占着。坐标是这份源片的显示像素，所以它必须是同一份源片出的。"
         }
       }
     },

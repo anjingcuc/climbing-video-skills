@@ -146,6 +146,38 @@ class CollectionListSchemaTests(unittest.TestCase):
                 set_path(doc, path, value)
                 self.assertTrue(self.errors_of(doc), "写坏之后仍被放行：%s" % name)
 
+    def test_list_with_term_pills_is_valid(self):
+        """术语药丸是每条线路可选的 hud.pills：术语高亮、字幕条与生物力学摘要的项目内路径，三者都要写；
+        可以单独声明，也可以与进度牌、标注并存。"""
+        pills = {"terms": "subs/boulder/terms.json", "cues": "subs/boulder/cues.json",
+                 "biomech": "pose/boulder/biomech.json"}
+        doc = valid_list()
+        doc["routes"][0]["hud"] = {"pills": pills}
+        self.assertEqual(self.errors_of(doc), [])
+        doc["routes"][0]["hud"]["progress"] = {
+            "reveal": "holds/reveal.json", "badges": "hud/badges/progress_badges.json"}
+        self.assertEqual(self.errors_of(doc), [])
+
+    def test_pills_need_all_three_products_and_nothing_else(self):
+        """hud.pills 里 terms、cues、biomech 缺一不可，也不收别的键；只有药丸的 hud 不能为空。"""
+        defects = {
+            "药丸缺术语高亮": {"cues": "subs/boulder/cues.json", "biomech": "pose/boulder/biomech.json"},
+            "药丸缺字幕条": {"terms": "subs/boulder/terms.json", "biomech": "pose/boulder/biomech.json"},
+            "药丸缺生物力学摘要": {"terms": "subs/boulder/terms.json", "cues": "subs/boulder/cues.json"},
+            "药丸多出键": {"terms": "subs/boulder/terms.json", "cues": "subs/boulder/cues.json",
+                           "biomech": "pose/boulder/biomech.json", "font": 34},
+            "术语高亮路径为空串": {"terms": "", "cues": "subs/boulder/cues.json",
+                                 "biomech": "pose/boulder/biomech.json"},
+        }
+        for name, pills in defects.items():
+            with self.subTest(defect=name):
+                doc = copy.deepcopy(valid_list())
+                doc["routes"][0]["hud"] = {"pills": pills}
+                self.assertTrue(self.errors_of(doc), "写坏之后仍被放行：%s" % name)
+        doc = copy.deepcopy(valid_list())
+        doc["routes"][0]["hud"] = {"pills": {}}
+        self.assertTrue(self.errors_of(doc))
+
 
 if __name__ == "__main__":
     unittest.main()

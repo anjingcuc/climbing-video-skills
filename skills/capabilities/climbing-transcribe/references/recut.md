@@ -62,8 +62,8 @@ python scripts/recut.py `
 |---|---|
 | `cues.json` | 新字幕条，附 `lines`、`line_count`、`line_widths_px` 等布局结果；`text` 本身不靠换行拆句 |
 | `subtitles.srt` | 与本次 cues 同版的交付文本 |
-| `terms.json` | 复用 `highlight.find_hits` 按新 cue id 重算，不沿用旧高亮 |
-| `recut_report.json` | 输入哈希、参数、字体、源/新 cue 映射、逐 cue 证据与各项检查 |
+| `terms.json` | 复用 `highlight.find_hits` 按新 cue id 重算，不沿用旧高亮；glossary 旁边有 lexicon 的 `sections.json` 时命中带分节 `section`（术语 / 专名 / 项目） |
+| `recut_report.json` | 输入哈希（transcript、旧 cues、glossary，以及分节表 `sections.json`——没有时为 null）、参数、字体、源/新 cue 映射、逐 cue 证据与各项检查 |
 
 报告要分四组读：
 
@@ -81,6 +81,6 @@ python scripts/recut.py `
 ## 下游验收
 
 1. 核对本次 transcript/cues/glossary 输入哈希与报告一致，四件产物来自同一次成功批次。
-2. 抽查新 cues 与 SRT 的文本、id、起止和条内行；确认 terms 已按新 id 重算且没有缺 glossary warning。
+2. 抽查新 cues 与 SRT 的文本、id、起止和条内行；确认 terms 已按新 id 重算且没有缺 glossary warning。`terms.with_section` 是带分节的命中数：要给合集出术语药丸的项目，它应等于命中数（有命中没分节说明 glossary 旁边缺 `sections.json` 或它旧了，回 lexicon 重出）。
 3. 重新装配草稿，并运行带 `--plan` 的 `audit_draft.py`。producer 的 100% 布局/文本/保护原子合规与 draft audit 是两道检查，不相互替代。
 4. 人工审听语义、检查切点是否自然；长静音比率、非静音 `cut_overflow` 与人工结论分别记录，不合并成虚构的「识别准确率 100%」。

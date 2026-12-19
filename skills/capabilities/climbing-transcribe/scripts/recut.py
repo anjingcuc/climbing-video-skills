@@ -12,6 +12,7 @@
 cues.json、subtitles.srt、terms.json、recut_report.json。每条最多两行；词组、标点、
 真实停顿优先，长静音只有“正词间 gap + 音频静音证据”同时成立才会标记。任何不可拆
 项都会在写文件前报出 source cue / token / gid，整批失败，不留下半套新产物。
+terms 按新 cue id 重算；glossary 旁边有 lexicon 写的 sections.json 时命中带分节 section。
 
 中文词组沿用 writer 的 jieba.lcut 口径（使用现有依赖，不自动安装）；指定 --font 时用
 Pillow 的 ImageFont.getlength 做真实字体测量。
@@ -483,11 +484,12 @@ def duration(units: list[dict], segment: tuple[int, int]) -> float:
 
 
 def build_recut(ledger: dict, old_cues: list[dict] | None = None, *, glossary_text: str = "",
+                sections: dict | None = None,
                 measurer: TextMeasurer | None = None, content_width: float = 920,
                 max_lines: int = 2, max_dur: float = 7.0, min_dur: float = 1.0,
                 pause: float = 0.30, long_silence: float = 0.80,
                 audio: dict | None = None):
-    """纯计算主入口；在所有门禁通过前不写任何文件。"""
+    """纯计算主入口；在所有门禁通过前不写任何文件。sections 是 lexicon 的分节表（见 highlight）。"""
     ledger, kept = validate_ledger(ledger)
     old_cues = validate_old_cues(old_cues)
     if max_lines not in {1, 2}:
@@ -745,11 +747,12 @@ def build_recut(ledger: dict, old_cues: list[dict] | None = None, *, glossary_te
                 duplicate_details.append({"gid": gid, "old_cues": cue_ids, "new_cues": new_cues,
                                           "resolution": "single ledger gid owner after reviewed-text alignment"})
 
-    terms = highlight.find_hits(ledger, cues, glossary_text)
+    terms = highlight.find_hits(ledger, cues, glossary_text, sections)
     reason_counts = Counter(cue["reason"] for cue in cues)
     cut_total = max(0, len(cues) - 1)
     long_count = reason_counts.get("cut_long_silence", 0)
     below_floor = [cue["id"] for cue in cues if cue["end"] - cue["start"] + EPS < min_dur]
+    with_section = sum("section" in hit for hit in terms["terms"])
     report = {
         "schema": "climbing_transcribe_recut_report_v1",
         "original_cue_count": len(old_cues),
@@ -803,7 +806,8 @@ def build_recut(ledger: dict, old_cues: list[dict] | None = None, *, glossary_te
                           "below_floor_cue_ids": below_floor,
                           "note": "低于地板且不能在不违反两行/时长/长静音边界时合并的条会如实保留并列出。"},
         "unsplittable": [],
-        "terms": {"hit_count": len(terms["terms"]), "recomputed_with_highlight": True},
+        "terms": {"hit_count": len(terms["terms"]), "recomputed_with_highlight": True,
+                  "with_section": with_section},
         "outputs": ["cues.json", "subtitles.srt", "terms.json", "recut_report.json"],
     }
     return {"cues": cues, "terms": terms, "report": report,
@@ -920,12 +924,20 @@ def main(argv=None) -> int:
             glossary_text = glossary_path.read_text(encoding="utf-8") if glossary_path else ""
         except (OSError, UnicodeDecodeError) as error:
             raise RecutError(f"glossary 读不出来：{glossary_path}（{error}）") from error
+        # 分节表与 glossary 并排（lexicon.py 写的 sections.json）：有就按它给 terms 的命中标 section
+        sections_path = (glossary_path.parent / highlight.SECTIONS_FILE
+                         if glossary_path and (glossary_path.parent / highlight.SECTIONS_FILE).is_file()
+                         else None)
+        try:
+            sections = highlight.load_sections(glossary_path) if sections_path else None
+        except highlight.HighlightError as error:
+            raise RecutError(str(error)) from error
         measurer = TextMeasurer(args.font, args.font_px)
         validate_ledger(ledger)
         media_duration = float(ledger.get("duration", 0)) if isinstance(ledger, dict) else 0
         audio = detect_silence(args.audio, args.silence_db, args.long_silence, media_duration)
         result = build_recut(
-            ledger, old_cues, glossary_text=glossary_text, measurer=measurer,
+            ledger, old_cues, glossary_text=glossary_text, sections=sections, measurer=measurer,
             content_width=args.content_width_px, max_lines=args.max_lines,
             max_dur=args.max_dur, min_dur=args.min_dur, pause=args.pause,
             long_silence=args.long_silence, audio=audio,
@@ -938,6 +950,8 @@ def main(argv=None) -> int:
             "audio": audio["path"],
             "glossary": ({"path": str(glossary_path.resolve()), "sha256": sha256_file(glossary_path)}
                          if glossary_path else None),
+            "sections": ({"path": str(sections_path.resolve()), "sha256": sha256_file(sections_path)}
+                         if sections_path else None),
         }
         if audio.get("warning"):
             report["silence_quality"]["warning"] = audio["warning"]

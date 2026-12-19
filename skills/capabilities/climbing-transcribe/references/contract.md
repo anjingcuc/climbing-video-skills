@@ -53,6 +53,10 @@ transcript 与 cues 是外部引擎 whisperx-subtitles 的产物。schema 只约
   否则看单个词：词里含有热词就算命中（不分大小写、全半角），重叠时取最长的。只拼整词：「地站｜起来」里
   藏着「站起来」，但「站」不在词首，不记。
 - `n_glossary` 是参与匹配的热词数，`n_kept` 是没被删的词数。命中为零而 `n_glossary` 也为零，说明 glossary 是空的。
+- `section`（可选）：这个热词来自词典的哪一节——`术语`（DICT.md 的口播高频术语）、`专名`（线路 / 人名）或 `项目`
+  （项目 fixes.json 的热词，词典管不到它属于哪一节）。`lexicon.py` 把分节表写在 glossary.txt 旁边的 `sections.json`，
+  `highlight.py` 与 `recut.py` 按它标注；glossary 旁边没有这份表的旧项目没有这个键，消费方按「不分节」处理。
+  合集的术语药丸只取 `术语`，线路名与人名不出药丸；项目词要出药丸，先把这个词沉淀进 DICT.md 的口播高频术语再重转。
 
 ### 自己校验
 
