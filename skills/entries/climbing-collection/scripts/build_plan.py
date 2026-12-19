@@ -13,9 +13,13 @@
 <项目>/draft/plan.json。加 --cards 时一并出章节卡（gen_cards.py）并铺成叠加图层，
 片头标题卡成为一段静帧；不加时 plan 里没有章节卡，只用来给出图定几何。
 
+线路图卡：清单里声明 card 的线路，章首多一段静帧源（in 0、out 停留秒数）。静帧邻居会让
+装配器放弃气口吸附，所以这里的 presnap 先用各源片的词级账本把图卡两侧的切点吸附到词界。
+
 退出码：0 写出 plan；1 清单不合规（逐条列出，什么都不写）；2 清单或上游产物读不了。
 """
 import argparse
+import hashlib
 import json
 import os
 import sys
@@ -29,6 +33,16 @@ TITLE_CARD_ID = "title_card"
 TITLE_CARD_SECONDS = 2.8
 CUES_FILE = "cues.json"
 TRANSCRIPT_FILE = "transcript.json"
+# 线路图卡：静帧 id 是 card_<线路id>；必须是全画布 1080×1920 的 PNG，停留默认 1.5 s
+CARD_ID_PREFIX = "card_"
+CARD_ROLE = "card"
+CARD_SECONDS = 1.5
+CARD_SIZE = (1080, 1920)
+# 切点预吸附：与装配器的气口吸附同一口径——搜索窗 1.2 s，吸附后在词界外留 0.04 s，
+# 离词界不到 0.05 s 就不算动
+BREATH_WINDOW_SECONDS = 1.2
+BREATH_PAD_SECONDS = 0.04
+BREATH_MIN_MOVE_SECONDS = 0.05
 # 叠加图层自底向上：底图铺满全片，其余按章铺设；填充条带进度条左缘，装配写成原生关键帧
 BAR_LAYERS = ("bar-base", "bar-cum", "bar-fill", "bar-chip")
 
@@ -112,6 +126,12 @@ def validate_list(collection):
         if route["id"] == OPENING_CHAPTER_ID:
             errors.append("routes[%d] (%s): id 留给开场这一章，换一个"
                           % (index, OPENING_CHAPTER_ID))
+    # 线路图卡的静帧源叫 card_<线路id>：源片不能占这个名字
+    for index, source in enumerate(sources):
+        for route in routes:
+            if "card" in route and source["id"] == card_id(route["id"]):
+                errors.append("sources[%d] (%s): id 留给 %s 的线路图卡静帧，换一个"
+                              % (index, source["id"], route["id"]))
 
     # 保留区间引用的源必须已声明；出点必须大于入点；用到源尾之后不能再有同一源的区间
     used = set()
@@ -200,11 +220,177 @@ def source_plan(collection, records, project):
     return entries
 
 
-def assemble(collection, entries, title=None):
+def sha256_file(path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def card_id(route_id):
+    return CARD_ID_PREFIX + route_id
+
+
+def route_cards(collection, project):
+    """每条声明了 card 的线路 → {"media": 图片描述, "duration": 停留秒数}。
+
+    图卡是读线能力（climbing-explain-render）的静帧产物：必须是全画布 1080×1920 的
+    PNG，这样靠恒等变换落位、与正片同一取景。不合格的逐条列出，什么都不写。
+    """
+    declared = [(index, route) for index, route in enumerate(collection["routes"])
+                if "card" in route]
+    if not declared:
+        return {}
+    try:
+        from PIL import Image
+    except ImportError as exc:
+        raise UpstreamError("校验图卡需要 Pillow：%s" % exc)
+    cards, errors = {}, []
+    for index, route in declared:
+        where = "routes[%d] (%s).card" % (index, route["id"])
+        written = route["card"]["image"]
+        path = resolve(written, project)
+        if not path.is_file():
+            errors.append("%s: 图卡 %s 不存在——先用 climbing-explain-render 出这条线路的"
+                          "线路图卡（1080×1920 PNG）" % (where, written))
+            continue
+        try:
+            with Image.open(path) as image:
+                image_format, size = image.format, image.size
+        except OSError as exc:
+            errors.append("%s: 图卡 %s 读不了，不是一张能打开的图片（%s）"
+                          % (where, written, exc))
+            continue
+        if image_format != "PNG" or size != CARD_SIZE:
+            errors.append("%s: 图卡 %s 是 %s %d×%d，必须是全画布 1080×1920 的 PNG"
+                          "——重出这条线路的线路图卡"
+                          % (where, written, image_format, size[0], size[1]))
+            continue
+        cards[route["id"]] = {
+            "media": {"path": str(path), "sha256": sha256_file(path),
+                      "width": size[0], "height": size[1]},
+            "duration": route["card"].get("duration", CARD_SECONDS)}
+    if errors:
+        raise UpstreamError("\n".join(errors))
+    return cards
+
+
+def load_words(path, where):
+    """词级账本 → [(词首, 词尾), ...]，按时间排序。
+
+    只认 climbing-transcribe 的 transcript.json 形状：顶层 words 数组，每项带 start、end
+    （与装配器同一口径；入口不 import 别的技能，这里自己读）。
+    """
+    try:
+        document = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise UpstreamError("%s: 词级账本读不了 %s：%s——回 climbing-transcribe 重转"
+                            % (where, path, exc))
+    if not isinstance(document, dict) or not isinstance(document.get("words"), list):
+        raise UpstreamError("%s: 词级账本不是词级账本（要有顶层 words 数组）：%s"
+                            "——回 climbing-transcribe 重转" % (where, path))
+    try:
+        words = [(float(word["start"]), float(word["end"]))
+                 for word in document["words"]
+                 if word.get("start") is not None and word.get("end") is not None]
+    except (AttributeError, KeyError, TypeError, ValueError):
+        raise UpstreamError("%s: 词级账本里有词缺 start / end，或不是数：%s"
+                            "——回 climbing-transcribe 重转" % (where, path))
+    return sorted(words)
+
+
+def presnap(collection, entries, cards):
+    """切点预吸附：就地改各线路的首尾切点，返回 (吸附记录, 提示)。
+
+    图卡是静帧，装配器遇到静帧邻居就不吸附相邻切点，所以这里先吸。只动被图卡关掉的那两处：
+    声明了 card 的线路的首个入点，以及下一条线路声明了 card 时它的末个出点（out 为 null
+    表示用到源尾，没有切点）。入点吸附到计划入点之前最近的词首、出点吸附到计划出点之后
+    最近的词尾，各在 1.2 s 内，只向外扩、不吞计划内的内容。
+
+    同一份源片上的保留区间不因吸附而重叠（中间隔了图卡也算）：入点不早于前一段当前的出点、
+    出点不晚于后一段的入点，免得刚说完的词在图卡之后再响一遍。按播放顺序处理，所以前一段
+    吸附后的出点才算数。钩子是预告，不算前一段，自己也不动（装配器照旧吸附它）。
+    词级账本里没有词的源片保持计划切点，记一条提示。
+    """
+    routes = collection["routes"]
+    transcript_of = {entry[0]["id"]: entry[2] for entry in entries}
+    duration_of = {entry[0]["id"]: entry[0]["media"]["duration"] for entry in entries}
+    where_of = {entry[0]["id"]: "sources[%d] (%s)" % (index, entry[0]["id"])
+                for index, entry in enumerate(entries)}
+    # 每条线路末个区间在同一份源片上后继的保留区间的入点（钩子不算）；它还没轮到吸附
+    following_in, seen = {}, {}
+    for route in reversed(routes):
+        following_in[route["id"]] = seen.get(route["cuts"][-1]["source"])
+        for cut in reversed(route["cuts"]):
+            seen[cut["source"]] = cut["in"]
+
+    words_of, snaps, unsnapped = {}, [], []
+    last_out = {}        # 每份源片上最近一个保留区间当前的出点（吸附过的算吸附后的）
+
+    def words(source_id):
+        """这份源片的词级账本：只在做吸附时才读，没有图卡的清单一个都不读。"""
+        if source_id not in words_of:
+            words_of[source_id] = load_words(transcript_of[source_id], where_of[source_id])
+        return words_of[source_id]
+
+    def snap_in(index):
+        route = routes[index]
+        cut = route["cuts"][0]
+        source_id, planned = cut["source"], cut["in"]
+        ledger = words(source_id)
+        if not ledger:
+            unsnapped.append((source_id, index))
+            return
+        low = planned - BREATH_WINDOW_SECONDS
+        if last_out.get(source_id) is not None:
+            low = max(low, last_out[source_id])
+        starts = [start for start, _ in ledger if low <= start <= planned]
+        if starts and planned - max(starts) > BREATH_MIN_MOVE_SECONDS:
+            cut["in"] = round(max(0.0, max(starts) - BREATH_PAD_SECONDS), 3)
+            snaps.append({"segment": "%s_c01" % route["id"], "edge": "in",
+                          "from": planned, "to": cut["in"]})
+
+    def snap_out(index):
+        route = routes[index]
+        cut = route["cuts"][-1]
+        source_id, planned = cut["source"], cut["out"]
+        if planned is None:
+            return
+        ledger = words(source_id)
+        if not ledger:
+            unsnapped.append((source_id, index))
+            return
+        high = planned + BREATH_WINDOW_SECONDS
+        if following_in[route["id"]] is not None:
+            high = min(high, following_in[route["id"]])
+        ends = [end for _, end in ledger if planned <= end <= high]
+        if ends and min(ends) - planned > BREATH_MIN_MOVE_SECONDS:
+            cut["out"] = round(min(min(ends) + BREATH_PAD_SECONDS,
+                                   float(duration_of[source_id])), 3)
+            snaps.append({"segment": "%s_c%02d" % (route["id"], len(route["cuts"])),
+                          "edge": "out", "from": planned, "to": cut["out"]})
+
+    for index, route in enumerate(routes):
+        if route["id"] in cards:
+            snap_in(index)
+        if index + 1 < len(routes) and routes[index + 1]["id"] in cards:
+            snap_out(index)
+        for cut in route["cuts"]:
+            if cut["out"] is not None:
+                last_out[cut["source"]] = cut["out"]
+    notes = ["切点未吸附：%s 的词级账本里没有词，routes[%d] (%s) 保持计划切点"
+             % (where_of[source_id], index, routes[index]["id"])
+             for source_id, index in dict.fromkeys(unsnapped)]
+    return snaps, notes
+
+
+def assemble(collection, entries, title=None, cards=None):
     """清单 → 章节计划。
 
     title 是片头标题卡的静帧源与停留秒数（{"media", "duration"}）：给了就在钩子之后、
-    线路之前插一段 role=title。叠加图层不在这里加（见 add_overlays）。
+    线路之前插一段 role=title。cards 是各线路的线路图卡（route_cards 的返回）：声明了
+    的线路章首先铺一段静帧 role=card，再接它的保留区间。叠加图层不在这里加（见 add_overlays）。
     """
     sources = [entry[0] for entry in entries]
     # 字幕条与词级账本：每个源各一份，时间是该源自己的本地时间
@@ -231,6 +417,13 @@ def assemble(collection, entries, title=None):
                          "segment_ids": opening_ids})
     for route in collection["routes"]:
         ids = []
+        card = (cards or {}).get(route["id"])
+        if card is not None:
+            still_id = card_id(route["id"])
+            sources.append({"id": still_id, "kind": "still", "media": dict(card["media"])})
+            segments.append({"id": still_id, "src": still_id, "in": 0,
+                             "out": card["duration"], "role": CARD_ROLE})
+            ids.append(still_id)
         for index, cut in enumerate(route["cuts"], 1):
             segment_id = "%s_c%02d" % (route["id"], index)
             segments.append({"id": segment_id, "src": cut["source"],
@@ -276,8 +469,8 @@ def add_overlays(plan, collection, rendered):
     ]
 
 
-def with_cards(plan, collection, args, project, entries):
-    """出章节卡，再把标题卡与叠加图层并进 plan。"""
+def with_cards(plan, collection, args, project, entries, cards=None):
+    """出章节卡，再把标题卡、线路图卡与叠加图层并进 plan。"""
     try:
         import gen_cards
     except ImportError as exc:
@@ -297,7 +490,7 @@ def with_cards(plan, collection, args, project, entries):
         title = {"media": rendered["cards"]["title_card"],
                  "duration": (collection.get("opening", {}).get("title_card", {})
                               .get("duration", TITLE_CARD_SECONDS))}
-    plan = assemble(collection, entries, title)
+    plan = assemble(collection, entries, title, cards)
     add_overlays(plan, collection, rendered)
     return plan, 0
 
@@ -338,13 +531,15 @@ def main(argv=None):
     try:
         records = load_identity(project / "assets" / "identity.json")
         entries = source_plan(collection, records, project)
+        cards = route_cards(collection, project)
+        snaps, notes = presnap(collection, entries, cards)
     except UpstreamError as exc:
         print(exc)
         return 2
 
-    plan = assemble(collection, entries)
+    plan = assemble(collection, entries, cards=cards)
     if args.cards:
-        plan, code = with_cards(plan, collection, args, project, entries)
+        plan, code = with_cards(plan, collection, args, project, entries, cards)
         if plan is None:
             return code
     else:
@@ -359,6 +554,11 @@ def main(argv=None):
     print("segments=%d chapters=%d" % (len(plan["segments"]), len(plan["chapters"])))
     if "overlays" in plan:
         print("overlays: %s" % " > ".join(overlay["name"] for overlay in plan["overlays"]))
+    for snap in snaps:
+        print("presnap: %s:%s %s->%s" % (snap["segment"], snap["edge"],
+                                         snap["from"], snap["to"]))
+    for note in notes:
+        print(note)
     return 0
 
 
