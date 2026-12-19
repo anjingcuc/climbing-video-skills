@@ -1,0 +1,24 @@
+{
+  "schema": "climbing_progress_badges_v1",
+  "media": {
+    "path": "assets/boulder-a.mp4",
+    "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "duration": 97.6,
+    "width": 2160,
+    "height": 3840,
+    "fps": 29.97
+  },
+  "reserved_top": 110,
+  "events": [
+    {
+      "order": 1, "hold_id": 12, "t": 3.5, "t_end": 5.0, "window": [3.5, 9.2],
+      "badge": [1206, 2960, 1240, 2982],
+      "image": {"path": "hud/badges/badge_01_c2b1a090.png", "sha256": "c2b1a0907f6e5d4c3b2a1908f7e6d5c4b3a291807f6e5d4c3b2a1908f7e6d5c0", "width": 1080, "height": 1920}
+    },
+    {
+      "order": 2, "hold_id": 7, "t": 9.2, "t_end": 10.0, "window": [9.2, 97.6],
+      "badge": [1126, 110, 1160, 132],
+      "image": {"path": "hud/badges/badge_02_9d8c7b6a.png", "sha256": "9d8c7b6a5f4e3d2c1b0a9988776655443322110099aabbccddeeff0011223344", "width": 1080, "height": 1920}
+    }
+  ]
+}

@@ -1,0 +1,410 @@
+# -*- coding: utf-8 -*-
+"""Public-CLI tests for the read-line still products: route card and progress badges."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+import cv2
+import jsonschema
+import numpy as np
+from referencing import Registry, Resource
+
+
+SKILL = Path(__file__).resolve().parents[1]
+REPO = SKILL.parents[2]
+SCRIPT = SKILL / "scripts" / "readline_still.py"
+CANVAS = (1080, 1920)
+FRAME = (270, 480)  # a 9:16 empty-wall frame: one quarter of the canvas
+WALL = 100  # the uniform grey wall value of the synthetic frame
+RED, GREEN = (0, 0, 255), (0, 200, 0)  # BGR of the route and the off-route holds
+# hold_id -> (bbox in frame px, first-contact t, t_end); hands and feet number alike.
+ROUTE = {
+    1: ([40.0, 10.0, 80.0, 50.0], 0.5, 1.0),       # top: the hold sits in the reserved band
+    2: ([225.0, 200.0, 262.0, 236.0], 1.5, 2.0),   # right edge: its badge goes to the left
+    3: ([60.0, 300.0, 110.0, 350.0], 2.5, 3.5),
+}
+OFF_ROUTE = [150.0, 420.0, 200.0, 470.0]           # another colour: stays grey
+# Badge geometry read from the spec (6 px right of the bbox, or 40 px left of it;
+# top clamped to the reserved band; 34x22), worked out by hand for each hold.
+BADGES = {
+    1: (326, 110, 360, 132),
+    2: (860, 800, 894, 822),
+    3: (446, 1200, 480, 1222),
+}
+BBOX_CANVAS = {1: [160, 40, 320, 200], 2: [900, 800, 1048, 944], 3: [240, 1200, 440, 1400]}
+FILL, BORDER, TEXT = (9, 30, 44), (220, 210, 112), (240, 248, 250)
+OUTLINE_MIN = (225, 160)  # BGR b/r lower bounds of the light-cyan outline pixel
+
+
+def write_json(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
+
+
+def png_bytes(image):
+    ok, encoded = cv2.imencode(".png", image)
+    assert ok
+    return encoded.tobytes()
+
+
+def read_png(path):
+    return cv2.imdecode(np.fromfile(str(path), dtype=np.uint8), cv2.IMREAD_UNCHANGED)
+
+
+def count_colour(image, rect, colour):
+    x0, y0, x1, y1 = rect
+    patch = image[y0:y1 + 1, x0:x1 + 1]
+    return int(np.all(patch == np.array(colour, dtype=patch.dtype), axis=-1).sum())
+
+
+class ReadlineStillCliTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.frame_path = self.root / "空墙" / "frame.png"  # project paths are not always ASCII
+        self.frame_path.parent.mkdir(parents=True)
+        self.frame_path.write_bytes(png_bytes(self.make_frame(FRAME)))
+        self.media_path = self.root / "media.json"
+        self.holds_path = self.root / "holds.json"
+        self.reveal_path = self.root / "reveal.json"
+        self.out_dir = self.root / "hud" / "图卡"
+        write_json(self.media_path, self.media_description())
+        write_json(self.holds_path, self.holds_document())
+        write_json(self.reveal_path, self.reveal_document())
+        self.frame_sha256 = hashlib.sha256(self.frame_path.read_bytes()).hexdigest()
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    # ---- synthetic inputs in the producer contract shapes -----------------
+
+    def make_frame(self, size):
+        width, height = size
+        frame = np.full((height, width, 3), WALL, dtype=np.uint8)
+        for bbox, _, _ in ROUTE.values():
+            x0, y0, x1, y1 = [int(value) for value in bbox]
+            cv2.rectangle(frame, (x0, y0), (x1 - 1, y1 - 1), RED, -1)
+        x0, y0, x1, y1 = [int(value) for value in OFF_ROUTE]
+        cv2.rectangle(frame, (x0, y0), (x1 - 1, y1 - 1), GREEN, -1)
+        return frame
+
+    def media_description(self):
+        return {
+            "path": str(self.root / "source.mp4"),
+            "sha256": "a" * 64,
+            "duration": 4.0,
+            "width": FRAME[0],
+            "height": FRAME[1],
+            "fps": 5.0,
+        }
+
+    @staticmethod
+    def hold(hold_id, cluster, color_hex, bbox):
+        x0, y0, x1, y1 = bbox
+        return {
+            "id": hold_id, "cluster": cluster, "kind": "Colored",
+            "x": (x0 + x1) / 2, "y": (y0 + y1) / 2, "bbox": list(bbox),
+            "area": (x1 - x0) * (y1 - y0), "usable": True, "color_hex": color_hex,
+            "contours": [], "outline_source": "bbox",
+        }
+
+    def holds_document(self):
+        return {
+            "schema": "climbing_holds_v1",
+            "source": {
+                "image": str(self.frame_path),
+                "image_sha256": hashlib.sha256(self.frame_path.read_bytes()).hexdigest(),
+                "session": "work/grip_session",
+                "size": {"full": list(FRAME), "analysis": list(FRAME)},
+                "params": {"max_dim": 3200, "min_area": 20.0},
+                "grip_params": {}, "selected_cluster": 3, "n_excluded": 0,
+            },
+            "width": FRAME[0], "height": FRAME[1], "n_holds": 4,
+            "clusters": [
+                {"id": 3, "name": "红 red", "kind": "Colored", "rgb": [255, 0, 0],
+                 "color_hex": "#ff0000", "n_holds": 3, "area_frac": 3.0},
+                {"id": 7, "name": "绿 green", "kind": "Colored", "rgb": [0, 200, 0],
+                 "color_hex": "#00c800", "n_holds": 1, "area_frac": 1.0},
+            ],
+            "holds": [self.hold(hold_id, 3, "#ff0000", bbox)
+                      for hold_id, (bbox, _, _) in ROUTE.items()]
+                     + [self.hold(4, 7, "#00c800", OFF_ROUTE)],
+        }
+
+    def reveal_document(self):
+        return {
+            "schema": "climbing_reveal_v1",
+            "selection": {"by": "color", "value": "红"},
+            "clusters": [{"id": 3, "name": "红 red", "n_holds": 3}],
+            "source": {"holds": "holds.json", "contacts": "contacts.jsonl"},
+            "image_size": list(FRAME),
+            "params": {"min_frames": 1},
+            "counts": {"candidates": 3, "contacted": 4, "reveal": 3},
+            "reveal_hold_ids": sorted(ROUTE),
+            "events": [{
+                "order": order, "hold_id": hold_id, "t": t, "t_end": t_end,
+                "limbs": ["lh"], "n_frames": 1, "x": ROUTE[hold_id][0][0], "y": ROUTE[hold_id][0][1],
+                "bbox": list(ROUTE[hold_id][0]), "color_hex": "#ff0000",
+            } for order, (hold_id, (_, t, t_end)) in enumerate(ROUTE.items(), 1)],
+            "unconfirmed_hold_ids": [],
+            "contacted_other_color": [],
+        }
+
+    def update_json(self, path, mutate):
+        document = json.loads(path.read_text(encoding="utf-8"))
+        mutate(document)
+        write_json(path, document)
+        return document
+
+    # ---- the two commands under test --------------------------------------
+
+    def run_cli(self, *extra, command="route-card"):
+        argv = [
+            sys.executable, str(SCRIPT), command,
+            "--holds", str(self.holds_path),
+            "--reveal", str(self.reveal_path),
+            "--frame", str(self.frame_path),
+            "--media", str(self.media_path),
+            "--out-dir", str(self.out_dir),
+            *extra,
+        ]
+        return subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", check=False)
+
+    def assert_rejected(self, result, *messages):
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        for message in messages:
+            self.assertIn(message, result.stderr)
+        self.assertEqual(result.stdout.strip(), "")
+        self.assertFalse(self.out_dir.exists() and any(self.out_dir.iterdir()),
+                         "失败的命令不得留下产物: %s" % list(self.out_dir.glob("*")))
+
+    def validate(self, document, schema_name):
+        schema = json.loads((SKILL / "contracts" / schema_name).read_text(encoding="utf-8"))
+        media_schema = json.loads((REPO / "skills" / "capabilities" / "climbing-media-prep" /
+                                   "contracts" / "media_description.schema.json").read_text(encoding="utf-8"))
+        registry = Registry().with_resource(media_schema["$id"], Resource.from_contents(media_schema))
+        jsonschema.Draft202012Validator(schema, registry=registry).validate(document)
+
+    def test_route_card_paints_every_reveal_hold_and_badge_once(self):
+        result = self.run_cli()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        manifest = json.loads(result.stdout)
+        self.assertEqual(manifest["schema"], "climbing_route_card_v1")
+        self.validate(manifest, "route_card.schema.json")
+        written = json.loads((self.out_dir / "route_card.json").read_text(encoding="utf-8"))
+        self.assertEqual(written, manifest)
+        self.assertEqual(manifest["card"]["width"], CANVAS[0])
+        self.assertEqual(manifest["card"]["height"], CANVAS[1])
+        self.assertEqual(Path(manifest["card"]["path"]),
+                         self.out_dir / ("route_card_%s.png" % manifest["card"]["sha256"][:8]))
+        self.assertEqual(manifest["card"]["sha256"],
+                         hashlib.sha256(Path(manifest["card"]["path"]).read_bytes()).hexdigest())
+        self.assertEqual(manifest["source_frame"], {
+            "path": str(self.frame_path.resolve()), "sha256": self.frame_sha256,
+            "width": FRAME[0], "height": FRAME[1]})
+        self.assertEqual(manifest["media"], self.media_description())
+        self.assertEqual(manifest["reserved_top"], 110)
+        self.assertEqual(manifest["events"], [{
+            "order": order, "hold_id": hold_id,
+            "bbox": BBOX_CANVAS[hold_id], "badge": list(BADGES[hold_id]),
+        } for order, hold_id in enumerate(ROUTE, 1)])
+        self.assertEqual(manifest["holds_in_reserved"],
+                         [{"hold_id": 1, "order": 1, "parts": ["bbox"]}])
+
+        card = read_png(manifest["card"]["path"])
+        self.assertEqual(card.shape, (CANVAS[1], CANVAS[0], 3))
+        wall = card[600:780, 100:800].astype(int)
+        self.assertLessEqual(int(wall.max(axis=2).max() - wall.min(axis=2).min()), 2, "墙面必须是中性灰")
+        self.assertLessEqual(abs(float(wall.mean()) - 92), 1.0, "灰底必须来自读线 LUT：LUT(100)≈92")
+        off_route = card[1780, 700].astype(int)
+        self.assertLessEqual(int(off_route.max() - off_route.min()), 2, "旁线岩点保持灰度")
+        restored = card[1300, 340].astype(int)
+        self.assertGreater(int(restored[2]), 240, "线路岩点保持本色（红）")
+        self.assertLess(int(restored[0]) + int(restored[1]), 24)
+        for hold_id, rect in BADGES.items():
+            self.assertGreaterEqual(count_colour(card, rect, FILL), 200, "序号牌 %d 的底色" % hold_id)
+            self.assertGreaterEqual(count_colour(card, rect, BORDER), 20, "序号牌 %d 的边" % hold_id)
+            self.assertGreaterEqual(count_colour(card, rect, TEXT), 1, "序号牌 %d 的数字" % hold_id)
+        edge = card[1300, 238:244].astype(int)
+        self.assertTrue(any(pixel[0] >= OUTLINE_MIN[0] and pixel[2] >= OUTLINE_MIN[1] for pixel in edge),
+                        "线路岩点外接框左缘应有浅青轮廓")
+
+    def test_unchanged_inputs_rewrite_the_same_content_hashed_files(self):
+        first = json.loads(self.run_cli().stdout)
+        second = json.loads(self.run_cli().stdout)
+
+        self.assertEqual(first, second)
+        self.assertEqual(len(list(self.out_dir.glob("route_card_*.png"))), 1)
+
+    def test_reserved_top_option_moves_the_badge_clamp_and_the_band_report(self):
+        manifest = json.loads(self.run_cli("--reserved-top", "130").stdout)
+
+        self.assertEqual(manifest["reserved_top"], 130)
+        self.assertEqual(manifest["events"][0]["badge"], [326, 130, 360, 152])
+        self.assertEqual(manifest["holds_in_reserved"],
+                         [{"hold_id": 1, "order": 1, "parts": ["bbox"]}])
+        card = read_png(manifest["card"]["path"])
+        self.assertGreaterEqual(count_colour(card, (326, 130, 360, 152), FILL), 200)
+        self.assertEqual(count_colour(card, (326, 110, 360, 129), FILL), 0, "牌应整体下移到保留区之下")
+
+        low = json.loads(self.run_cli("--reserved-top", "40").stdout)
+
+        self.assertEqual(low["events"][0]["badge"], [326, 40, 360, 62])
+        self.assertEqual(low["holds_in_reserved"], [])
+
+    def test_frame_size_disagreeing_with_the_media_is_rejected(self):
+        self.frame_path.write_bytes(png_bytes(self.make_frame((FRAME[0] - 2, FRAME[1]))))
+
+        self.assert_rejected(self.run_cli(), "空墙帧尺寸 268x480", "270x480")
+
+    def test_frame_that_is_not_the_holds_picture_is_rejected(self):
+        other = np.full((FRAME[1], FRAME[0], 3), WALL + 1, dtype=np.uint8)
+        self.frame_path.write_bytes(png_bytes(other))
+
+        self.assert_rejected(self.run_cli(), "不是 holds.json 的分析帧", "sha256")
+
+    def test_undecodable_frame_is_rejected(self):
+        self.frame_path.write_bytes(b"not a png")
+
+        self.assert_rejected(self.run_cli(), "空墙帧不是可解码的 PNG")
+
+    def test_non_portrait_frame_is_rejected_instead_of_a_stretched_card(self):
+        landscape = (320, 240)
+        self.frame_path.write_bytes(png_bytes(np.full((240, 320, 3), WALL, dtype=np.uint8)))
+        self.update_json(self.media_path, lambda d: d.update(width=320, height=240))
+
+        def resample(document):
+            document.update(width=320, height=240)
+            document["source"]["size"]["full"] = [320, 240]
+            document["source"]["image_sha256"] = hashlib.sha256(self.frame_path.read_bytes()).hexdigest()
+
+        self.update_json(self.holds_path, resample)
+        self.update_json(self.reveal_path, lambda d: d.update(image_size=[320, 240]))
+
+        self.assert_rejected(self.run_cli(), "空墙帧画幅 320x240", "1080x1920")
+
+    def test_empty_reveal_is_rejected(self):
+        def no_confirmed_hold(document):
+            document.update(events=[], reveal_hold_ids=[])
+            document["unconfirmed_hold_ids"] = sorted(ROUTE)
+
+        self.update_json(self.reveal_path, no_confirmed_hold)
+        self.assert_rejected(self.run_cli(), "交集为空")
+
+        def listed_holds_without_events(document):
+            document.update(events=[])
+
+        write_json(self.reveal_path, self.reveal_document())
+        self.update_json(self.reveal_path, listed_holds_without_events)
+        self.assert_rejected(self.run_cli(), "没有 reveal 事件")
+
+    def test_missing_inputs_are_rejected_by_name(self):
+        cases = (
+            ("空墙帧不存在", self.frame_path),
+            ("holds文件不存在", self.holds_path),
+            ("reveal文件不存在", self.reveal_path),
+            ("媒体描述文件不存在", self.media_path),
+        )
+        for message, path in cases:
+            with self.subTest(message=message):
+                saved = path.read_bytes()
+                path.unlink()
+                try:
+                    result = self.run_cli()
+                finally:
+                    path.write_bytes(saved)
+                self.assert_rejected(result, message, str(path))
+
+    def test_media_or_reveal_size_disagreeing_with_the_others_is_rejected(self):
+        self.update_json(self.media_path, lambda d: d.update(width=FRAME[0] + 1))
+        self.assert_rejected(self.run_cli(), "岩点与源片的显示尺寸不一致")
+
+        write_json(self.media_path, self.media_description())
+        self.update_json(self.reveal_path, lambda d: d.update(image_size=[FRAME[0] - 1, FRAME[1]]))
+        self.assert_rejected(self.run_cli(), "reveal 与源片的显示尺寸不一致")
+
+    def test_reserved_top_without_room_for_a_badge_is_rejected(self):
+        for value in ("=-1", "=1900"):
+            with self.subTest(value=value):
+                self.assert_rejected(self.run_cli("--reserved-top" + value), "--reserved-top")
+
+    def test_producer_contract_violation_is_rejected(self):
+        self.update_json(self.reveal_path, lambda d: d.update(not_in_the_contract=True))
+
+        self.assert_rejected(self.run_cli(), "reveal 不符合")
+
+    def test_progress_badges_draw_one_transparent_badge_per_reveal_event(self):
+        card = read_png(Path(json.loads(self.run_cli().stdout)["card"]["path"]))
+        result = self.run_cli(command="progress-badges")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        manifest = json.loads(result.stdout)
+        self.assertEqual(manifest["schema"], "climbing_progress_badges_v1")
+        self.validate(manifest, "progress_badges.schema.json")
+        self.assertEqual(json.loads((self.out_dir / "progress_badges.json").read_text(encoding="utf-8")),
+                         manifest)
+        self.assertEqual(manifest["media"], self.media_description())
+        self.assertEqual(manifest["reserved_top"], 110)
+        # window i = [t_i, t_{i+1}); the last one runs to the media duration
+        expected = [(1, 1, 0.5, 1.0, [0.5, 1.5], BADGES[1]),
+                    (2, 2, 1.5, 2.0, [1.5, 2.5], BADGES[2]),
+                    (3, 3, 2.5, 3.5, [2.5, 4.0], BADGES[3])]
+        self.assertEqual(len(manifest["events"]), 3)
+        for row, (order, hold_id, t, t_end, window, rect) in zip(manifest["events"], expected):
+            self.assertEqual((row["order"], row["hold_id"], row["t"], row["t_end"], row["window"],
+                              row["badge"]), (order, hold_id, t, t_end, window, list(rect)))
+            image = row["image"]
+            path = Path(image["path"])
+            self.assertEqual(path, self.out_dir / ("badge_%02d_%s.png" % (order, image["sha256"][:8])))
+            self.assertEqual(image["sha256"], hashlib.sha256(path.read_bytes()).hexdigest())
+            self.assertEqual((image["width"], image["height"]), CANVAS)
+            overlay = read_png(path)
+            self.assertEqual(overlay.shape, (CANVAS[1], CANVAS[0], 4))
+            opaque = overlay[..., 3] > 0
+            self.assertEqual(int(opaque.sum()), 35 * 23, "只有序号牌不透明")
+            self.assertEqual(int(overlay[..., 3].max()), 255)
+            x0, y0, x1, y1 = rect
+            ys, xs = np.where(opaque)
+            self.assertEqual((int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())), tuple(rect))
+            self.assertGreaterEqual(count_colour(overlay, rect, FILL + (255,)), 200)
+            self.assertGreaterEqual(count_colour(overlay, rect, TEXT + (255,)), 1)
+            outside = overlay.copy()
+            outside[y0:y1 + 1, x0:x1 + 1] = 0
+            self.assertEqual(int(outside.max()), 0, "牌外必须全透明")
+            np.testing.assert_array_equal(overlay[y0:y1 + 1, x0:x1 + 1, :3], card[y0:y1 + 1, x0:x1 + 1],
+                                          "进度牌必须与图卡上的同一枚牌逐像素相同")
+        self.assertEqual(len(list(self.out_dir.glob("badge_*.png"))), 3)
+
+        again = json.loads(self.run_cli(command="progress-badges").stdout)
+
+        self.assertEqual(again, manifest)
+
+    def test_progress_badges_share_the_route_card_gates(self):
+        self.frame_path.write_bytes(png_bytes(self.make_frame((FRAME[0] - 2, FRAME[1]))))
+        self.assert_rejected(self.run_cli(command="progress-badges"), "空墙帧尺寸 268x480")
+
+        self.frame_path.write_bytes(png_bytes(self.make_frame(FRAME)))
+        self.update_json(self.reveal_path, lambda d: d.update(events=[], reveal_hold_ids=[]))
+        self.assert_rejected(self.run_cli(command="progress-badges"), "交集为空")
+
+    def test_still_contract_fixtures(self):
+        fixtures = SKILL / "tests" / "fixtures"
+        for name in ("route_card", "progress_badges"):
+            with self.subTest(name=name):
+                schema_name = name + ".schema.json"
+                self.validate(json.loads((fixtures / (name + ".valid.json")).read_text(encoding="utf-8")),
+                              schema_name)
+                with self.assertRaises(jsonschema.ValidationError):
+                    self.validate(json.loads((fixtures / (name + ".invalid.json")).read_text(encoding="utf-8")),
+                                  schema_name)
+
+
+if __name__ == "__main__":
+    unittest.main()
