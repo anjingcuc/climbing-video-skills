@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "climbing-explain-render/contracts/route_card.schema.json",
+  "title": "线路图卡",
+  "description": "读线能力的静帧产物：以 reveal 的空墙帧为底，读线段同款灰底保色，reveal 全部事件一次性编号的 1080×1920 PNG 及其清单。编号只来自 reveal 的 order（首次有效接触、手脚同等、一物一号），不另立规则。holds_in_reserved 列出外接框或编号牌落入顶部保留区（合集进度条与章节牌带，reserved_top 像素）的事件：编号牌顶边能放下时钳到保留区之下，岩点本身可能仍在带内。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "card", "source_frame", "media", "events", "reserved_top", "holds_in_reserved"],
+  "properties": {
+    "schema": {"const": "climbing_route_card_v1"},
+    "card": {
+      "description": "图卡 PNG：1080×1920，灰底保色、浅青轮廓与每个 reveal 事件的序号牌，没有其它文字；文件名带内容哈希前 8 位",
+      "$ref": "#/$defs/image"
+    },
+    "source_frame": {
+      "description": "画图卡所用的空墙帧：与 holds.json 的 source.image_sha256 是同一份字节，显示尺寸等于媒体尺寸",
+      "$ref": "#/$defs/image"
+    },
+    "media": {
+      "description": "输入的六字段媒体描述，原样记录；图卡坐标系就是它的显示尺寸缩到 1080×1920",
+      "$ref": "../../climbing-media-prep/contracts/media_description.schema.json"
+    },
+    "events": {
+      "description": "与 reveal.events 一一对应、顺序相同；order 等于 reveal 的 order",
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/event"}
+    },
+    "reserved_top": {
+      "description": "画布顶部保留区的高度（像素，从 y=0 起）：合集的进度条与章节牌带；编号牌顶边不小于它",
+      "type": "integer",
+      "minimum": 0
+    },
+    "holds_in_reserved": {
+      "description": "外接框或编号牌与顶部保留区相交的事件；空数组表示全部让开了保留区。只是告知，不是失败",
+      "type": "array",
+      "items": {"$ref": "#/$defs/inReserved"}
+    }
+  },
+  "$defs": {
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256", "width", "height"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1, "description": "文件的绝对路径"},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "文件全部字节的 SHA-256"},
+        "width": {"type": "integer", "minimum": 1},
+        "height": {"type": "integer", "minimum": 1}
+      }
+    },
+    "rect": {
+      "description": "[x0, y0, x1, y1] 画布像素，x1/y1 为外接框的排他边界；编号牌的 x1/y1 是含端点的右下角",
+      "type": "array",
+      "prefixItems": [
+        {"type": "integer", "minimum": 0},
+        {"type": "integer", "minimum": 0},
+        {"type": "integer", "minimum": 1},
+        {"type": "integer", "minimum": 1}
+      ],
+      "items": false,
+      "minItems": 4,
+      "maxItems": 4
+    },
+    "event": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["order", "hold_id", "bbox", "badge"],
+      "properties": {
+        "order": {"type": "integer", "minimum": 1, "description": "reveal 的首次有效接触顺序，也是牌上的两位数字"},
+        "hold_id": {"type": "integer", "minimum": 0},
+        "bbox": {"$ref": "#/$defs/rect", "description": "岩点外接框，1080×1920 画布像素"},
+        "badge": {"$ref": "#/$defs/rect", "description": "序号牌矩形（35×23 像素），与接触进度牌图层里的同一枚牌位于同一位置"}
+      }
+    },
+    "inReserved": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hold_id", "order", "parts"],
+      "properties": {
+        "hold_id": {"type": "integer", "minimum": 0},
+        "order": {"type": "integer", "minimum": 1},
+        "parts": {
+          "description": "落在保留区内的部分：bbox 是岩点外接框本身，badge 是编号牌",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"enum": ["bbox", "badge"]}
+        }
+      }
+    }
+  }
+}
