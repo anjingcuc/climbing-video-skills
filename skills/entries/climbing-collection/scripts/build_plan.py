@@ -1722,11 +1722,16 @@ def main(argv=None):
 
     project = Path(os.path.abspath(str(
         args.project if args.project is not None else default_project(args.list))))
+    # 校验全部过了才动笔：plan、章节卡、药丸 PNG 都写在后面，被拒的清单一个文件都不留
     try:
         records = load_identity(project / "assets" / "identity.json")
         entries, derived = source_plan(collection, records, project)
         cards = route_cards(collection, project)
         hud = hud_progress(collection, entries, project)
+        colours, colour_notes = route_colours(hud)
+        problems = colour_errors(collection, colours)
+        if problems:
+            raise ListError("\n".join(problems))
         annotations = hud_annotations(collection, derived, project)
         pills = hud_pills(collection, entries, project)
         snaps, notes = presnap(collection, entries, cards)
@@ -1741,14 +1746,7 @@ def main(argv=None):
             print(line)
         print("合集清单不合规，未写计划")
         return 1
-    colours, colour_notes = route_colours(hud)
     notes = notes + badge_notes + colour_notes
-    problems = colour_errors(collection, colours)
-    if problems:
-        for problem in problems:
-            print(problem)
-        print("合集清单不合规，未写计划")
-        return 1
     progress = (None if not hud and not annotations and not drawn
                 else {"pieces": pieces, "hud": hud, "colours": colours, "annotations": annotations,
                       "pills": drawn})

@@ -5,6 +5,7 @@
 
 只测公开接口（命令行）：术语高亮、字幕条与生物力学摘要由 support.py 按生产者契约的形状现写，不调真实生产者。
 """
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -588,6 +589,22 @@ class PillUnionTests(PillProject):
                          [("挂脚", 9.4), ("换脚", 12.0), ("勾脚", 21.2)])
         self.assertIn("pills: %s cuts[0] 药丸「挂脚」 之后只剩 0.20 s，不足 0.4 s，「挂脚」 铺到 9.60" % WHERE,
                       result.stdout)
+
+    def test_a_refused_list_writes_nothing_not_even_pill_pngs(self):
+        """清单的颜色与 reveal 的簇对不上：退出码 1，不写 plan，draft/assets 里也不留药丸（加 --cards 时
+        也不留章节卡）——所有写都在全部校验之后，被拒的清单一个文件都不留。"""
+        collection = self.all_list(color="#1F1F1F")
+        shutil.rmtree(self.project["assets_dir"], ignore_errors=True)
+        self.project["plan_path"].unlink(missing_ok=True)
+        for extra in ((), ("--cards",)):
+            with self.subTest(extra=extra):
+                result = self.build(collection, *extra)
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn("routes[0] (black-v3).color: #1F1F1F 与 reveal 被选中颜色簇的", result.stdout)
+                self.assertIn("合集清单不合规，未写计划", result.stdout)
+                self.assertFalse(self.project["plan_path"].exists())
+                self.assertEqual(sorted(self.project["assets_dir"].glob("**/*.png")), [])
+                self.assertFalse(self.project["assets_dir"].exists())
 
     def test_two_routes_with_pills_and_cards_keep_the_bar_on_top(self):
         """--cards：两条线路，黑 V3 三种 HUD 都有、白 5.10c 只有药丸（子段用 _p）；药丸一轨在最底下，
