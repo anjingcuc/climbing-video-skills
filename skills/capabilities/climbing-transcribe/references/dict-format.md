@@ -1,6 +1,6 @@
 # 攀岩词典与项目 fixes 的格式
 
-lexicon.py 读两份输入，写成转写引擎认得的两个文件。本文说明两份输入怎么写、为什么这样写。
+lexicon.py 读两份输入，写成转写引擎认得的两个文件，另加一份只给术语高亮的分节表。本文说明两份输入怎么写、为什么这样写。
 规则以 `scripts/lexicon.py` 为准（它的测试就是这份文件的对照）。
 
 ## 目录
@@ -106,6 +106,13 @@ Tiffany 蓝 5.10b（mellow 十一月新线）· 霜老师
 |---|---|---|
 | `glossary.txt` | 一行，顿号分隔的热词，UTF-8 | 前 300 字进 initial_prompt；全部词做文本层的命中判断和 LLM 的必用术语 |
 | `corrections.json` | 扁平对象 `{错写: 正写}` | 文本层的词典轨（按词替换）；右值进 LLM 白名单与保护术语 |
+| `sections.json` | 扁平对象 `{词: 分节}`，词序与 glossary.txt 一致 | 引擎不读；`highlight.py` / `recut.py` 按它给术语高亮的每个命中标 `section` |
+
+`sections.json` 的分节只有三个值：`术语`（来自 `## 口播高频术语`）、`专名`（来自 `## 线路 / 人名`）、`项目`（来自项目
+fixes.json 的 `glossary`，词典管不到它属于哪一节）。同一个词两节都写了按术语算；项目里重复抄了词典的词，仍按词典的节算
+（词的身份来自词典）。下游只取术语节的命中出合集的术语药丸（见 contract.md 的 terms 一节），所以线路名、人名与项目词
+要出药丸时，先把这个词沉淀进 DICT.md 的口播高频术语。手改了 glossary.txt 而没重跑 lexicon 时，highlight 会提示
+「glossary 里有 N 个词在 sections.json 里没有分节」，那些词的命中不带 `section`。
 
 corrections 用扁平对象，是引擎 `text_layer.py` 的 `corrections_pairs` 认的两种形状之一；
 另一种是带 `phrases` 的信封，本技能不产出。
