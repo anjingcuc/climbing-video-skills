@@ -252,6 +252,14 @@ class ProgressProject(unittest.TestCase):
         return [(segment["id"], segment["src"], segment["in"], segment["out"],
                  segment["role"]) for segment in plan["segments"]]
 
+    def build_ok(self, collection, *extra):
+        """出 plan 并按 chapter_plan_v1 校验；退出码不是 0 就把 stdout/stderr 一起报出来。"""
+        result = self.build(collection, *extra)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        plan = self.plan()
+        validate(plan, schema("climbing-jianying-draft", "chapter_plan_v1.schema.json"))
+        return result, plan
+
     def badge_clips(self, plan):
         """progress-badges 轨的片段 → [(片段 id, 绑定的时间线段, 图片路径)]；没有这一轨返回 None。"""
         track = [overlay for overlay in plan.get("overlays", [])
@@ -363,13 +371,6 @@ class ProgressProductTests(ProgressProject):
 
 class ProgressSegmentTests(ProgressProject):
     """声明了 hud.progress 的线路：保留区间按进度牌的显示窗切成不短于 0.4 s 的子段，每枚牌铺在自己的子段上。"""
-
-    def build_ok(self, collection, *extra):
-        result = self.build(collection, *extra)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        plan = self.plan()
-        validate(plan, schema("climbing-jianying-draft", "chapter_plan_v1.schema.json"))
-        return result, plan
 
     def test_the_cut_is_split_at_the_badge_windows_and_each_badge_binds_its_sub_segment(self):
         """黑 V3 的保留区间 5.55–28.38 s 按三枚牌的首次接触时刻（8.0、9.2、15.0 s）切成四段：
@@ -649,6 +650,66 @@ class ProgressPlanThroughTheDraftTests(ProgressProject):
             ["card_black-v3", "black-v3_c01_w01", "black-v3_c01_w02", "black-v3_c01_w03",
              "black-v3_c01_w04"],
             ["card_white-510c", "white-510c_c01"]])
+
+
+class RouteColorTests(ProgressProject):
+    """线路颜色取 reveal 被选中颜色簇的 hex：清单的 color 与它不一致就拒绝（退出码 1）。"""
+
+    def products(self, events, clusters=None):
+        self.reveal = write_reveal(self.root / self.REVEAL, events, clusters=clusters)
+        self.badges = write_badges(self.root, events, self.media)
+
+    def test_the_list_colour_matches_the_reveal_cluster_ignoring_case_and_is_noted(self):
+        """清单写大写、reveal 写小写也算一致；plan 的 notes 记下推导出的 hex、簇名与两份产物的路径和哈希。"""
+        _, plan = self.build_ok(self.hud_list(color="#2E2E34"))
+        self.assertEqual(plan["notes"], {"progress": {"black-v3": {
+            "color_hex": "#2e2e34", "cluster": "黑 black", "clusters": ["黑 black"],
+            "source": "boulder",
+            "reveal": str(self.root / self.REVEAL),
+            "reveal_sha256": sha256_file(self.root / self.REVEAL),
+            "badges": str(self.root / self.BADGES),
+            "badges_sha256": sha256_file(self.root / self.BADGES)}}})
+        self.assertNotIn("progress:", self.build(self.hud_list(color=BLACK_HEX)).stdout)
+
+    def test_a_colour_that_does_not_match_the_reveal_cluster_is_refused(self):
+        """清单的 color 还是口播报的近似色：拒绝，两个值都说出来，照着改即可；不写 plan。"""
+        result = self.build(self.hud_list(color="#1F1F1F"))
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("routes[0] (black-v3).color: #1F1F1F 与 reveal 被选中颜色簇的 #2e2e34 不一致"
+                      "——把清单的 color 改成 #2e2e34", result.stdout)
+        self.assertIn("合集清单不合规，未写计划", result.stdout)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertFalse(self.project["plan_path"].exists())
+
+    def test_a_route_without_hud_keeps_its_free_colour(self):
+        """没有 hud.progress 的线路，color 仍以口播为准，这里不管。"""
+        _, plan = self.build_ok(single_route_list())
+        self.assertNotIn("notes", plan)
+
+    def test_several_clusters_in_one_reveal_take_the_one_with_most_events_and_say_so(self):
+        """reveal 被选中的簇不止一个（红 ①、红 ② 之类）：进度条取事件最多的那个 hex，并列取先触碰的；
+        stdout 提示所有的颜色与簇名，notes 里簇名记不出（reveal 只带 hex，不带哪个名字对应哪个 hex）。"""
+        self.products([(103, 8.0, 9.0), (16, 9.2, 10.0, "#c8102e"), (23, 15.0, 16.0),
+                       (31, 20.0, 21.0), (40, 25.0, 26.0, "#c8102e")],
+                      clusters=[{"id": 2, "name": "黑 black", "n_holds": 3},
+                                {"id": 5, "name": "红 red ①", "n_holds": 2}])
+        result, plan = self.build_ok(self.hud_list(color=BLACK_HEX))
+        self.assertIn("progress: routes[0] (black-v3).hud.progress reveal 的事件跨 2 个颜色簇"
+                      "（reveal 选中的簇：黑 black、红 red ①）：#2e2e34 ×3、#c8102e ×2；"
+                      "进度条取事件最多的 #2e2e34", result.stdout)
+        noted = plan["notes"]["progress"]["black-v3"]
+        self.assertEqual((noted["color_hex"], noted["cluster"], noted["clusters"]),
+                         (BLACK_HEX, None, ["黑 black", "红 red ①"]))
+
+    def test_gen_cards_paints_the_bar_with_the_reveal_cluster_colour(self):
+        """gen_cards.py 照旧只读清单的 color（它必须等于簇颜色）：填充条这一段的像素就是 reveal 的 hex。"""
+        collection = self.add_white_route(self.hud_list())
+        _, plan = self.build_ok(collection, "--cards")
+        clips = {overlay["name"]: overlay["clips"] for overlay in plan["overlays"]}
+        with Image.open(clips["bar-fill"][0]["image"]["path"]) as fill:
+            self.assertEqual(fill.getpixel((100, bar_mid_row())), (46, 46, 52, 242))     # #2e2e34
+        with Image.open(clips["bar-base"][0]["image"]["path"]) as base:
+            self.assertEqual(base.getpixel((100, bar_mid_row())), (46, 46, 52, 92))
 
 
 if __name__ == "__main__":

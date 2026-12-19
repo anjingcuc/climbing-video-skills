@@ -19,7 +19,9 @@
 接触进度牌：清单里声明 hud.progress 的线路，先按生产者的契约核对 reveal（climbing-grip-contact）
 与图层集（climbing-explain-render）——只读它们的 contracts/，不 import——再把它的保留区间按
 接触窗切成不短于 0.4 s 的子段（<线路id>_c01_w01…），每枚牌按时间线段铺成一轨 progress-badges；
-线路章不拆，进度条照旧按线路章铺；钩子不切也不铺。
+线路章不拆，进度条照旧按线路章铺；钩子不切也不铺。这条线路的 color 必须等于 reveal 被选中
+颜色簇的 hex（events[].color_hex 里出现最多的那个，不区分大小写），不一致按清单不合规退出；
+推导出的 hex 与簇名写进 plan 的 notes（装配不读）。
 
 退出码：0 写出 plan；1 清单不合规（逐条列出，什么都不写）；2 清单或上游产物读不了。
 """
@@ -610,6 +612,54 @@ def split_routes(collection, hud, entries):
     return pieces_of, notes
 
 
+def route_colours(hud):
+    """每条有进度牌的线路 → reveal 事件里出现最多的 color_hex，能定时带上簇名 → ({线路 id: …}, 提示)。
+
+    岩点的颜色在 reveal 的 events[].color_hex（每枚岩点取所在颜色簇的平均色），reveal.clusters
+    只带 id/name/n_holds。事件跨几个簇时取事件最多的 hex（并列取先触碰的）并提示所有的颜色；
+    这时 reveal 说不出哪个名字对应哪个 hex，簇名记 None。reveal 至少有一个事件（图层集要求，
+    两者又一一对应），所以这里不会没有颜色。
+    """
+    colours, notes = {}, []
+    for route_id, progress in hud.items():
+        counts = {}
+        for event in progress["reveal"]["events"]:
+            counts.setdefault(str(event["color_hex"]).lower(), [0, event["order"]])[0] += 1
+        ranked = sorted(counts, key=lambda hex_value: (-counts[hex_value][0], counts[hex_value][1]))
+        names = [cluster["name"] for cluster in progress["reveal"]["clusters"]]
+        if len(ranked) > 1:
+            notes.append("progress: %s reveal 的事件跨 %d 个颜色簇（reveal 选中的簇：%s）：%s；"
+                         "进度条取事件最多的 %s"
+                         % (progress["where"], len(ranked), "、".join(names),
+                            "、".join("%s ×%d" % (hex_value, counts[hex_value][0])
+                                      for hex_value in ranked), ranked[0]))
+        colours[route_id] = {"color_hex": ranked[0],
+                             "cluster": names[0] if len(names) == 1 else None,
+                             "clusters": names}
+    return colours, notes
+
+
+def colour_errors(collection, colours):
+    """清单的 color 必须等于 reveal 被选中颜色簇的 hex（不区分大小写）：进度条的颜色就是岩点的颜色。"""
+    return ["routes[%d] (%s).color: %s 与 reveal 被选中颜色簇的 %s 不一致——把清单的 color 改成 %s"
+            % (index, route["id"], route["color"], colours[route["id"]]["color_hex"],
+               colours[route["id"]]["color_hex"])
+            for index, route in enumerate(collection["routes"])
+            if route["id"] in colours
+            and route["color"].lower() != colours[route["id"]]["color_hex"]]
+
+
+def progress_notes(progress):
+    """plan.notes：每条有进度牌的线路记下推导出的颜色与两份产物（路径、sha256）；装配不读，只给人追溯。"""
+    noted = {}
+    for route_id, found in progress["hud"].items():
+        noted[route_id] = dict(
+            progress["colours"][route_id], source=found["source"],
+            reveal=found["reveal_path"], reveal_sha256=sha256_file(found["reveal_path"]),
+            badges=found["badges_path"], badges_sha256=sha256_file(found["badges_path"]))
+    return {"progress": noted}
+
+
 def load_words(path, where):
     """词级账本 → [(词首, 词尾), ...]，按时间排序。
 
@@ -719,14 +769,15 @@ def presnap(collection, entries, cards):
     return snaps, notes
 
 
-def assemble(collection, entries, title=None, cards=None, badges=None):
+def assemble(collection, entries, title=None, cards=None, progress=None):
     """清单 → 章节计划。
 
     title 是片头标题卡的静帧源与停留秒数（{"media", "duration"}）：给了就在钩子之后、
     线路之前插一段 role=title。cards 是各线路的线路图卡（route_cards 的返回）：声明了
-    的线路章首先铺一段静帧 role=card，再接它的保留区间。badges 是 split_routes 的返回：
-    声明了 hud.progress 的线路每个保留区间按接触窗切成子段，每枚牌按时间线段铺成一轨
-    progress-badges（片段 id 是 badge_<时间线段 id>）。章节卡的叠加图层不在这里加（见 add_overlays）。
+    的线路章首先铺一段静帧 role=card，再接它的保留区间。progress 是有进度牌的线路的拼装依据
+    （main 里由 split_routes、hud_progress、route_colours 凑成）：声明了 hud.progress 的线路
+    每个保留区间按接触窗切成子段，每枚牌按时间线段铺成一轨 progress-badges（片段 id 是
+    badge_<时间线段 id>），notes 记下推导出的颜色与产物。章节卡的叠加图层不在这里加（见 add_overlays）。
     """
     sources = [entry[0] for entry in entries]
     # 字幕条与词级账本：每个源各一份，时间是该源自己的本地时间
@@ -760,7 +811,7 @@ def assemble(collection, entries, title=None, cards=None, badges=None):
             segments.append({"id": still_id, "src": still_id, "in": 0,
                              "out": card["duration"], "role": CARD_ROLE})
             ids.append(still_id)
-        pieces = (badges or {}).get(route["id"])
+        pieces = (progress or {}).get("pieces", {}).get(route["id"])
         if pieces is not None:
             for segment_id, cut, start, end, badge in pieces:
                 segments.append({"id": segment_id, "src": cut["source"],
@@ -787,6 +838,8 @@ def assemble(collection, entries, title=None, cards=None, badges=None):
         plan["series"] = collection["series"]
     if badge_clips:
         plan["overlays"] = [{"name": BADGE_TRACK, "clips": badge_clips}]
+    if progress is not None:
+        plan["notes"] = progress_notes(progress)
     return plan
 
 
@@ -818,7 +871,7 @@ def add_overlays(plan, collection, rendered):
     ]
 
 
-def with_cards(plan, collection, args, project, entries, cards=None, badges=None):
+def with_cards(plan, collection, args, project, entries, cards=None, progress=None):
     """出章节卡，再把标题卡、线路图卡、进度牌与叠加图层并进 plan。"""
     try:
         import gen_cards
@@ -839,7 +892,7 @@ def with_cards(plan, collection, args, project, entries, cards=None, badges=None
         title = {"media": rendered["cards"]["title_card"],
                  "duration": (collection.get("opening", {}).get("title_card", {})
                               .get("duration", TITLE_CARD_SECONDS))}
-    plan = assemble(collection, entries, title, cards, badges)
+    plan = assemble(collection, entries, title, cards, progress)
     add_overlays(plan, collection, rendered)
     return plan, 0
 
@@ -883,15 +936,23 @@ def main(argv=None):
         cards = route_cards(collection, project)
         hud = hud_progress(collection, entries, project)
         snaps, notes = presnap(collection, entries, cards)
-        badges, badge_notes = split_routes(collection, hud, entries)
+        pieces, badge_notes = split_routes(collection, hud, entries)
     except UpstreamError as exc:
         print(exc)
         return 2
-    notes = notes + badge_notes
+    colours, colour_notes = route_colours(hud)
+    notes = notes + badge_notes + colour_notes
+    problems = colour_errors(collection, colours)
+    if problems:
+        for problem in problems:
+            print(problem)
+        print("合集清单不合规，未写计划")
+        return 1
+    progress = None if not hud else {"pieces": pieces, "hud": hud, "colours": colours}
 
-    plan = assemble(collection, entries, cards=cards, badges=badges)
+    plan = assemble(collection, entries, cards=cards, progress=progress)
     if args.cards:
-        plan, code = with_cards(plan, collection, args, project, entries, cards, badges)
+        plan, code = with_cards(plan, collection, args, project, entries, cards, progress)
         if plan is None:
             return code
     else:
