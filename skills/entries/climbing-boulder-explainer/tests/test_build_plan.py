@@ -64,6 +64,7 @@ class BuildPlanCliTest(unittest.TestCase):
                       "width": 1080, "height": 1920, "fps": 30.0},
             "beats": "beats.json", "tokens": {"schema": "climbing_design_tokens_v1", "tiles": "top-right"},
             "hyperframes": {"version": "0.8.6"}, "source_time_monotonic": True,
+            "screen_reserved": [{"id": "chapter_hud", "rect": [0, 0, 1080, 96]}],
             "n_frames": 90, "segments": [{"beat": "step1", "mode": "play", "out_t0": 0,
                                            "out_t1": 3, "src_t0": 40, "src_t1": 41.5, "speed": 0.5}],
             "citation": "通用生物力学",
