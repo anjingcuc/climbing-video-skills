@@ -20,7 +20,7 @@ description: 把一批线路讲解视频剪成竖屏合集的零转码剪映草�
 1. **备料**，每条线路各做一遍：先调 climbing-media-prep 把源片 `copy` 进 `assets/`（已有本地副本的用 `probe` 复核），再调 climbing-transcribe 把本地副本转写进 `subs/<源片id>/`。判据：`assets/identity.json` 里每份副本各有一条身份记录；每个字幕目录里有 `cues.json` 与 `transcript.json`。
 2. **定剪**：读每条线路的字幕条与词级账本，定保留区间、线路颜色与顺序。剪什么、留什么、切点与颜色怎么定，读 references/collection-notes.md 的「定剪」（有进度牌的线路，颜色必须等于 reveal 被选中颜色簇的 hex）。判据：每条线路都有顺序、颜色与不超过源片时长范围的保留区间。
 3. **写清单**：按 `contracts/collection_list.schema.json` 写 `draft/collection.json`——有序的线路（标题、短标、颜色、保留区间，可选的线路图卡 `card`、接触进度牌 `hud.progress`、箭头标注 `hud.annotations` 与术语药丸 `hud.pills`），用到的源片（本地副本，或带标注线路的派生主片 `media.json`）与字幕目录，可选的钩子与片头标题卡。各字段进 plan 的哪里，读 references/collection-notes.md 的「合集清单」；图卡从哪来、怎么校验，读同文的「线路图卡」；进度牌读「接触进度牌」；派生主片怎么核对读「派生主片」，标注清单怎么写、怎么切子段读「箭头 / 力量流动标注」；药丸的筛选规则、槽位与子段读「术语药丸」。判据：清单通过自身 schema，引用的副本、字幕目录、图卡、reveal、进度牌图层集、派生主片、叠加图层计划、抱石标注清单、术语高亮与生物力学摘要均已存在。
-4. **出计划与章节卡**：`python scripts/build_plan.py <项目>/draft/collection.json --project <项目> --cards`。判据：退出码 0；`draft/plan.json` 里每个源内嵌的是身份记录里那条媒体描述（派生主片则是它的 `media.json`），声明了 `card` 的线路章首是一段静帧 `card_<线路id>`，`overlays` 有 `bar-base`、`bar-cum`、`bar-fill`、`bar-chip` 四层（有进度牌的线路另有 `progress-badges` 一轨，有箭头标注的线路另有 `annotations` 一轨在它之下，有术语药丸的线路另有 `term-pills` 一轨在最底下，它们的保留区间切成 `<线路id>_c01_w01`……、`_c01_a01`……或 `_c01_p01`……子段）；`draft/assets/` 里的章节卡与药丸都是 1080×1920；图卡两侧的切点已按词级账本预吸附（`presnap:` 行）；stdout 的 `pills:` 行记下每条线路铺了几枚药丸、丢掉的是哪些、为什么。
+4. **出计划与章节卡**：`python scripts/build_plan.py <项目>/draft/collection.json --project <项目> --cards`。判据：退出码 0；`draft/plan.json` 里每个源内嵌的是身份记录里那条媒体描述（派生主片则是它的 `media.json`），声明了 `card` 的线路章首是一段静帧 `card_<线路id>`，`overlays` 有 `bar-base`、`bar-cum`、`bar-fill`、`bar-chip` 四层（有进度牌的线路另有 `progress-badges` 一轨，有箭头标注的线路另有 `annotations` 一轨在它之下，有术语药丸的线路另有 `term-pills` 一轨在最底下，它们的保留区间切成 `<线路id>_c01_w01`……、`_c01_a01`……或 `_c01_p01`……子段）；`draft/assets/` 里的章节卡与药丸都是 1080×1920；图卡两侧的切点已按词级账本预吸附（`presnap:` 行）；stdout 的 `pills:` 行记下每条线路铺了几枚药丸、丢掉的是哪些、为什么，`hooks:` 行（若有）点名压着标注窗的钩子。
 5. **建、审、装**：把 `draft/plan.json` 交给 climbing-jianying-draft——先 `audit_draft.py --plan`，再 `build_draft.py`，再 `audit_draft.py <staging> --plan`，最后 `install_draft.py`。判据：三处审计退出码 0；审计摘要里 `KFTypeScaleX` 与 `KFTypePositionX` 的组数都等于线路条数。
 6. **交给人**：请用户在剪映里拖查切点、字幕与进度条。封面与发布文案不在本入口，另走 climbing-cover。判据：用户已确认草稿可编辑且切点、字幕、进度条位置正确；GUI 人工打开与全量重算不属于自动机检通过项。
 
@@ -48,9 +48,10 @@ description: 把一批线路讲解视频剪成竖屏合集的零转码剪映草�
 - [ ] `audit_draft.py --plan` 退出码 0：章节按序覆盖全部时间线段，每个有字幕的源都给了词级账本
 - [ ] 字幕全部来自各线路自己的 `cues.json`，没有手写字幕，没有渲染成片
 - [ ] 进度条是原生关键帧：`KFTypeScaleX`、`KFTypePositionX` 各有「线路条数」组，全草稿没有 `KFTypeAlpha`
-- [ ] 有进度牌的线路：子段都不短于 0.4 s，`progress-badges` 的片段各自绑定子段，钩子没有牌，进度条颜色等于 reveal 的簇 hex
-- [ ] 有箭头标注的线路：源是派生主片（媒体描述、遮挡审计与 SHA 核对通过），只有箭头 / 力量流动 / 岩点高亮、不超过 6 条、每条不短于 1.2 s，`annotations` 的片段各自绑定子段，钩子没有标注
+- [ ] 有进度牌的线路：子段都不短于 0.4 s，线路章不拆，`progress-badges` 的片段各自绑定子段，钩子没有牌，进度条颜色等于 reveal 的簇 hex
+- [ ] 有箭头标注的线路：源是派生主片（媒体描述、遮挡审计与 SHA 核对通过），只有箭头 / 力量流动 / 岩点高亮、不超过 6 条、每条按清单声明的窗口不短于 1.2 s（引擎采样切出的小窗仍算一条），`annotations` 的片段各自绑定子段，钩子没有标注
 - [ ] 有术语药丸的线路：只取术语节的首次、不超过 8 枚、每枚不短于 1.2 s，`term-pills` 的片段各自绑定子段、钩子没有药丸；stdout 的 `pills:` 行里丢掉的都是保留区间外、超出 8 枚、够不到 1.2 s 或槽位被占的，`notes.pills` 记着槽位与占用比例；抽看药丸没有压住攀岩者
+- [ ] stdout 没有 `hooks:` 行，或有：钩子压着标注窗的那几秒预告带着箭头播出，是定剪接受的
 - [ ] 用户已在剪映里拖查过切点、字幕与进度条
 
 ## 排错
@@ -67,6 +68,7 @@ description: 把一批线路讲解视频剪成竖屏合集的零转码剪映草�
 - `…hud.annotations: 标注 … 是技术卡 / 原理条`：抱石标注清单里写了合集不收的标注 → 从清单里删掉它，重出叠加图层计划。
 - `…hud.annotations: 这条线路有 N 条标注 …，超过 6 条` / `…标注 … 的窗口 … 只有 … s，不足 1.2 s`：标注太多或太短 → 挑关键动作留下、拉长起止，重出计划。
 - `…hud.annotations: …route_id 是 …，不是这条线路的 id` / `…src 是 …，不是这条线路 cuts 所用的源` / `…画的标注 … 在抱石标注清单里找不到`：清单、计划与合集清单说的不是同一条线路、同一份源 → 抱石标注清单的 `route_id`、`src` 写合集里的 id，用同一份清单重跑 `annotate.py`。
+- `hooks: hook_01（…）压着 … 的标注窗 …`：钩子取自派生主片、窗口压着标注窗，预告会带着箭头播出（只是提示，plan 照出）→ 要干净的钩子就换一个不压标注窗的窗口。
 - `…hud.pills: 术语高亮 / 字幕条 / 生物力学摘要 … 不存在`：三份产物缺一份 → 回 climbing-transcribe 转写这份源片（lexicon → run → recut 同批出 terms.json 与 cues.json），用 climbing-pose-tracking 的 biomech.py 出它的 biomech.json。
 - `…hud.pills: … 不符合 climbing-transcribe 的 terms / cues 契约` / `不符合 climbing_biomech_v1`：产物不是契约形状 → 重出那份产物。
 - `…hud.pills: cues … 不是这条线路任一刀所用源片的字幕目录` / `术语高亮 … 与字幕条 … 不在同一字幕目录` / `命中「…」指回 cue …，cues.json 里没有这一条` / `时间 … 落在它所指的 cue … 之外`：术语高亮、字幕条与线路的源片对不上或不是同一次 recut 出的 → `cues` 写 cuts 所用源片的字幕目录，重跑 climbing-transcribe 的 recut 让 terms.json 与 cues.json 同批。
