@@ -268,3 +268,117 @@ def bright_pixels(image, box, at_least=200) -> int:
     red, green, blue = image.crop(box).split()[:3]
     return sum(1 for pixel in zip(red.getdata(), green.getdata(), blue.getdata())
                if min(pixel) >= at_least)
+
+
+# ---------------------------------------------------------------- 派生主片与箭头标注夹具
+
+# 主片 Guard 派生主片的画幅与帧率：与抱石那条本地副本同一画幅（2160×3840），时长取整方便切窗。
+DERIVED_MEDIA = {"duration": 90.0, "width": 2160, "height": 3840, "fps": 30.0}
+AUDIT_FIXTURE = CAPABILITIES / "climbing-explain-render" / "tests" / "fixtures" / "occlusion_audit.valid.json"
+OVERLAY_FIXTURE = CAPABILITIES / "climbing-explain-render" / "tests" / "fixtures" / "overlay_plan.valid.json"
+
+
+def occlusion_audit(derived: Path, media: dict, source_sha256: str) -> dict:
+    """main 模式的 occlusion_audit.json：拿 climbing-explain-render 的合规夹具改写——去掉 crux 专属字段，
+    补上 main 专属的派生链，video_sha256 记派生主片的实际字节。"""
+    audit = read_json(AUDIT_FIXTURE)
+    for key in ("segment", "camera_mode", "rendered_sha256"):
+        del audit[key]
+    digest = sha256_file(derived)
+    audit.update({
+        "mode": "main", "passed": True, "video_sha256": digest, "source_sha256": source_sha256,
+        "derived_from": {"path": str(derived) + ".source.mp4", "sha256": source_sha256},
+        "derivative": {"path": str(derived), "sha256": digest},
+        "wall_frame_sha256": "4" * 64, "seg_weights_sha256": "5" * 64,
+    })
+    audit["decode"].update({"width": media["width"], "height": media["height"], "fps": media["fps"]})
+    return audit
+
+
+def write_derived(root: Path, name="main", media=None, data=b"guarded-main" * 100) -> dict:
+    """主片 Guard（climbing-explain-render 的 climber_occlusion.py main）的产物目录 <root>/derived/<name>/：
+    main.mp4（小而真实的字节）、media.json（六字段媒体描述，path 绝对）、occlusion_audit.json（main 模式、
+    passed、完整解码、video_sha256 等于实际字节）。返回各路径与文档：dir、media_path、descriptor_path、
+    descriptor、audit_path、audit。"""
+    folder = Path(root) / "derived" / name
+    folder.mkdir(parents=True, exist_ok=True)
+    media_path = folder / "main.mp4"
+    media_path.write_bytes(data)
+    shape = dict(DERIVED_MEDIA if media is None else media)
+    descriptor = dict(shape, path=str(media_path.resolve()), sha256=sha256_bytes(data))
+    descriptor_path = write_json(folder / "media.json", descriptor)
+    audit = occlusion_audit(media_path, shape, "a" * 64)
+    audit_path = write_json(folder / "occlusion_audit.json", audit)
+    return {"dir": folder, "media_path": media_path, "descriptor_path": descriptor_path,
+            "descriptor": descriptor, "audit_path": audit_path, "audit": audit, "shape": shape}
+
+
+# ---------------------------------------------------------------- 箭头标注夹具
+
+def write_layer(folder: Path, stem: str, colour) -> dict:
+    """一张全画布透明 PNG，只有左上一个小色块不透明；返回叠加图层计划里的图片描述（path 绝对，带内容哈希的文件名）。"""
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    image = Image.new("RGBA", (1080, 1920), (0, 0, 0, 0))
+    ImageDraw.Draw(image).rectangle((60, 60, 360, 140), fill=colour)
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    data = buffer.getvalue()
+    path = folder / ("%s_%s.png" % (stem, sha256_bytes(data)[:8]))
+    path.write_bytes(data)
+    return {"path": str(path.resolve()), "sha256": sha256_bytes(data), "width": 1080, "height": 1920}
+
+
+def write_overlay_plan(root: Path, route_id: str, src: str, windows, folder="hud/annotations") -> dict:
+    """climbing-explain-render 的叠加图层计划 overlay_plan.json（climbing_boulder_overlay_plan_v1）：
+    形状照它的合规夹具——每窗 boulder_NNN，带 wall_image、hud_image 与兼容 image（Guard 输出的 image 指向 hud_image）。
+    windows 是 (t0, t1, annotation_ids[, arrows])，按时间给；写在 <root>/<folder>/，返回文档。"""
+    folder = Path(root) / folder
+    clips = []
+    for index, (t0, t1, ids, *arrows) in enumerate(windows):
+        stem = "boulder_%03d" % index
+        hud = write_layer(folder, stem + ".hud", (9, 30, 44, 255))
+        clips.append({
+            "id": stem, "src": src, "t0": t0, "t1": t1,
+            "image": dict(hud), "wall_image": write_layer(folder, stem + ".wall", (255, 154, 60, 255)),
+            "hud_image": hud, "annotation_ids": list(ids), "arrows": arrows[0] if arrows else []})
+    doc = {"schema": "climbing_boulder_overlay_plan_v1", "route_id": route_id, "src": src,
+           "clips": clips, "warnings": []}
+    write_json(folder / "overlay_plan.json", doc)
+    return doc
+
+
+# 抱石标注清单每一组的最小合规体：合集只关心组与 id，坐标与证据随意给（它不画图）。
+DECLARATION_BODIES = {
+    "prompts": lambda: {"label": "稳住"},
+    "highlights": lambda: {"holds": [[1, "target"]]},
+    "arrows": lambda: {"force": {"from_hold": 1, "vector": [120, 0]}},
+    "facing": lambda: {"hold": 3, "angle": 90, "mode": "pull", "limb": "lh", "evidence_frame": 10},
+    "tension": lambda: {"limbs": ["lh", "rf"]},
+    "flow": lambda: {},
+    "contact": lambda: {},
+    "principle": lambda: {"text": "重心贴墙", "citation": "The Climbing Bible p.10"},
+}
+
+
+def write_declaration(path: Path, route_id: str, src: str, **groups) -> dict:
+    """抱石标注清单 annotations.json（climbing_boulder_annotations_v1），按 align_narration.py 对齐后的形状：
+    每条已带源片秒 t0/t1。groups 的键是组名（prompts、highlights、arrows、facing、tension、flow、contact、
+    principle），值是 [(id, t0, t1), ...]（contact 可省 id，写 (t0, t1)）。"""
+    doc = {"schema": "climbing_boulder_annotations_v1", "route_id": route_id, "src": src,
+           "flow": {}}
+    for group, items in groups.items():
+        entries = []
+        for item in items:
+            entry = dict(DECLARATION_BODIES[group]())
+            if group == "contact" and len(item) == 2:
+                entry.update({"t0": item[0], "t1": item[1]})
+            else:
+                entry.update({"id": item[0], "t0": item[1], "t1": item[2]})
+            entries.append(entry)
+        if group in ("facing", "tension", "flow", "contact", "principle"):
+            doc["flow"][group] = entries
+        else:
+            doc[group] = entries
+    write_json(Path(path), doc)
+    return doc

@@ -16,12 +16,25 @@
 线路图卡：清单里声明 card 的线路，章首多一段静帧源（in 0、out 停留秒数）。静帧邻居会让
 装配器放弃气口吸附，所以这里的 presnap 先用各源片的词级账本把图卡两侧的切点吸附到词界。
 
+派生主片：sources[].media 按内容识别是 JSON 文档时，它是主片 Guard 的媒体描述（media.json）——
+按 climbing-media-prep 的契约查形状，所指的派生主片要存在且 sha256 与描述一致，旁边的
+occlusion_audit.json 按 climbing-explain-render 的契约查形状，再核对 mode=main、passed、
+decode.complete 与 video_sha256；计划里原样内嵌这份描述，不拿源片身份记录冒充。读不了退出码 2，
+对不上退出码 1。
+
 接触进度牌：清单里声明 hud.progress 的线路，先按生产者的契约核对 reveal（climbing-grip-contact）
 与图层集（climbing-explain-render）——只读它们的 contracts/，不 import——再把它的保留区间按
 接触窗切成不短于 0.4 s 的子段（<线路id>_c01_w01…），每枚牌按时间线段铺成一轨 progress-badges；
 线路章不拆，进度条照旧按线路章铺；钩子不切也不铺。这条线路的 color 必须等于 reveal 被选中
 颜色簇的 hex（events[].color_hex 里出现最多的那个，不区分大小写），不一致按清单不合规退出；
 推导出的 hex 与簇名写进 plan 的 notes（装配不读）。
+
+箭头 / 力量流动标注：清单里声明 hud.annotations 的线路，先按 climbing-explain-render 的契约核对叠加图层
+计划与生成它的抱石标注清单（只读 contracts/，不 import）——计划说的是这条线路、它的源是这条线路
+cuts 所用的派生主片、窗口只画箭头 / 力量流动 / 岩点高亮（技术卡与原理条拒绝）、不超过 6 条、每条不短于
+1.2 s、每窗的 hud_image 是全画布 PNG。再把它的保留区间按标注窗的 t0/t1（与牌的边界取并集）切成不短于
+0.4 s 的子段（<线路id>_c01_a01…；同时有牌仍用 _w），每窗的 hud_image 按时间线段铺成一轨 annotations
+（片段 id 是 annotation_<时间线段 id>，在 progress-badges 之下）；钩子不切也不铺。
 
 退出码：0 写出 plan；1 清单不合规（逐条列出，什么都不写）；2 清单或上游产物读不了。
 """
@@ -57,6 +70,15 @@ BAR_LAYERS = ("bar-base", "bar-cum", "bar-fill", "bar-chip")
 BADGE_TRACK = "progress-badges"
 BADGE_CLIP_PREFIX = "badge_"
 MIN_SUB_SECONDS = 0.4
+# 箭头 / 力量流动标注：一轨 annotations，每窗的 hud_image 按子段铺设（segment）；片段 id 是
+# annotation_<时间线段 id>。每条线路不超过 6 条标注，每条不短于 1.2 s（观众来得及看清发力方向）。
+ANNOTATION_TRACK = "annotations"
+ANNOTATION_CLIP_PREFIX = "annotation_"
+MAX_ANNOTATIONS = 6
+MIN_ANNOTATION_SECONDS = 1.2
+OCCLUSION_AUDIT = "occlusion_audit.json"
+DERIVED_HINT = ("——重跑 climbing-explain-render 的 climber_occlusion.py main，"
+                "让 media.json、main.mp4 与 occlusion_audit.json 一起出")
 
 
 def resolve(path, project) -> Path:
@@ -144,11 +166,16 @@ def validate_list(collection):
             if "card" in route and source["id"] == card_id(route["id"]):
                 errors.append("sources[%d] (%s): id 留给 %s 的线路图卡静帧，换一个"
                               % (index, source["id"], route["id"]))
-    # 进度牌片段叫 badge_<时间线段 id>：线路不能叫 badge_<另一条有进度牌的线路 id>，否则 plan 里重名
+    # 进度牌片段叫 badge_<时间线段 id>、标注片段叫 annotation_<时间线段 id>：线路不能占这些前缀
+    # 加另一条有 HUD 的线路 id，否则 plan 里重名
     for index, route in enumerate(routes):
         for other in routes:
-            if "hud" in other and route["id"] == BADGE_CLIP_PREFIX + other["id"]:
+            hud = other.get("hud", {})
+            if "progress" in hud and route["id"] == BADGE_CLIP_PREFIX + other["id"]:
                 errors.append("routes[%d] (%s): id 留给 %s 的接触进度牌片段，换一个"
+                              % (index, route["id"], other["id"]))
+            if "annotations" in hud and route["id"] == ANNOTATION_CLIP_PREFIX + other["id"]:
+                errors.append("routes[%d] (%s): id 留给 %s 的箭头标注片段，换一个"
                               % (index, route["id"], other["id"]))
 
     # 保留区间引用的源必须已声明；出点必须大于入点；用到源尾之后不能再有同一源的区间
@@ -187,6 +214,10 @@ class UpstreamError(Exception):
     """上游产物没备齐：身份记录缺失或没核对通过、字幕目录里缺文件。"""
 
 
+class ListError(Exception):
+    """清单引用的产物彼此对不上（哈希、模式、语义）：清单不合规，什么都不写。"""
+
+
 def load_identity(identity):
     """读 assets/identity.json：必须是身份记录的数组（climbing-media-prep 的产物）。"""
     try:
@@ -209,34 +240,126 @@ def identity_record(records, media_path, project):
     return None
 
 
-def source_plan(collection, records, project):
-    """每个源 → (源片条目, 字幕条路径, 词级账本路径)。
+def json_document(path, where, written):
+    """sources[].media 按内容识别：是 JSON 文档就返回它（主片 Guard 的媒体描述），不是就返回 None。
 
-    身份记录存在即代表核对通过：这里原样内嵌记录里的媒体描述，不自己探测。
+    文件不存在按本地副本走身份记录（由那边报「没有身份记录」）；视频字节解码不出文本也返回 None；
+    看着是 JSON 却解析不了是上游产物读不了。
+    """
+    try:
+        raw = path.read_bytes()
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise UpstreamError("%s: %s 读不了：%s" % (where, written, exc))
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    if not text.lstrip().startswith(("{", "[")):
+        return None
+    try:
+        return json.loads(text)
+    except ValueError as exc:
+        raise UpstreamError("%s: %s 是 JSON 文档却读不了：%s——它是主片 Guard 的派生媒体描述%s"
+                            % (where, written, exc, DERIVED_HINT))
+
+
+def derived_media(descriptor_path, descriptor, where, project):
+    """主片 Guard 的媒体描述 → 说明行（空表即合格）；计划里原样内嵌这份描述。
+
+    按 climbing-media-prep 的契约查形状；描述所指的派生主片必须存在且 sha256 与描述一致；
+    同一目录的 occlusion_audit.json 按 climbing-explain-render 的契约查形状，再核对它是主片模式的
+    实测审计：mode 为 main、passed 为 true、decode.complete 为 true、video_sha256 等于实际字节
+    （ADR 0006：ready 必须来自实测审计）。读不了抛 UpstreamError；对不上是清单不合规。
+    """
+    media_schema = producer_schema(*MEDIA_CONTRACT[:2], where)
+    problems = product_errors(descriptor, media_schema, media_schema, where,
+                              "派生媒体描述", descriptor_path.name, MEDIA_CONTRACT[1])
+    if problems:
+        return problems
+    media_path = resolve(descriptor["path"], project)
+    if not media_path.is_file():
+        raise UpstreamError("%s: 派生媒体描述 %s 所指的派生主片不存在：%s%s"
+                            % (where, descriptor_path.name, descriptor["path"], DERIVED_HINT))
+    actual = sha256_file(media_path)
+    if descriptor["sha256"] != actual:
+        problems.append("%s: 派生主片 %s 的 sha256 与媒体描述 %s 不一致（描述 %s，实际 %s）"
+                        "——派生主片重出过就重出描述与审计%s"
+                        % (where, media_path, descriptor_path.name, descriptor["sha256"],
+                           actual, DERIVED_HINT))
+    audit_path = descriptor_path.parent / OCCLUSION_AUDIT
+    if not audit_path.is_file():
+        raise UpstreamError("%s: 派生媒体描述 %s 旁边没有遮挡审计 %s%s"
+                            % (where, descriptor_path.name, OCCLUSION_AUDIT, DERIVED_HINT))
+    try:
+        audit = json.loads(audit_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise UpstreamError("%s: 遮挡审计 %s 读不了：%s%s" % (where, audit_path, exc, DERIVED_HINT))
+    if not isinstance(audit, dict):
+        raise UpstreamError("%s: 遮挡审计 %s 不是 JSON 对象%s"
+                            % (where, audit_path, DERIVED_HINT))
+    problems += product_errors(audit, producer_schema(*OCCLUSION_CONTRACT[:2], where), media_schema,
+                               where, "遮挡审计", OCCLUSION_AUDIT, OCCLUSION_CONTRACT[2])
+    if problems:
+        return problems
+    if audit.get("mode") != "main":
+        problems.append("%s: 遮挡审计 %s 的 mode 是 %s，不是 main——合集只收主片 Guard 的派生主片，"
+                        "难点段的审计不能拿来当源" % (where, OCCLUSION_AUDIT, audit.get("mode")))
+    if audit.get("passed") is not True:
+        problems.append("%s: 派生主片 %s 的防遮挡实测审计未通过（passed 不为 true），不能当源"
+                        % (where, media_path))
+    if (audit.get("decode") or {}).get("complete") is not True:
+        problems.append("%s: 派生主片 %s 没有完整解码记录（decode.complete 不为 true）"
+                        % (where, media_path))
+    if audit.get("video_sha256") != actual:
+        problems.append("%s: 遮挡审计 %s 的 video_sha256 与派生主片实际字节不一致（审计 %s，实际 %s）"
+                        "——审计不是这份媒体出的%s"
+                        % (where, OCCLUSION_AUDIT, audit.get("video_sha256"), actual, DERIVED_HINT))
+    return problems
+
+
+def source_plan(collection, records, project):
+    """每个源 → ((源片条目, 字幕条路径, 词级账本路径), …) 与哪些源是派生主片。
+
+    本地副本：身份记录存在即代表核对通过，这里原样内嵌记录里的媒体描述，不自己探测。
+    派生主片：sources[].media 按内容识别是主片 Guard 的媒体描述时按 derived_media 核对，计划里
+    原样内嵌这份描述——不把源片身份记录冒充派生媒体身份（ADR 0007）。
     """
     entries = []
+    derived, problems = set(), []
     for index, source in enumerate(collection["sources"]):
         where = "sources[%d] (%s)" % (index, source["id"])
-        record = identity_record(records, source["media"], project)
-        if record is None:
-            raise UpstreamError(
-                "%s: %s 没有身份记录——先用 climbing-media-prep 的 copy "
-                "把源片复制进 assets/ 并核对" % (where, source["media"]))
-        if record.get("match") is not True:
-            raise UpstreamError(
-                "%s: 身份记录没有核对通过（match 不为 true）——重做 "
-                "climbing-media-prep 的 copy" % where)
+        media_path = resolve(source["media"], project)
+        descriptor = json_document(media_path, where, source["media"])
+        if descriptor is not None:
+            problems += derived_media(media_path, descriptor, where, project)
+            media = descriptor
+            derived.add(source["id"])
+        else:
+            record = identity_record(records, source["media"], project)
+            if record is None:
+                raise UpstreamError(
+                    "%s: %s 没有身份记录——先用 climbing-media-prep 的 copy "
+                    "把源片复制进 assets/ 并核对" % (where, source["media"]))
+            if record.get("match") is not True:
+                raise UpstreamError(
+                    "%s: 身份记录没有核对通过（match 不为 true）——重做 "
+                    "climbing-media-prep 的 copy" % where)
+            media = dict(record["media"])
         subs = resolve(source["subs"], project)
         for name in (CUES_FILE, TRANSCRIPT_FILE):
             if not (subs / name).is_file():
                 raise UpstreamError(
                     "%s: 字幕目录 %s 里没有 %s——先用 climbing-transcribe 转写"
                     % (where, source["subs"], name))
-        entry = {"id": source["id"], "kind": "source", "media": dict(record["media"])}
+        entry = {"id": source["id"], "kind": "source", "media": media}
         if "fit" in source:
             entry["fit"] = source["fit"]            # 横屏源填满画布：原样透传，装配写片段变换
         entries.append((entry, str(subs / CUES_FILE), str(subs / TRANSCRIPT_FILE)))
-    return entries
+    if problems:
+        raise ListError("\n".join(problems))
+    return entries, derived
 
 
 def sha256_file(path) -> str:
@@ -251,10 +374,21 @@ def card_id(route_id):
     return CARD_ID_PREFIX + route_id
 
 
+def sub_suffix(route):
+    """有子段的线路的子段后缀：进度牌 _w、只有箭头标注 _a；不切子段的线路返回 None。"""
+    hud = route.get("hud", {})
+    if "progress" in hud:
+        return "w"
+    if "annotations" in hud:
+        return "a"
+    return None
+
+
 def cut_head_id(route, cut_index):
-    """这一刀第一段时间线段的 id：有进度牌的线路切成子段，从 _w01 数起；否则整刀一段。"""
+    """这一刀第一段时间线段的 id：切成子段的线路从 _w01 / _a01 数起；否则整刀一段。"""
     segment_id = "%s_c%02d" % (route["id"], cut_index)
-    return segment_id + "_w01" if "hud" in route else segment_id
+    suffix = sub_suffix(route)
+    return "%s_%s01" % (segment_id, suffix) if suffix else segment_id
 
 
 def route_cards(collection, project):
@@ -312,6 +446,9 @@ REVEAL_PRODUCT = ("climbing-grip-contact", "reveal.schema.json", "climbing_revea
 BADGES_PRODUCT = ("climbing-explain-render", "progress_badges.schema.json",
                   "climbing_progress_badges_v1")
 MEDIA_CONTRACT = ("climbing-media-prep", "media_description.schema.json")
+# 派生主片的遮挡审计也归 climbing-explain-render：主片 Guard 的实测证据（ADR 0006）
+OCCLUSION_CONTRACT = ("climbing-explain-render", "occlusion_audit.schema.json",
+                      "climbing_occlusion_audit_v1")
 REVEAL_HINT = ("先用 climbing-grip-contact 的 reveal 出这条线路的 reveal.json"
                "（holds/reveal.json）")
 BADGES_HINT = ("先用 climbing-explain-render 的 readline_still.py progress-badges 出这条线路"
@@ -505,7 +642,7 @@ def hud_progress(collection, entries, project):
     不合格的逐条列出，什么都不写；没有线路声明时不读任何文件。
     """
     declared = [(index, route) for index, route in enumerate(collection["routes"])
-                if "hud" in route]
+                if "progress" in route.get("hud", {})]
     if not declared:
         return {}
     first = "routes[%d] (%s).hud.progress" % (declared[0][0], declared[0][1]["id"])
@@ -521,6 +658,199 @@ def hud_progress(collection, entries, project):
     if errors:
         raise UpstreamError("\n".join(errors))
     return hud
+
+
+# ---------------------------------------------------------------- 箭头 / 力量流动标注
+
+# 标注的两份产物都归 climbing-explain-render（ADR 0007）：叠加图层计划是标注引擎的输出，抱石标注清单是
+# 生成它的声明——计划只带标注 id，要靠清单才知道每个窗口画的是哪一类。
+OVERLAY_PRODUCT = ("climbing-explain-render", "overlay_plan.schema.json",
+                   "climbing_boulder_overlay_plan_v1")
+DECLARATION_PRODUCT = ("climbing-explain-render", "annotations.schema.json",
+                       "climbing_boulder_annotations_v1")
+ANNOTATION_HINT = ("——先用 climbing-explain-render 的 align_narration.py 对齐抱石标注清单，"
+                   "再用 annotate.py 出叠加图层计划，交给 climber_occlusion.py main 出派生主片")
+# 合集只收箭头、力量流动（facing / tension / flow / contact）与岩点高亮；技术卡与原理条是抱石讲解的深度
+FLOW_GROUPS = ("facing", "tension", "flow", "contact", "principle")
+DECLARATION_GROUPS = ("prompts", "highlights", "arrows") + FLOW_GROUPS
+REFUSED_GROUPS = {"prompts": "技术卡", "principle": "原理条"}
+HUD_IMAGE_SIZE = (1080, 1920)   # 标注窗口的 HUD 图层：全画布透明 PNG，靠恒等变换落位
+
+
+def declaration_index(declaration):
+    """抱石标注清单 → {标注 id: (组, 条目)}。id 规则与标注引擎相同：条目自带的 id，没有就用 <组>_<序号>；
+    撞名时后到的加 <组>: 前缀。"""
+    flow = declaration.get("flow") or {}
+    index, used = {}, set()
+    for group in DECLARATION_GROUPS:
+        items = flow.get(group, []) if group in FLOW_GROUPS else declaration.get(group, [])
+        for position, item in enumerate(items):
+            uid = item.get("id") or "%s_%d" % (group, position)
+            if uid in used:
+                uid = "%s:%s" % (group, uid)
+            used.add(uid)
+            index[uid] = (group, item)
+    return index
+
+
+def annotation_errors(route, plan, declaration, derived, where):
+    """叠加图层计划与这条线路、抱石标注清单对不上的地方 → (说明行, 窗口里出现的标注 id)。
+
+    计划的 route_id 必须是这条线路的 id；src 与每窗的 src 必须是这条线路 cuts 所用的源，而这些源必须是
+    派生主片——墙面层由主片 Guard 烘进派生主片，本地副本带不上。窗口引用的标注都要在清单里找得到，
+    技术卡与原理条不收（点名）；标注不超过 6 条、每条不短于 1.2 s；窗口互不重叠；每窗要有 hud_image。
+    """
+    problems = []
+    if plan["route_id"] != route["id"]:
+        problems.append("%s: 叠加图层计划的 route_id 是 %s，不是这条线路的 id %s"
+                        "——抱石标注清单的 route_id 写合集里这条线路的 id，重出计划"
+                        % (where, plan["route_id"], route["id"]))
+    used = list(dict.fromkeys(cut["source"] for cut in route["cuts"]))
+    plain = [source_id for source_id in used if source_id not in derived]
+    if plain:
+        problems.append("%s: 这条线路的 cuts 取自 %s，是本地副本不是派生主片——箭头与力量流动画在墙面层，"
+                        "只有主片 Guard 的派生主片带得上；先把这份源交给 climber_occlusion.py main，"
+                        "sources 里的 media 改指它的 media.json" % (where, "、".join(plain)))
+    clips = plan["clips"]
+    for label, src in [("src", plan["src"])] + [
+            ("clips[%d] (%s) 的 src" % (position, clip["id"]), clip["src"])
+            for position, clip in enumerate(clips)]:
+        if src not in used:
+            problems.append("%s: 叠加图层计划的 %s 是 %s，不是这条线路 cuts 所用的源（%s）"
+                            "——抱石标注清单的 src 写合集里这份源的 id"
+                            % (where, label, src, "、".join(used)))
+    index = declaration_index(declaration)
+    referenced = {}
+    for position, clip in enumerate(clips):
+        if "hud_image" not in clip:
+            problems.append("%s: clips[%d] (%s) 只有旧的单层 image，没有 hud_image"
+                            "——用 annotate.py 重出分层计划，再交主片 Guard" % (where, position, clip["id"]))
+        for uid in clip["annotation_ids"]:
+            if uid not in index:
+                problems.append("%s: clips[%d] (%s) 画的标注 %s 在抱石标注清单里找不到"
+                                "——计划不是这份清单出的，用同一份清单重跑 annotate.py"
+                                % (where, position, clip["id"], uid))
+            else:
+                referenced.setdefault(uid, index[uid])
+    for uid, (group, item) in referenced.items():
+        if group in REFUSED_GROUPS:
+            problems.append("%s: 标注 %s 是%s——合集不做技术卡与原理条（那是抱石讲解的深度），"
+                            "从抱石标注清单里删掉它再重出叠加图层计划"
+                            % (where, uid, REFUSED_GROUPS[group]))
+        if "t0" not in item or "t1" not in item:
+            problems.append("%s: 抱石标注清单里的 %s 没有 t0/t1——declaration 要用 align_narration.py "
+                            "对齐后的清单（annotations.aligned.json）" % (where, uid))
+        elif float(item["t1"]) - float(item["t0"]) < MIN_ANNOTATION_SECONDS - 1e-9:
+            problems.append("%s: 标注 %s 的窗口 %.2f–%.2f s 只有 %.2f s，不足 %.1f s"
+                            "——拉长它的起止再重出计划"
+                            % (where, uid, item["t0"], item["t1"],
+                               float(item["t1"]) - float(item["t0"]), MIN_ANNOTATION_SECONDS))
+    kept = [uid for uid, (group, _item) in referenced.items() if group not in REFUSED_GROUPS]
+    if len(kept) > MAX_ANNOTATIONS:
+        problems.append("%s: 这条线路有 %d 条标注（%s），超过 %d 条——挑关键动作留下，"
+                        "其余从抱石标注清单里删掉"
+                        % (where, len(kept), "、".join(kept), MAX_ANNOTATIONS))
+    ordered = sorted(clips, key=lambda clip: clip["t0"])
+    for earlier, later in zip(ordered, ordered[1:]):
+        if later["t0"] < earlier["t1"] - 1e-9:
+            problems.append("%s: 标注窗 %s（%.2f–%.2f s）与 %s（%.2f–%.2f s）重叠"
+                            "——同一时刻只能铺一张 HUD"
+                            % (where, earlier["id"], earlier["t0"], earlier["t1"],
+                               later["id"], later["t0"], later["t1"]))
+    return problems, kept
+
+
+def hud_image_errors(plan, project, where, read_errors):
+    """每窗的 hud_image：存在、读得了（否则记进 read_errors）、是全画布 1080×1920 的 PNG、
+    与计划记录的尺寸和 sha256 一致（否则返回说明行）。"""
+    try:
+        from PIL import Image
+    except ImportError as exc:
+        raise UpstreamError("校验标注窗口需要 Pillow：%s" % exc)
+    problems = []
+    for position, clip in enumerate(plan["clips"]):
+        if "hud_image" not in clip:
+            continue
+        image = clip["hud_image"]
+        label = "clips[%d] (%s) 的 hud_image %s" % (position, clip["id"], image["path"])
+        path = resolve(image["path"], project)
+        if not path.is_file():
+            read_errors.append("%s: %s 不存在——计划重出过就重出，别挪动或改名" % (where, label))
+            continue
+        try:
+            with Image.open(path) as opened:
+                image_format, size = opened.format, opened.size
+        except OSError as exc:
+            read_errors.append("%s: %s 读不了，不是一张能打开的图片（%s）" % (where, label, exc))
+            continue
+        if image_format != "PNG" or size != HUD_IMAGE_SIZE:
+            problems.append("%s: %s 是 %s %d×%d，必须是全画布 1080×1920 的透明 PNG——重出叠加图层计划"
+                            % (where, label, image_format, size[0], size[1]))
+        elif (image["width"], image["height"]) != size:
+            problems.append("%s: %s 在计划里记的是 %d×%d，文件实为 %d×%d——重出计划，让计划与图一致"
+                            % (where, label, image["width"], image["height"], size[0], size[1]))
+        elif sha256_file(path) != str(image["sha256"]).lower():
+            problems.append("%s: %s 的 sha256 与叠加图层计划记录的不符——图重出过就重出计划"
+                            % (where, label))
+    return problems
+
+
+def route_annotations(index, route, derived, schemas, project):
+    """一条线路的 hud.annotations → (依据, 读不了的错误, 对不上的错误)；有错时第一项是 None。"""
+    where = "routes[%d] (%s).hud.annotations" % (index, route["id"])
+    declared = route["hud"]["annotations"]
+    read_errors, problems = [], []
+    plan_path = resolve(declared["overlay_plan"], project)
+    declaration_path = resolve(declared["declaration"], project)
+    plan = load_product(plan_path, "叠加图层计划", declared["overlay_plan"], where, ANNOTATION_HINT, read_errors)
+    declaration = load_product(declaration_path, "抱石标注清单", declared["declaration"], where,
+                               ANNOTATION_HINT, read_errors)
+    if read_errors:
+        return None, read_errors, []
+    overlay_schema, declaration_schema = schemas
+    problems += product_errors(plan, overlay_schema, overlay_schema, where, "叠加图层计划",
+                               declared["overlay_plan"], OVERLAY_PRODUCT[2])
+    problems += product_errors(declaration, declaration_schema, declaration_schema, where, "抱石标注清单",
+                               declared["declaration"], DECLARATION_PRODUCT[2])
+    if problems:
+        return None, [], problems
+    problems, kept = annotation_errors(route, plan, declaration, derived, where)
+    if problems:
+        return None, [], problems
+    problems += hud_image_errors(plan, project, where, read_errors)
+    if read_errors or problems:
+        return None, read_errors, problems
+    return {"where": where, "plan": plan, "source": plan["src"], "kept": kept,
+            "overlay_plan_path": str(plan_path), "declaration_path": str(declaration_path)}, [], []
+
+
+def hud_annotations(collection, derived, project):
+    """每条声明了 hud.annotations 的线路 → {线路 id: {where, plan, source, kept, 两份产物的路径}}。
+
+    叠加图层计划与抱石标注清单各按 climbing-explain-render 的契约查形状，再核对计划说的是这条线路、
+    它的源是这条线路 cuts 所用的派生主片，窗口只画箭头、力量流动与岩点高亮、不超过 6 条、每条不短于
+    1.2 s，每窗的 hud_image 是全画布 PNG 且与记录一致。读不了的逐条列出（退出码 2），对不上是清单
+    不合规（退出码 1）；都不写 plan。没有线路声明时不读任何文件。
+    """
+    declared = [(index, route) for index, route in enumerate(collection["routes"])
+                if "annotations" in route.get("hud", {})]
+    if not declared:
+        return {}
+    first = "routes[%d] (%s).hud.annotations" % (declared[0][0], declared[0][1]["id"])
+    schemas = tuple(producer_schema(*product[:2], first)
+                    for product in (OVERLAY_PRODUCT, DECLARATION_PRODUCT))
+    annotations, read_errors, problems = {}, [], []
+    for index, route in declared:
+        found, unreadable, mismatches = route_annotations(index, route, derived, schemas, project)
+        read_errors += unreadable
+        problems += mismatches
+        if found is not None:
+            annotations[route["id"]] = found
+    if read_errors:
+        raise UpstreamError("\n".join(read_errors + problems))
+    if problems:
+        raise ListError("\n".join(problems))
+    return annotations
 
 
 def shown_events(reveal, badges, where, notes):
@@ -543,21 +873,28 @@ def shown_events(reveal, badges, where, notes):
     return shown
 
 
-def cut_pieces(start, end, shown):
-    """一刀内的子段 [入点, 各显示事件的首次接触, …, 出点)，每段配显示窗盖住它的那张牌（没有就 None）。"""
-    bounds = [start] + [event["t"] for event in shown if start < event["t"] < end] + [end]
+def cut_pieces(start, end, shown, clips):
+    """一刀内的子段 [入点, 各显示事件的首次接触时刻与各标注窗的 t0 / t1（取并集）, …, 出点)，
+    每段配显示窗盖住它的那张牌与标注窗盖住它的那一张 HUD（没有就 None）。"""
+    bounds = {start, end}
+    bounds.update(event["t"] for event in shown if start < event["t"] < end)
+    bounds.update(t for clip in clips for t in (clip["t0"], clip["t1"]) if start < t < end)
+    bounds = sorted(bounds)
     pieces = []
     for piece_start, piece_end in zip(bounds, bounds[1:]):
         covering = [event for event in shown if event["t"] <= piece_start]
-        pieces.append([piece_start, piece_end, covering[-1] if covering else None])
+        hit = [clip for clip in clips if clip["t0"] <= piece_start < clip["t1"]]
+        pieces.append([piece_start, piece_end, covering[-1] if covering else None,
+                       hit[0] if hit else None])
     return pieces
 
 
-def merge_short(pieces, where, cut_index, notes):
-    """不足 MIN_SUB_SECONDS 的子段不单独成段（装配器不收）：并入前一段——前一张牌铺到它的末尾；
-    它是这一刀的第一段时并入后一段——后一张牌从入点铺起。"""
+def merge_short(pieces, where, cut_index, notes, annotation_where=None):
+    """不足 MIN_SUB_SECONDS 的子段不单独成段（装配器不收）：并入前一段——前一张牌 / 前一个标注窗铺到它的末尾；
+    它是这一刀的第一段时并入后一段——后一张牌 / 后一个标注窗从入点铺起。牌的提示用 where，标注窗的用
+    annotation_where（没有标注的线路不传）。"""
     merged, lead = [], None
-    for start, end, badge in pieces:
+    for start, end, badge, clip in pieces:
         piece_start = start
         if lead is not None:
             start = lead[0]
@@ -566,48 +903,69 @@ def merge_short(pieces, where, cut_index, notes):
                              "order %d 从入点 %.2f 铺起"
                              % (where, cut_index, badge["order"], piece_start - start,
                                 MIN_SUB_SECONDS, badge["order"], start))
+            if clip is not None:
+                notes.append("annotations: %s cuts[%d] 入点到标注窗 %s 只有 %.2f s，不足 %.1f s，"
+                             "%s 从入点 %.2f 铺起"
+                             % (annotation_where, cut_index, clip["id"], piece_start - start,
+                                MIN_SUB_SECONDS, clip["id"], start))
             lead = None
         if end - start < MIN_SUB_SECONDS - 1e-9:
             if merged:
-                if badge is not None:
+                # 零头上的牌与前一段是同一张（边界来自标注窗）时它并没被丢掉，不用报
+                if badge is not None and badge is not merged[-1][2]:
                     notes.append("progress: %s cuts[%d] 里 order %d 只剩 %.2f s，不足 %.1f s，"
                                  "这一刀不显示它，前一张牌铺到 %.2f"
                                  % (where, cut_index, badge["order"], end - start,
                                     MIN_SUB_SECONDS, end))
+                if clip is not None:
+                    notes.append("annotations: %s cuts[%d] 里标注窗 %s 只剩 %.2f s，不足 %.1f s，"
+                                 "这一刀不铺它"
+                                 % (annotation_where, cut_index, clip["id"], end - start, MIN_SUB_SECONDS))
+                elif merged[-1][3] is not None:
+                    notes.append("annotations: %s cuts[%d] 标注窗 %s 之后只剩 %.2f s，不足 %.1f s，"
+                                 "%s 铺到 %.2f"
+                                 % (annotation_where, cut_index, merged[-1][3]["id"], end - start,
+                                    MIN_SUB_SECONDS, merged[-1][3]["id"], end))
                 merged[-1][1] = end
             else:
-                lead = [start, end, badge]
+                lead = [start, end, badge, clip]
             continue
-        merged.append([start, end, badge])
+        merged.append([start, end, badge, clip])
     if lead is not None:
         merged.append(lead)      # 整刀都不足最小长度：是保留区间自己的事，留给审计去报
     return merged
 
 
-def split_routes(collection, hud, entries):
-    """声明了 hud.progress 的线路 → ({线路 id: [(时间线段 id, cut, in, out, 牌), ...]}, 提示)。
+def split_routes(collection, hud, annotations, entries):
+    """声明了 hud.progress 或 hud.annotations 的线路 → ({线路 id: [(时间线段 id, cut, in, out, 牌, 标注窗), ...]}, 提示)。
 
-    只切攀爬源（图层集的媒体）上的那一刀，别的源上的刀原样一段；用到源尾的刀，末段的 out
-    仍是 null。时间线段 id 是 <线路id>_c<刀序号>_w<子段序号>，没有牌的子段也照此编号。
+    牌的显示窗与标注窗的边界取并集，切成同一批子段——两条轨绑的是同一批子段。只切攀爬源
+    （图层集的媒体）与标注所在源上的那一刀，别的源上的刀原样一段；用到源尾的刀，末段的 out 仍是 null。
+    时间线段 id 是 <线路id>_c<刀序号>_<w|a><子段序号>（有进度牌用 w，只有标注用 a），没有牌也没有
+    标注窗的子段也照此编号。
     """
     media_of = {entry[0]["id"]: entry[0]["media"] for entry in entries}
     pieces_of, notes = {}, []
     for route in collection["routes"]:
-        progress = hud.get(route["id"])
-        if progress is None:
+        progress, marked = hud.get(route["id"]), annotations.get(route["id"])
+        if progress is None and marked is None:
             continue
-        shown = shown_events(progress["reveal"], progress["badges"], progress["where"], notes)
-        duration = float(media_of[progress["source"]]["duration"])
+        where = progress["where"] if progress else marked["where"]
+        shown = (shown_events(progress["reveal"], progress["badges"], progress["where"], notes)
+                 if progress else [])
+        windows = marked["plan"]["clips"] if marked else []
+        suffix = sub_suffix(route)
         pieces = []
         for cut_index, cut in enumerate(route["cuts"], 1):
-            end = duration if cut["out"] is None else cut["out"]
-            parts = (cut_pieces(cut["in"], end, shown)
-                     if cut["source"] == progress["source"] else [[cut["in"], end, None]])
-            parts = merge_short(parts, progress["where"], cut_index - 1, notes)
-            for part_index, (start, stop, badge) in enumerate(parts, 1):
-                pieces.append(("%s_c%02d_w%02d" % (route["id"], cut_index, part_index), cut,
+            end = float(media_of[cut["source"]]["duration"]) if cut["out"] is None else cut["out"]
+            parts = cut_pieces(cut["in"], end,
+                               shown if progress and cut["source"] == progress["source"] else [],
+                               [clip for clip in windows if clip["src"] == cut["source"]])
+            parts = merge_short(parts, where, cut_index - 1, notes, marked["where"] if marked else None)
+            for part_index, (start, stop, badge, clip) in enumerate(parts, 1):
+                pieces.append(("%s_c%02d_%s%02d" % (route["id"], cut_index, suffix, part_index), cut,
                                start, None if cut["out"] is None and part_index == len(parts)
-                               else stop, badge))
+                               else stop, badge, clip))
         pieces_of[route["id"]] = pieces
     return pieces_of, notes
 
@@ -650,14 +1008,27 @@ def colour_errors(collection, colours):
 
 
 def progress_notes(progress):
-    """plan.notes：每条有进度牌的线路记下推导出的颜色与两份产物（路径、sha256）；装配不读，只给人追溯。"""
-    noted = {}
-    for route_id, found in progress["hud"].items():
-        noted[route_id] = dict(
-            progress["colours"][route_id], source=found["source"],
-            reveal=found["reveal_path"], reveal_sha256=sha256_file(found["reveal_path"]),
-            badges=found["badges_path"], badges_sha256=sha256_file(found["badges_path"]))
-    return {"progress": noted}
+    """plan.notes：每条有进度牌的线路记下推导出的颜色与两份产物（路径、sha256），每条有标注的线路记下
+    叠加图层计划与抱石标注清单（路径、sha256）、窗口里出现的标注；装配不读，只给人追溯。"""
+    notes = {}
+    if progress["hud"]:
+        notes["progress"] = {}
+        for route_id, found in progress["hud"].items():
+            notes["progress"][route_id] = dict(
+                progress["colours"][route_id], source=found["source"],
+                reveal=found["reveal_path"], reveal_sha256=sha256_file(found["reveal_path"]),
+                badges=found["badges_path"], badges_sha256=sha256_file(found["badges_path"]))
+    if progress["annotations"]:
+        notes["annotations"] = {}
+        for route_id, found in progress["annotations"].items():
+            notes["annotations"][route_id] = {
+                "source": found["source"], "annotations": list(found["kept"]),
+                "clips": len(found["plan"]["clips"]),
+                "overlay_plan": found["overlay_plan_path"],
+                "overlay_plan_sha256": sha256_file(found["overlay_plan_path"]),
+                "declaration": found["declaration_path"],
+                "declaration_sha256": sha256_file(found["declaration_path"])}
+    return notes
 
 
 def load_words(path, where):
@@ -774,17 +1145,19 @@ def assemble(collection, entries, title=None, cards=None, progress=None):
 
     title 是片头标题卡的静帧源与停留秒数（{"media", "duration"}）：给了就在钩子之后、
     线路之前插一段 role=title。cards 是各线路的线路图卡（route_cards 的返回）：声明了
-    的线路章首先铺一段静帧 role=card，再接它的保留区间。progress 是有进度牌的线路的拼装依据
-    （main 里由 split_routes、hud_progress、route_colours 凑成）：声明了 hud.progress 的线路
-    每个保留区间按接触窗切成子段，每枚牌按时间线段铺成一轨 progress-badges（片段 id 是
-    badge_<时间线段 id>），notes 记下推导出的颜色与产物。章节卡的叠加图层不在这里加（见 add_overlays）。
+    的线路章首先铺一段静帧 role=card，再接它的保留区间。progress 是有子段的线路的拼装依据
+    （main 里由 split_routes、hud_progress、hud_annotations、route_colours 凑成）：声明了 hud.progress
+    或 hud.annotations 的线路每个保留区间按接触窗与标注窗切成子段，每枚牌按时间线段铺成一轨
+    progress-badges（片段 id 是 badge_<时间线段 id>），每张标注 HUD 铺成一轨 annotations
+    （片段 id 是 annotation_<时间线段 id>，在进度牌之下），notes 记下推导出的颜色与产物。
+    章节卡的叠加图层不在这里加（见 add_overlays）。
     """
     sources = [entry[0] for entry in entries]
     # 字幕条与词级账本：每个源各一份，时间是该源自己的本地时间
     captions = [{"src": entry[0]["id"], "file": entry[1]} for entry in entries]
     breaths = {entry[0]["id"]: entry[2] for entry in entries}
 
-    segments, chapters, badge_clips = [], [], []
+    segments, chapters, badge_clips, annotation_clips = [], [], [], []
     opening = collection.get("opening")
     opening_ids = []
     for index, hook in enumerate(opening.get("hooks", []) if opening else [], 1):
@@ -813,10 +1186,13 @@ def assemble(collection, entries, title=None, cards=None, progress=None):
             ids.append(still_id)
         pieces = (progress or {}).get("pieces", {}).get(route["id"])
         if pieces is not None:
-            for segment_id, cut, start, end, badge in pieces:
+            for segment_id, cut, start, end, badge, clip in pieces:
                 segments.append({"id": segment_id, "src": cut["source"],
                                  "in": start, "out": end, "role": "main"})
                 ids.append(segment_id)
+                if clip is not None:
+                    annotation_clips.append({"id": ANNOTATION_CLIP_PREFIX + segment_id,
+                                             "segment": segment_id, "image": dict(clip["hud_image"])})
                 if badge is not None:
                     badge_clips.append({"id": BADGE_CLIP_PREFIX + segment_id,
                                         "segment": segment_id, "image": badge["image"]})
@@ -836,8 +1212,13 @@ def assemble(collection, entries, title=None, cards=None, progress=None):
             "captions": captions, "breaths": breaths}
     if "series" in collection:
         plan["series"] = collection["series"]
+    overlays = []
+    if annotation_clips:
+        overlays.append({"name": ANNOTATION_TRACK, "clips": annotation_clips})
     if badge_clips:
-        plan["overlays"] = [{"name": BADGE_TRACK, "clips": badge_clips}]
+        overlays.append({"name": BADGE_TRACK, "clips": badge_clips})
+    if overlays:
+        plan["overlays"] = overlays
     if progress is not None:
         plan["notes"] = progress_notes(progress)
     return plan
@@ -932,14 +1313,20 @@ def main(argv=None):
         args.project if args.project is not None else default_project(args.list))))
     try:
         records = load_identity(project / "assets" / "identity.json")
-        entries = source_plan(collection, records, project)
+        entries, derived = source_plan(collection, records, project)
         cards = route_cards(collection, project)
         hud = hud_progress(collection, entries, project)
+        annotations = hud_annotations(collection, derived, project)
         snaps, notes = presnap(collection, entries, cards)
-        pieces, badge_notes = split_routes(collection, hud, entries)
+        pieces, badge_notes = split_routes(collection, hud, annotations, entries)
     except UpstreamError as exc:
         print(exc)
         return 2
+    except ListError as exc:
+        for line in str(exc).splitlines():
+            print(line)
+        print("合集清单不合规，未写计划")
+        return 1
     colours, colour_notes = route_colours(hud)
     notes = notes + badge_notes + colour_notes
     problems = colour_errors(collection, colours)
@@ -948,7 +1335,8 @@ def main(argv=None):
             print(problem)
         print("合集清单不合规，未写计划")
         return 1
-    progress = None if not hud else {"pieces": pieces, "hud": hud, "colours": colours}
+    progress = (None if not hud and not annotations
+                else {"pieces": pieces, "hud": hud, "colours": colours, "annotations": annotations})
 
     plan = assemble(collection, entries, cards=cards, progress=progress)
     if args.cards:

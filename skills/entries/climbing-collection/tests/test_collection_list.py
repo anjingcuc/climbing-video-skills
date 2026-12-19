@@ -93,7 +93,7 @@ class CollectionListSchemaTests(unittest.TestCase):
         self.assertEqual(self.errors_of(doc), [])
 
     def test_progress_badges_need_both_products_and_nothing_else(self):
-        """hud 只认 progress；progress 里 reveal 与 badges 缺一不可，也不收别的键。"""
+        """hud 只认 progress 与 annotations；progress 里 reveal 与 badges 缺一不可，也不收别的键。"""
         defects = {
             "进度牌缺 reveal": (["routes", 0, "hud"], {"progress": {"badges": "hud/badges/progress_badges.json"}}),
             "进度牌缺图层集": (["routes", 0, "hud"], {"progress": {"reveal": "holds/reveal.json"}}),
@@ -115,6 +115,36 @@ class CollectionListSchemaTests(unittest.TestCase):
                 self.assertTrue(self.errors_of(doc), "写坏之后仍被放行：%s" % name)
         # 没有声明 hud.progress 的线路照旧合规：这是向后兼容的可选字段
         self.assertEqual(self.errors_of(valid_list()), [])
+
+    def test_list_with_annotations_is_valid(self):
+        """箭头 / 力量流动标注是每条线路可选的 hud.annotations：叠加图层计划与生成它的抱石标注清单的
+        项目内路径，两者都要写；可以单独声明，也可以与接触进度牌并存。"""
+        doc = valid_list()
+        doc["routes"][0]["hud"] = {"annotations": {
+            "overlay_plan": "derived/main/overlay_plan.json",
+            "declaration": "draft/annotations.aligned.json"}}
+        self.assertEqual(self.errors_of(doc), [])
+        doc["routes"][0]["hud"]["progress"] = {
+            "reveal": "holds/reveal.json", "badges": "hud/badges/progress_badges.json"}
+        self.assertEqual(self.errors_of(doc), [])
+
+    def test_annotations_need_both_products_and_nothing_else(self):
+        """hud.annotations 里 overlay_plan 与 declaration 缺一不可，也不收别的键；hud 仍不能为空。"""
+        both = {"overlay_plan": "derived/main/overlay_plan.json",
+                "declaration": "draft/annotations.aligned.json"}
+        defects = {
+            "标注缺叠加图层计划": (["routes", 0, "hud"], {"annotations": {"declaration": "draft/annotations.aligned.json"}}),
+            "标注缺抱石标注清单": (["routes", 0, "hud"], {"annotations": {"overlay_plan": "derived/main/overlay_plan.json"}}),
+            "标注多出键": (["routes", 0, "hud"], {"annotations": dict(both, hud_offset_y=96)}),
+            "叠加图层计划路径为空串": (["routes", 0, "hud"],
+                                    {"annotations": dict(both, overlay_plan="")}),
+            "只有标注的 hud 为空": (["routes", 0, "hud"], {"annotations": {}}),
+        }
+        for name, (path, value) in defects.items():
+            with self.subTest(defect=name):
+                doc = copy.deepcopy(valid_list())
+                set_path(doc, path, value)
+                self.assertTrue(self.errors_of(doc), "写坏之后仍被放行：%s" % name)
 
 
 if __name__ == "__main__":
