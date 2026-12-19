@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "climbing-collection/contracts/collection_list.schema.json",
   "title": "collection_list_v1",
-  "description": "合集清单：把一批线路讲解视频排成合集的输入——有序的线路（可选每条的线路图卡与接触进度牌 hud.progress）、每条的源片副本与字幕目录、保留区间，可选的开场（钩子与片头标题卡）。由智能体按本 schema 写进项目目录的 draft/collection.json，本入口的 build_plan.py 读它写章节计划；别的技能不读。字段含义与 schema 表达不了的规则（引用、保留区间的顺序、图卡尺寸、颜色与 reveal 簇一致、进度牌子段）见 climbing-collection 的 references/collection-notes.md。",
+  "description": "合集清单：把一批线路讲解视频排成合集的输入——有序的线路（可选每条的线路图卡、接触进度牌 hud.progress 与箭头 / 力量流动标注 hud.annotations）、每条的源片（本地副本或主片 Guard 的派生主片）与字幕目录、保留区间，可选的开场（钩子与片头标题卡）。由智能体按本 schema 写进项目目录的 draft/collection.json，本入口的 build_plan.py 读它写章节计划；别的技能不读。字段含义与 schema 表达不了的规则（引用、保留区间的顺序、图卡尺寸、颜色与 reveal 簇一致、派生主片核对、子段）见 climbing-collection 的 references/collection-notes.md。",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "collection_id", "sources", "routes"],
@@ -23,7 +23,7 @@
     "sources": {
       "type": "array",
       "minItems": 1,
-      "description": "用到的源片：每条线路的本地副本（项目 assets/ 里经源片准备核对过的那份）与它的字幕目录。",
+      "description": "用到的源片：每条线路的本地副本（项目 assets/ 里经源片准备核对过的那份）或主片 Guard 的派生主片（按媒体描述引用），各带它的字幕目录。",
       "items": {"$ref": "#/$defs/source"}
     },
     "opening": {
@@ -74,7 +74,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["id", "media", "subs"],
-      "description": "一条源片：本地副本与它的字幕目录。",
+      "description": "一条源片：本地副本或派生主片的媒体描述，与它的字幕目录。",
       "properties": {
         "id": {
           "$ref": "#/$defs/id",
@@ -82,7 +82,7 @@
         },
         "media": {
           "$ref": "#/$defs/path",
-          "description": "本地副本的路径：assets/identity.json 里某条身份记录的 local_copy。"
+          "description": "本地副本的路径（assets/identity.json 里某条身份记录的 local_copy），或主片 Guard 派生主片的媒体描述 media.json 的路径（按内容识别，不看后缀）：后者要带最终文件 SHA-256 与同目录的 occlusion_audit.json，由 build_plan.py 核对。相对路径相对项目目录。"
         },
         "subs": {
           "$ref": "#/$defs/path",
@@ -230,21 +230,28 @@
         },
         "hud": {
           "$ref": "#/$defs/hud",
-          "description": "这条线路正片上叠的 HUD 家族及其证据路径（可选）：目前只有接触进度牌；不写则这条线路不叠 HUD，保留区间不切子段。"
+          "description": "这条线路正片上叠的 HUD 家族及其证据路径（可选）：接触进度牌与箭头 / 力量流动标注各可选；不写则这条线路不叠 HUD，保留区间不切子段。"
         }
       }
     },
     "hud": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["progress"],
-      "description": "这条线路启用的 HUD 家族：每个家族指向它的证据产物。",
+      "description": "这条线路启用的 HUD 家族：每个家族指向它的证据产物，至少启用一个。",
       "properties": {
         "progress": {
           "$ref": "#/$defs/progress",
           "description": "接触进度牌（可选）：正片上标在最新首次接触岩点旁的编号牌。"
+        },
+        "annotations": {
+          "$ref": "#/$defs/annotations",
+          "description": "箭头 / 力量流动标注（可选）：正片上叠的标注窗口 HUD 图层；墙面层已由主片 Guard 烘进这条线路的派生主片。"
         }
-      }
+      },
+      "anyOf": [
+        {"required": ["progress"]},
+        {"required": ["annotations"]}
+      ]
     },
     "progress": {
       "type": "object",
@@ -259,6 +266,22 @@
         "badges": {
           "$ref": "#/$defs/path",
           "description": "climbing-explain-render 的 progress_badges.json（climbing_progress_badges_v1）的路径：每个 reveal 事件一张全画布透明 PNG 与显示窗，必须与所指的 reveal 一一对应。相对路径相对项目目录。"
+        }
+      }
+    },
+    "annotations": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["overlay_plan", "declaration"],
+      "description": "箭头 / 力量流动标注：讲解段渲染的标注引擎出的叠加图层计划与生成它的抱石标注清单。只收箭头、力量流动（facing / tension / flow / contact）与岩点高亮，技术卡与原理条拒绝；每条线路不超过 6 条标注、每条不短于 1.2 s；这条线路的 cuts 只能取自派生主片。build_plan.py 按标注窗的 t0/t1 把保留区间切成不短于 0.4 s 的子段，每窗的 hud_image 铺在一轨 annotations 上，按子段绑定；钩子里不铺。",
+      "properties": {
+        "overlay_plan": {
+          "$ref": "#/$defs/path",
+          "description": "climbing-explain-render 的叠加图层计划 overlay_plan.json（climbing_boulder_overlay_plan_v1）的项目内路径：标注窗口与每窗的 hud_image；route_id 必须是这条线路的 id，src 与 clips[].src 必须是这条线路 cuts 所用的源。"
+        },
+        "declaration": {
+          "$ref": "#/$defs/path",
+          "description": "生成这份叠加图层计划的抱石标注清单（climbing_boulder_annotations_v1，align_narration.py 对齐后的 annotations.aligned.json）的项目内路径：build_plan.py 靠它认出每个窗口画的是哪类标注，并数窗口、量时长。"
         }
       }
     },

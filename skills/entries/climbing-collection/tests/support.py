@@ -311,3 +311,74 @@ def write_derived(root: Path, name="main", media=None, data=b"guarded-main" * 10
     audit_path = write_json(folder / "occlusion_audit.json", audit)
     return {"dir": folder, "media_path": media_path, "descriptor_path": descriptor_path,
             "descriptor": descriptor, "audit_path": audit_path, "audit": audit, "shape": shape}
+
+
+# ---------------------------------------------------------------- 箭头标注夹具
+
+def write_layer(folder: Path, stem: str, colour) -> dict:
+    """一张全画布透明 PNG，只有左上一个小色块不透明；返回叠加图层计划里的图片描述（path 绝对，带内容哈希的文件名）。"""
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    image = Image.new("RGBA", (1080, 1920), (0, 0, 0, 0))
+    ImageDraw.Draw(image).rectangle((60, 60, 360, 140), fill=colour)
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    data = buffer.getvalue()
+    path = folder / ("%s_%s.png" % (stem, sha256_bytes(data)[:8]))
+    path.write_bytes(data)
+    return {"path": str(path.resolve()), "sha256": sha256_bytes(data), "width": 1080, "height": 1920}
+
+
+def write_overlay_plan(root: Path, route_id: str, src: str, windows, folder="hud/annotations") -> dict:
+    """climbing-explain-render 的叠加图层计划 overlay_plan.json（climbing_boulder_overlay_plan_v1）：
+    形状照它的合规夹具——每窗 boulder_NNN，带 wall_image、hud_image 与兼容 image（Guard 输出的 image 指向 hud_image）。
+    windows 是 (t0, t1, annotation_ids[, arrows])，按时间给；写在 <root>/<folder>/，返回文档。"""
+    folder = Path(root) / folder
+    clips = []
+    for index, (t0, t1, ids, *arrows) in enumerate(windows):
+        stem = "boulder_%03d" % index
+        hud = write_layer(folder, stem + ".hud", (9, 30, 44, 255))
+        clips.append({
+            "id": stem, "src": src, "t0": t0, "t1": t1,
+            "image": dict(hud), "wall_image": write_layer(folder, stem + ".wall", (255, 154, 60, 255)),
+            "hud_image": hud, "annotation_ids": list(ids), "arrows": arrows[0] if arrows else []})
+    doc = {"schema": "climbing_boulder_overlay_plan_v1", "route_id": route_id, "src": src,
+           "clips": clips, "warnings": []}
+    write_json(folder / "overlay_plan.json", doc)
+    return doc
+
+
+# 抱石标注清单每一组的最小合规体：合集只关心组与 id，坐标与证据随意给（它不画图）。
+DECLARATION_BODIES = {
+    "prompts": lambda: {"label": "稳住"},
+    "highlights": lambda: {"holds": [[1, "target"]]},
+    "arrows": lambda: {"force": {"from_hold": 1, "vector": [120, 0]}},
+    "facing": lambda: {"hold": 3, "angle": 90, "mode": "pull", "limb": "lh", "evidence_frame": 10},
+    "tension": lambda: {"limbs": ["lh", "rf"]},
+    "flow": lambda: {},
+    "contact": lambda: {},
+    "principle": lambda: {"text": "重心贴墙", "citation": "The Climbing Bible p.10"},
+}
+
+
+def write_declaration(path: Path, route_id: str, src: str, **groups) -> dict:
+    """抱石标注清单 annotations.json（climbing_boulder_annotations_v1），按 align_narration.py 对齐后的形状：
+    每条已带源片秒 t0/t1。groups 的键是组名（prompts、highlights、arrows、facing、tension、flow、contact、
+    principle），值是 [(id, t0, t1), ...]（contact 可省 id，写 (t0, t1)）。"""
+    doc = {"schema": "climbing_boulder_annotations_v1", "route_id": route_id, "src": src,
+           "flow": {}}
+    for group, items in groups.items():
+        entries = []
+        for item in items:
+            entry = dict(DECLARATION_BODIES[group]())
+            if group == "contact" and len(item) == 2:
+                entry.update({"t0": item[0], "t1": item[1]})
+            else:
+                entry.update({"id": item[0], "t0": item[1], "t1": item[2]})
+            entries.append(entry)
+        if group in ("facing", "tension", "flow", "contact", "principle"):
+            doc["flow"][group] = entries
+        else:
+            doc[group] = entries
+    write_json(Path(path), doc)
+    return doc
