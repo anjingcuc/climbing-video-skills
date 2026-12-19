@@ -54,6 +54,25 @@ class GlossaryFromDict(LexiconTest):
                          ["三点平衡", "贴墙", "挂脚", "Tiffany", "5.10b", "黑色", "5.10a", "V2"])
 
 
+class SectionsFromDict(LexiconTest):
+    def test_each_glossary_word_remembers_its_dictionary_section(self):
+        """glossary 里每个词记着它来自哪一节：口播高频术语是「术语」、线路 / 人名是「专名」、
+        项目 fixes.json 的热词是「项目」（词典管不到它属于哪一节）。项目里重复写了词典的词，
+        仍按词典的节算：词的身份来自词典，不因项目又抄了一遍而变。"""
+        fixes = write_json(self.tmp / "fixes.json", {"glossary": ["黑 V3", "贴墙"]})
+        built = lexicon.build(self.dict_file(), [fixes])
+        self.assertEqual(built["glossary"], ["V3", "贴墙", "三点平衡", "挂脚", "Tiffany", "霜老师"])
+        self.assertEqual(built["sections"], {
+            "V3": "项目", "贴墙": "术语", "三点平衡": "术语", "挂脚": "术语",
+            "Tiffany": "专名", "霜老师": "专名"})
+
+    def test_a_word_listed_in_both_dictionary_sections_is_a_term(self):
+        """同一个词两节都写了：按口播高频术语算（它在 glossary 里也排在前）。"""
+        text = DICT.replace("Tiffany · 霜老师", "Tiffany · 霜老师 · 挂脚")
+        built = lexicon.build(self.dict_file(text), [])
+        self.assertEqual(built["sections"]["挂脚"], "术语")
+
+
 class CorrectionsFromDict(LexiconTest):
     def test_correction_lines_become_mapping_in_file_order(self):
         """「错 => 对」逐行进 corrections，顺序照文件（引擎按顺序套用规则）。"""
@@ -167,6 +186,19 @@ class LexiconCli(LexiconTest):
                          "三点平衡、贴墙、挂脚、Tiffany、霜老师\n".encode("utf-8"))
         self.assertEqual(read_json(self.out("subs") / "corrections.json"),
                          {"点墙": "蹬墙", "推宽": "推髋", "实地": "10d"})
+
+    def test_cli_writes_sections_json_next_to_the_glossary(self):
+        """sections.json 与 glossary.txt 并排：{词: 分节} 的扁平对象，词序与 glossary.txt 一致。
+        引擎不读它；highlight.py 按它给术语高亮的命中标分节。"""
+        result = run_cli("lexicon", "--dict", str(self.dict_file()),
+                         "--outdir", str(self.out("subs")))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(read_json(self.out("subs") / "sections.json"),
+                         {"三点平衡": "术语", "贴墙": "术语", "挂脚": "术语",
+                          "Tiffany": "专名", "霜老师": "专名"})
+        self.assertEqual(list(read_json(self.out("subs") / "sections.json")),
+                         (self.out("subs") / "glossary.txt").read_text(
+                             encoding="utf-8").strip().split("、"))
 
     def test_cli_exit_1_names_the_offending_line(self):
         """词典格式错：退出码 1，stderr 指到行。"""
