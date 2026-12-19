@@ -16,6 +16,13 @@
 线路图卡：清单里声明 card 的线路，章首多一段静帧源（in 0、out 停留秒数）。静帧邻居会让
 装配器放弃气口吸附，所以这里的 presnap 先用各源片的词级账本把图卡两侧的切点吸附到词界。
 
+接触进度牌：清单里声明 hud.progress 的线路，先按生产者的契约核对 reveal（climbing-grip-contact）
+与图层集（climbing-explain-render）——只读它们的 contracts/，不 import——再把它的保留区间按
+接触窗切成不短于 0.4 s 的子段（<线路id>_c01_w01…），每枚牌按时间线段铺成一轨 progress-badges；
+线路章不拆，进度条照旧按线路章铺；钩子不切也不铺。这条线路的 color 必须等于 reveal 被选中
+颜色簇的 hex（events[].color_hex 里出现最多的那个，不区分大小写），不一致按清单不合规退出；
+推导出的 hex 与簇名写进 plan 的 notes（装配不读）。
+
 退出码：0 写出 plan；1 清单不合规（逐条列出，什么都不写）；2 清单或上游产物读不了。
 """
 import argparse
@@ -45,6 +52,11 @@ BREATH_PAD_SECONDS = 0.04
 BREATH_MIN_MOVE_SECONDS = 0.05
 # 叠加图层自底向上：底图铺满全片，其余按章铺设；填充条带进度条左缘，装配写成原生关键帧
 BAR_LAYERS = ("bar-base", "bar-cum", "bar-fill", "bar-chip")
+# 接触进度牌：一轨，片段按时间线段铺设（segment），线路章不拆——进度条仍按线路章铺。片段 id 是
+# badge_<时间线段 id>，与时间线段共用一个 id 空间；子段在源片上不短于装配器的 12 帧。
+BADGE_TRACK = "progress-badges"
+BADGE_CLIP_PREFIX = "badge_"
+MIN_SUB_SECONDS = 0.4
 
 
 def resolve(path, project) -> Path:
@@ -132,6 +144,12 @@ def validate_list(collection):
             if "card" in route and source["id"] == card_id(route["id"]):
                 errors.append("sources[%d] (%s): id 留给 %s 的线路图卡静帧，换一个"
                               % (index, source["id"], route["id"]))
+    # 进度牌片段叫 badge_<时间线段 id>：线路不能叫 badge_<另一条有进度牌的线路 id>，否则 plan 里重名
+    for index, route in enumerate(routes):
+        for other in routes:
+            if "hud" in other and route["id"] == BADGE_CLIP_PREFIX + other["id"]:
+                errors.append("routes[%d] (%s): id 留给 %s 的接触进度牌片段，换一个"
+                              % (index, route["id"], other["id"]))
 
     # 保留区间引用的源必须已声明；出点必须大于入点；用到源尾之后不能再有同一源的区间
     used = set()
@@ -233,6 +251,12 @@ def card_id(route_id):
     return CARD_ID_PREFIX + route_id
 
 
+def cut_head_id(route, cut_index):
+    """这一刀第一段时间线段的 id：有进度牌的线路切成子段，从 _w01 数起；否则整刀一段。"""
+    segment_id = "%s_c%02d" % (route["id"], cut_index)
+    return segment_id + "_w01" if "hud" in route else segment_id
+
+
 def route_cards(collection, project):
     """每条声明了 card 的线路 → {"media": 图片描述, "duration": 停留秒数}。
 
@@ -275,6 +299,365 @@ def route_cards(collection, project):
     if errors:
         raise UpstreamError("\n".join(errors))
     return cards
+
+
+# ---------------------------------------------------------------- 接触进度牌
+
+# 进度牌消费的两份产物归别的技能：reveal 是 climbing-grip-contact 的事实源（编号、首次接触时刻、
+# 线路岩点的颜色），图层集是 climbing-explain-render 的静帧产物。这里只按技能名读它们的契约来
+# 核对，不 import；契约目录按顺序找三处——仓库里的 skills/capabilities/（权威源）、安装副本里的
+# 兄弟技能、环境变量指的外部只读契约根（直接含 <生产者>/contracts，只作兜底，免得旧副本盖住权威源）。
+CONTRACTS_ENV = "CLIMBING_SKILLS_ROOT"
+REVEAL_PRODUCT = ("climbing-grip-contact", "reveal.schema.json", "climbing_reveal_v1")
+BADGES_PRODUCT = ("climbing-explain-render", "progress_badges.schema.json",
+                  "climbing_progress_badges_v1")
+MEDIA_CONTRACT = ("climbing-media-prep", "media_description.schema.json")
+REVEAL_HINT = ("先用 climbing-grip-contact 的 reveal 出这条线路的 reveal.json"
+               "（holds/reveal.json）")
+BADGES_HINT = ("先用 climbing-explain-render 的 readline_still.py progress-badges 出这条线路"
+               "的接触进度牌")
+BADGE_SIZE = (1080, 1920)   # 进度牌图层：全画布透明 PNG，靠恒等变换落位
+
+
+def contract_roots(skill):
+    """生产者技能的 contracts/ 目录可能在哪里，按优先级列出来。"""
+    here = Path(__file__).resolve().parents[1]
+    roots = [here.parents[1] / "capabilities" / skill / "contracts",
+             here.parent / skill / "contracts"]
+    if os.environ.get(CONTRACTS_ENV, "").strip():
+        roots.append(Path(os.environ[CONTRACTS_ENV].strip()) / skill / "contracts")
+    return roots
+
+
+def producer_schema(skill, name, where):
+    """按技能名读生产者的契约 schema；三处都没有就停：上游产物核对不了。"""
+    roots = contract_roots(skill)
+    for root in roots:
+        if (root / name).is_file():
+            return json.loads((root / name).read_text(encoding="utf-8"))
+    raise UpstreamError(
+        "%s: 找不到 %s 的契约 %s（找过 %s）——攀岩技能要装在一起，或用环境变量 %s"
+        " 指到直接含 <生产者>/contracts 的目录"
+        % (where, skill, name, "、".join(str(root) for root in roots), CONTRACTS_ENV))
+
+
+def load_product(path, label, written, where, hint, errors):
+    """读一份上游产物：存在、读得了、是 JSON 对象；不合格记一条错误并返回 None。"""
+    if not path.is_file():
+        errors.append("%s: %s %s 不存在——%s" % (where, label, written, hint))
+        return None
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        errors.append("%s: %s %s 读不了：%s" % (where, label, written, exc))
+        return None
+    if not isinstance(document, dict):
+        errors.append("%s: %s %s 不是 JSON 对象——%s" % (where, label, written, hint))
+        return None
+    return document
+
+
+def product_errors(document, schema_doc, media_schema, where, label, written, contract):
+    """一份上游产物按生产者契约查形状 → 说明行（带 JSON 路径，最多 5 条）。"""
+    try:
+        import jsonschema
+        from referencing import Registry, Resource
+    except ImportError:
+        raise SystemExit(
+            "校验 reveal 与接触进度牌需要 jsonschema：请用带 jsonschema 的 Python 运行"
+            "（base Python 3.13 自带），或先 pip install jsonschema")
+    registry = Registry().with_resources(
+        [(doc["$id"], Resource.from_contents(doc)) for doc in (schema_doc, media_schema)])
+    validator = jsonschema.Draft202012Validator(schema_doc, registry=registry)
+    errors = ["%s: %s %s 不符合 %s：schema: %s：%s"
+              % (where, label, written, contract, error.json_path, error.message)
+              for error in validator.iter_errors(document)]
+    if len(errors) > 5:
+        errors = errors[:5] + ["%s: %s %s ……另有 %d 条形状错误"
+                               % (where, label, written, len(errors) - 5)]
+    return errors
+
+
+def mismatch_errors(reveal, badges, where):
+    """图层集的 events 必须与 reveal 的 events 一一对应、同序：order、hold_id 与首次接触时刻相同。"""
+    hint = "——用同一份 reveal 重出接触进度牌（climbing-explain-render 的 readline_still.py progress-badges）"
+    shown, source = badges["events"], reveal["events"]
+    if len(shown) != len(source):
+        return ["%s: progress_badges 与 reveal 对不上：events 有 %d 个，reveal 有 %d 个%s"
+                % (where, len(shown), len(source), hint)]
+    for index, (badge, event) in enumerate(zip(shown, source)):
+        if ((badge["order"], badge["hold_id"]) != (event["order"], event["hold_id"])
+                or abs(badge["t"] - event["t"]) > 1e-6):
+            return ["%s: progress_badges 与 reveal 对不上：events[%d] 是 order=%s hold_id=%s t=%s，"
+                    "reveal 是 order=%s hold_id=%s t=%s%s"
+                    % (where, index, badge["order"], badge["hold_id"], badge["t"],
+                       event["order"], event["hold_id"], event["t"], hint)]
+    return []
+
+
+def climbing_source(route, badges, reveal, media_of, where, errors):
+    """图层集的 media 与这条线路哪一刀的源片是同一份媒体 → 那份源的 id；对不上返回 None。
+
+    进度牌的窗口是那份源片上的时间，牌的位置是那份源片的画面缩到画布：显示尺寸必须一致
+    （reveal 的 image_size 也要一致）。同样尺寸的源有几份时再按 sha256 认，还认不出就不收。
+    """
+    media = badges["media"]
+    size = (media["width"], media["height"])
+    used = list(dict.fromkeys(cut["source"] for cut in route["cuts"]))
+    sizes = "、".join("%s %d×%d" % (source_id, media_of[source_id]["width"],
+                                    media_of[source_id]["height"]) for source_id in used)
+    same = [source_id for source_id in used
+            if (media_of[source_id]["width"], media_of[source_id]["height"]) == size]
+    if not same:
+        errors.append("%s: progress_badges 的 media 是 %d×%d，这条线路的源片是 %s"
+                      "——用线路源片的媒体描述重出 reveal 与接触进度牌"
+                      % (where, size[0], size[1], sizes))
+    if list(reveal["image_size"]) != list(size):
+        errors.append("%s: reveal 的 image_size 是 %d×%d，progress_badges 的 media 是 %d×%d"
+                      "——两份产物要用同一份媒体描述重出"
+                      % (where, reveal["image_size"][0], reveal["image_size"][1],
+                         size[0], size[1]))
+    if errors:
+        return None
+    if len(same) == 1:
+        return same[0]
+    by_hash = [source_id for source_id in same
+               if str(media_of[source_id]["sha256"]).lower() == str(media["sha256"]).lower()]
+    if len(by_hash) == 1:
+        return by_hash[0]
+    errors.append("%s: 这条线路有 %d 份 %d×%d 的源片（%s），progress_badges 的 media 与其中任何"
+                  "一份的 sha256 都对不上——按线路源片的媒体描述重出 reveal 与接触进度牌"
+                  % (where, len(same), size[0], size[1], sizes))
+    return None
+
+
+def badge_image_errors(badges, project, where):
+    """每张牌：存在、是全画布 1080×1920 的 PNG、与图层集记录的尺寸和 sha256 一致。"""
+    try:
+        from PIL import Image
+    except ImportError as exc:
+        raise UpstreamError("校验接触进度牌需要 Pillow：%s" % exc)
+    errors = []
+    for index, event in enumerate(badges["events"]):
+        image = event["image"]
+        label = "events[%d] (order %s) 的进度牌 %s" % (index, event["order"], image["path"])
+        path = resolve(image["path"], project)
+        if not path.is_file():
+            errors.append("%s: %s 不存在——牌重出过就重跑 progress-badges，别挪动或改名"
+                          % (where, label))
+            continue
+        try:
+            with Image.open(path) as opened:
+                image_format, size = opened.format, opened.size
+        except OSError as exc:
+            errors.append("%s: %s 读不了，不是一张能打开的图片（%s）" % (where, label, exc))
+            continue
+        if image_format != "PNG" or size != BADGE_SIZE:
+            errors.append("%s: %s 是 %s %d×%d，必须是全画布 1080×1920 的透明 PNG"
+                          "——重出这条线路的接触进度牌"
+                          % (where, label, image_format, size[0], size[1]))
+        elif (image["width"], image["height"]) != size:
+            errors.append("%s: %s 在图层集里记的是 %d×%d，文件实为 %d×%d"
+                          "——重跑 progress-badges，让图层集与图一致"
+                          % (where, label, image["width"], image["height"], size[0], size[1]))
+        elif sha256_file(path) != str(image["sha256"]).lower():
+            errors.append("%s: %s 的 sha256 与 progress_badges 记录的不符"
+                          "——牌重出过就重跑 progress-badges" % (where, label))
+    return errors
+
+
+def route_progress(index, route, media_of, schemas, project):
+    """一条线路的 hud.progress → ({where, reveal, badges, source}, 错误)；有错时第一项是 None。"""
+    where = "routes[%d] (%s).hud.progress" % (index, route["id"])
+    progress = route["hud"]["progress"]
+    errors = []
+    reveal_path = resolve(progress["reveal"], project)
+    badges_path = resolve(progress["badges"], project)
+    reveal = load_product(reveal_path, "reveal", progress["reveal"],
+                          where, REVEAL_HINT, errors)
+    badges = load_product(badges_path, "progress_badges", progress["badges"],
+                          where, BADGES_HINT, errors)
+    if errors:
+        return None, errors
+    media_schema, reveal_schema, badges_schema = schemas
+    errors += product_errors(reveal, reveal_schema, media_schema, where, "reveal",
+                             progress["reveal"], REVEAL_PRODUCT[2])
+    errors += product_errors(badges, badges_schema, media_schema, where, "progress_badges",
+                             progress["badges"], BADGES_PRODUCT[2])
+    if errors:
+        return None, errors
+    errors += mismatch_errors(reveal, badges, where)
+    if errors:
+        return None, errors
+    source = climbing_source(route, badges, reveal, media_of, where, errors)
+    errors += badge_image_errors(badges, project, where)
+    if errors:
+        return None, errors
+    return {"where": where, "reveal": reveal, "badges": badges, "source": source,
+            "reveal_path": str(reveal_path), "badges_path": str(badges_path)}, []
+
+
+def hud_progress(collection, entries, project):
+    """每条声明了 hud.progress 的线路 → {线路 id: {where, reveal, badges, source}}。
+
+    reveal 按 climbing-grip-contact 的契约、图层集按 climbing-explain-render 的契约查形状，
+    再核对图层集与 reveal 一一对应、媒体与线路源片同一尺寸、每张牌是全画布 PNG 且与记录一致。
+    不合格的逐条列出，什么都不写；没有线路声明时不读任何文件。
+    """
+    declared = [(index, route) for index, route in enumerate(collection["routes"])
+                if "hud" in route]
+    if not declared:
+        return {}
+    first = "routes[%d] (%s).hud.progress" % (declared[0][0], declared[0][1]["id"])
+    schemas = tuple(producer_schema(skill, name, first)
+                    for skill, name in (MEDIA_CONTRACT, REVEAL_PRODUCT[:2], BADGES_PRODUCT[:2]))
+    media_of = {entry[0]["id"]: entry[0]["media"] for entry in entries}
+    hud, errors = {}, []
+    for index, route in declared:
+        found, route_errors = route_progress(index, route, media_of, schemas, project)
+        errors.extend(route_errors)
+        if found is not None:
+            hud[route["id"]] = found
+    if errors:
+        raise UpstreamError("\n".join(errors))
+    return hud
+
+
+def shown_events(reveal, badges, where, notes):
+    """要显示的牌，按首次接触排序 → [{order, t, image}]。
+
+    每枚牌的显示窗是它的首次接触时刻到下一个事件的首次接触时刻。自己的窗不足 MIN_SUB_SECONDS
+    的牌不显示（两个新岩点不到 0.4 s 就先后碰到），它的窗并入前一段：前一张牌延到下一个显示的事件；
+    开头就没有前一张时，入点到下一个显示的事件都没有牌。
+    """
+    ordered = sorted(zip(reveal["events"], badges["events"]), key=lambda pair: pair[0]["t"])
+    shown = []
+    for index, (event, badge) in enumerate(ordered):
+        following = ordered[index + 1][0]["t"] if index + 1 < len(ordered) else None
+        if following is not None and following - event["t"] < MIN_SUB_SECONDS - 1e-9:
+            notes.append("progress: %s order %d 的显示窗 %.2f–%.2f s 不足 %.1f s，不显示它，"
+                         "它的窗并入前一段（前一张牌延到下一个事件）"
+                         % (where, event["order"], event["t"], following, MIN_SUB_SECONDS))
+            continue
+        shown.append({"order": event["order"], "t": event["t"], "image": dict(badge["image"])})
+    return shown
+
+
+def cut_pieces(start, end, shown):
+    """一刀内的子段 [入点, 各显示事件的首次接触, …, 出点)，每段配显示窗盖住它的那张牌（没有就 None）。"""
+    bounds = [start] + [event["t"] for event in shown if start < event["t"] < end] + [end]
+    pieces = []
+    for piece_start, piece_end in zip(bounds, bounds[1:]):
+        covering = [event for event in shown if event["t"] <= piece_start]
+        pieces.append([piece_start, piece_end, covering[-1] if covering else None])
+    return pieces
+
+
+def merge_short(pieces, where, cut_index, notes):
+    """不足 MIN_SUB_SECONDS 的子段不单独成段（装配器不收）：并入前一段——前一张牌铺到它的末尾；
+    它是这一刀的第一段时并入后一段——后一张牌从入点铺起。"""
+    merged, lead = [], None
+    for start, end, badge in pieces:
+        piece_start = start
+        if lead is not None:
+            start = lead[0]
+            if badge is not None:
+                notes.append("progress: %s cuts[%d] 入点到 order %d 只有 %.2f s，不足 %.1f s，"
+                             "order %d 从入点 %.2f 铺起"
+                             % (where, cut_index, badge["order"], piece_start - start,
+                                MIN_SUB_SECONDS, badge["order"], start))
+            lead = None
+        if end - start < MIN_SUB_SECONDS - 1e-9:
+            if merged:
+                if badge is not None:
+                    notes.append("progress: %s cuts[%d] 里 order %d 只剩 %.2f s，不足 %.1f s，"
+                                 "这一刀不显示它，前一张牌铺到 %.2f"
+                                 % (where, cut_index, badge["order"], end - start,
+                                    MIN_SUB_SECONDS, end))
+                merged[-1][1] = end
+            else:
+                lead = [start, end, badge]
+            continue
+        merged.append([start, end, badge])
+    if lead is not None:
+        merged.append(lead)      # 整刀都不足最小长度：是保留区间自己的事，留给审计去报
+    return merged
+
+
+def split_routes(collection, hud, entries):
+    """声明了 hud.progress 的线路 → ({线路 id: [(时间线段 id, cut, in, out, 牌), ...]}, 提示)。
+
+    只切攀爬源（图层集的媒体）上的那一刀，别的源上的刀原样一段；用到源尾的刀，末段的 out
+    仍是 null。时间线段 id 是 <线路id>_c<刀序号>_w<子段序号>，没有牌的子段也照此编号。
+    """
+    media_of = {entry[0]["id"]: entry[0]["media"] for entry in entries}
+    pieces_of, notes = {}, []
+    for route in collection["routes"]:
+        progress = hud.get(route["id"])
+        if progress is None:
+            continue
+        shown = shown_events(progress["reveal"], progress["badges"], progress["where"], notes)
+        duration = float(media_of[progress["source"]]["duration"])
+        pieces = []
+        for cut_index, cut in enumerate(route["cuts"], 1):
+            end = duration if cut["out"] is None else cut["out"]
+            parts = (cut_pieces(cut["in"], end, shown)
+                     if cut["source"] == progress["source"] else [[cut["in"], end, None]])
+            parts = merge_short(parts, progress["where"], cut_index - 1, notes)
+            for part_index, (start, stop, badge) in enumerate(parts, 1):
+                pieces.append(("%s_c%02d_w%02d" % (route["id"], cut_index, part_index), cut,
+                               start, None if cut["out"] is None and part_index == len(parts)
+                               else stop, badge))
+        pieces_of[route["id"]] = pieces
+    return pieces_of, notes
+
+
+def route_colours(hud):
+    """每条有进度牌的线路 → reveal 事件里出现最多的 color_hex，能定时带上簇名 → ({线路 id: …}, 提示)。
+
+    岩点的颜色在 reveal 的 events[].color_hex（每枚岩点取所在颜色簇的平均色），reveal.clusters
+    只带 id/name/n_holds。事件跨几个簇时取事件最多的 hex（并列取先触碰的）并提示所有的颜色；
+    这时 reveal 说不出哪个名字对应哪个 hex，簇名记 None。reveal 至少有一个事件（图层集要求，
+    两者又一一对应），所以这里不会没有颜色。
+    """
+    colours, notes = {}, []
+    for route_id, progress in hud.items():
+        counts = {}
+        for event in progress["reveal"]["events"]:
+            counts.setdefault(str(event["color_hex"]).lower(), [0, event["order"]])[0] += 1
+        ranked = sorted(counts, key=lambda hex_value: (-counts[hex_value][0], counts[hex_value][1]))
+        names = [cluster["name"] for cluster in progress["reveal"]["clusters"]]
+        if len(ranked) > 1:
+            notes.append("progress: %s reveal 的事件跨 %d 个颜色簇（reveal 选中的簇：%s）：%s；"
+                         "进度条取事件最多的 %s"
+                         % (progress["where"], len(ranked), "、".join(names),
+                            "、".join("%s ×%d" % (hex_value, counts[hex_value][0])
+                                      for hex_value in ranked), ranked[0]))
+        colours[route_id] = {"color_hex": ranked[0],
+                             "cluster": names[0] if len(names) == 1 else None,
+                             "clusters": names}
+    return colours, notes
+
+
+def colour_errors(collection, colours):
+    """清单的 color 必须等于 reveal 被选中颜色簇的 hex（不区分大小写）：进度条的颜色就是岩点的颜色。"""
+    return ["routes[%d] (%s).color: %s 与 reveal 被选中颜色簇的 %s 不一致——把清单的 color 改成 %s"
+            % (index, route["id"], route["color"], colours[route["id"]]["color_hex"],
+               colours[route["id"]]["color_hex"])
+            for index, route in enumerate(collection["routes"])
+            if route["id"] in colours
+            and route["color"].lower() != colours[route["id"]]["color_hex"]]
+
+
+def progress_notes(progress):
+    """plan.notes：每条有进度牌的线路记下推导出的颜色与两份产物（路径、sha256）；装配不读，只给人追溯。"""
+    noted = {}
+    for route_id, found in progress["hud"].items():
+        noted[route_id] = dict(
+            progress["colours"][route_id], source=found["source"],
+            reveal=found["reveal_path"], reveal_sha256=sha256_file(found["reveal_path"]),
+            badges=found["badges_path"], badges_sha256=sha256_file(found["badges_path"]))
+    return {"progress": noted}
 
 
 def load_words(path, where):
@@ -349,7 +732,7 @@ def presnap(collection, entries, cards):
         starts = [start for start, _ in ledger if low <= start <= planned]
         if starts and planned - max(starts) > BREATH_MIN_MOVE_SECONDS:
             cut["in"] = round(max(0.0, max(starts) - BREATH_PAD_SECONDS), 3)
-            snaps.append({"segment": "%s_c01" % route["id"], "edge": "in",
+            snaps.append({"segment": cut_head_id(route, 1), "edge": "in",
                           "from": planned, "to": cut["in"]})
 
     def snap_out(index):
@@ -369,8 +752,8 @@ def presnap(collection, entries, cards):
         if ends and min(ends) - planned > BREATH_MIN_MOVE_SECONDS:
             cut["out"] = round(min(min(ends) + BREATH_PAD_SECONDS,
                                    float(duration_of[source_id])), 3)
-            snaps.append({"segment": "%s_c%02d" % (route["id"], len(route["cuts"])),
-                          "edge": "out", "from": planned, "to": cut["out"]})
+            snaps.append({"segment": cut_head_id(route, len(route["cuts"])), "edge": "out",
+                          "from": planned, "to": cut["out"]})
 
     for index, route in enumerate(routes):
         if route["id"] in cards:
@@ -386,19 +769,22 @@ def presnap(collection, entries, cards):
     return snaps, notes
 
 
-def assemble(collection, entries, title=None, cards=None):
+def assemble(collection, entries, title=None, cards=None, progress=None):
     """清单 → 章节计划。
 
     title 是片头标题卡的静帧源与停留秒数（{"media", "duration"}）：给了就在钩子之后、
     线路之前插一段 role=title。cards 是各线路的线路图卡（route_cards 的返回）：声明了
-    的线路章首先铺一段静帧 role=card，再接它的保留区间。叠加图层不在这里加（见 add_overlays）。
+    的线路章首先铺一段静帧 role=card，再接它的保留区间。progress 是有进度牌的线路的拼装依据
+    （main 里由 split_routes、hud_progress、route_colours 凑成）：声明了 hud.progress 的线路
+    每个保留区间按接触窗切成子段，每枚牌按时间线段铺成一轨 progress-badges（片段 id 是
+    badge_<时间线段 id>），notes 记下推导出的颜色与产物。章节卡的叠加图层不在这里加（见 add_overlays）。
     """
     sources = [entry[0] for entry in entries]
     # 字幕条与词级账本：每个源各一份，时间是该源自己的本地时间
     captions = [{"src": entry[0]["id"], "file": entry[1]} for entry in entries]
     breaths = {entry[0]["id"]: entry[2] for entry in entries}
 
-    segments, chapters = [], []
+    segments, chapters, badge_clips = [], [], []
     opening = collection.get("opening")
     opening_ids = []
     for index, hook in enumerate(opening.get("hooks", []) if opening else [], 1):
@@ -425,11 +811,21 @@ def assemble(collection, entries, title=None, cards=None):
             segments.append({"id": still_id, "src": still_id, "in": 0,
                              "out": card["duration"], "role": CARD_ROLE})
             ids.append(still_id)
-        for index, cut in enumerate(route["cuts"], 1):
-            segment_id = "%s_c%02d" % (route["id"], index)
-            segments.append({"id": segment_id, "src": cut["source"],
-                             "in": cut["in"], "out": cut["out"], "role": "main"})
-            ids.append(segment_id)
+        pieces = (progress or {}).get("pieces", {}).get(route["id"])
+        if pieces is not None:
+            for segment_id, cut, start, end, badge in pieces:
+                segments.append({"id": segment_id, "src": cut["source"],
+                                 "in": start, "out": end, "role": "main"})
+                ids.append(segment_id)
+                if badge is not None:
+                    badge_clips.append({"id": BADGE_CLIP_PREFIX + segment_id,
+                                        "segment": segment_id, "image": badge["image"]})
+        else:
+            for index, cut in enumerate(route["cuts"], 1):
+                segment_id = "%s_c%02d" % (route["id"], index)
+                segments.append({"id": segment_id, "src": cut["source"],
+                                 "in": cut["in"], "out": cut["out"], "role": "main"})
+                ids.append(segment_id)
         chapter = {"id": route["id"], "title": route["title"], "segment_ids": ids}
         if "short" in route:
             chapter["short"] = route["short"]
@@ -440,6 +836,10 @@ def assemble(collection, entries, title=None, cards=None):
             "captions": captions, "breaths": breaths}
     if "series" in collection:
         plan["series"] = collection["series"]
+    if badge_clips:
+        plan["overlays"] = [{"name": BADGE_TRACK, "clips": badge_clips}]
+    if progress is not None:
+        plan["notes"] = progress_notes(progress)
     return plan
 
 
@@ -447,6 +847,7 @@ def add_overlays(plan, collection, rendered):
     """章节卡 → 叠加图层（自底向上）：底图铺满全片；已播层、填充条、章节牌按章铺设。
 
     填充条带 sweep_left（这一章在进度条上的左缘），装配据此写成进度条关键帧。
+    已有的图层（接触进度牌）留在最底下，章节卡的进度条与章节牌压在它上面。
     """
     routes = [route["id"] for route in collection["routes"]]
     cards, lefts = rendered["cards"], rendered["lefts"]
@@ -454,7 +855,7 @@ def add_overlays(plan, collection, rendered):
     def image(name):
         return {key: cards[name][key] for key in ("path", "sha256", "width", "height")}
 
-    plan["overlays"] = [
+    plan["overlays"] = plan.get("overlays", []) + [
         {"name": BAR_LAYERS[0],
          "clips": [{"id": "bar_base", "span": "all", "image": image("bar_base")}]},
         {"name": BAR_LAYERS[1],
@@ -470,8 +871,8 @@ def add_overlays(plan, collection, rendered):
     ]
 
 
-def with_cards(plan, collection, args, project, entries, cards=None):
-    """出章节卡，再把标题卡、线路图卡与叠加图层并进 plan。"""
+def with_cards(plan, collection, args, project, entries, cards=None, progress=None):
+    """出章节卡，再把标题卡、线路图卡、进度牌与叠加图层并进 plan。"""
     try:
         import gen_cards
     except ImportError as exc:
@@ -491,7 +892,7 @@ def with_cards(plan, collection, args, project, entries, cards=None):
         title = {"media": rendered["cards"]["title_card"],
                  "duration": (collection.get("opening", {}).get("title_card", {})
                               .get("duration", TITLE_CARD_SECONDS))}
-    plan = assemble(collection, entries, title, cards)
+    plan = assemble(collection, entries, title, cards, progress)
     add_overlays(plan, collection, rendered)
     return plan, 0
 
@@ -533,18 +934,29 @@ def main(argv=None):
         records = load_identity(project / "assets" / "identity.json")
         entries = source_plan(collection, records, project)
         cards = route_cards(collection, project)
+        hud = hud_progress(collection, entries, project)
         snaps, notes = presnap(collection, entries, cards)
+        pieces, badge_notes = split_routes(collection, hud, entries)
     except UpstreamError as exc:
         print(exc)
         return 2
+    colours, colour_notes = route_colours(hud)
+    notes = notes + badge_notes + colour_notes
+    problems = colour_errors(collection, colours)
+    if problems:
+        for problem in problems:
+            print(problem)
+        print("合集清单不合规，未写计划")
+        return 1
+    progress = None if not hud else {"pieces": pieces, "hud": hud, "colours": colours}
 
-    plan = assemble(collection, entries, cards=cards)
+    plan = assemble(collection, entries, cards=cards, progress=progress)
     if args.cards:
-        plan, code = with_cards(plan, collection, args, project, entries, cards)
+        plan, code = with_cards(plan, collection, args, project, entries, cards, progress)
         if plan is None:
             return code
     else:
-        print("未加 --cards：这份 plan 没有章节卡（叠加图层与片头标题卡），"
+        print("未加 --cards：这份 plan 没有章节卡（进度条叠加图层与片头标题卡），"
               "只用来给出图定几何，别拿去装配")
 
     out = args.out if args.out is not None else project / "draft" / "plan.json"

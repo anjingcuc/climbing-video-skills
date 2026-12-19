@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import subprocess
@@ -16,7 +17,7 @@ from pathlib import Path
 
 import jsonschema
 from referencing import Registry, Resource
-from PIL import Image
+from PIL import Image, ImageDraw
 
 sys.dont_write_bytecode = True
 
@@ -174,6 +175,72 @@ def write_card(path: Path, size=(1080, 1920), colour=(31, 31, 31)) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     Image.new("RGB", size, colour).save(path, format="PNG")
     return path
+
+
+# 接触进度牌夹具的线路颜色：reveal 里黑簇的 hex（小写）。清单里大小写都行，进度条按它画。
+BLACK_HEX = "#2e2e34"
+
+
+def write_reveal(path: Path, events, clusters=None, image_size=(2160, 3840)) -> dict:
+    """climbing-grip-contact 的 reveal.json（climbing_reveal_v1）。
+
+    events 是 (hold_id, t, t_end[, color_hex])，按首次接触给、order 从 1 起；
+    clusters 默认一个黑簇。坐标随意给（合集不读坐标，只读 order、hold_id、t、color_hex）。
+    """
+    items = []
+    for order, (hold_id, t, t_end, *colour) in enumerate(events, 1):
+        items.append({
+            "order": order, "hold_id": hold_id, "t": t, "t_end": t_end,
+            "limbs": ["lh"], "n_frames": 12, "x": 100.0 * order, "y": 200.0 * order,
+            "bbox": [90.0 * order, 190.0 * order, 110.0 * order, 210.0 * order],
+            "color_hex": colour[0] if colour else BLACK_HEX})
+    doc = {
+        "schema": "climbing_reveal_v1",
+        "selection": {"by": "color", "value": "黑"},
+        "clusters": clusters if clusters is not None else [
+            {"id": 2, "name": "黑 black", "n_holds": len(events)}],
+        "source": {"holds": "holds/holds.json", "contacts": "holds/contacts.jsonl"},
+        "image_size": list(image_size),
+        "params": {"min_frames": 4},
+        "counts": {"candidates": len(events), "contacted": len(events),
+                   "reveal": len(events)},
+        "reveal_hold_ids": sorted(hold_id for hold_id, *_ in events),
+        "events": items,
+        "unconfirmed_hold_ids": [],
+        "contacted_other_color": []}
+    write_json(Path(path), doc)
+    return doc
+
+
+def write_badges(root: Path, events, media: dict, reserved_top=110) -> dict:
+    """climbing-explain-render 的 progress_badges.json（climbing_progress_badges_v1）。
+
+    events 是 (hold_id, t, t_end[, color_hex])，与 reveal 同序同长（多出来的颜色元素不看）；window = [t_i, t_{i+1})，
+    最后一个到媒体时长。每个事件一张 1080×1920 透明 PNG，只有序号牌（35×23）处不透明，
+    文件名带序号与内容哈希前 8 位；写在 <root>/hud/badges/，path 记绝对路径。
+    """
+    folder = Path(root) / "hud" / "badges"
+    folder.mkdir(parents=True, exist_ok=True)
+    items = []
+    for order, (hold_id, t, t_end, *_colour) in enumerate(events, 1):
+        end = events[order][1] if order < len(events) else media["duration"]
+        badge = [300 + 40 * order, 600 + 40 * order, 334 + 40 * order, 622 + 40 * order]
+        image = Image.new("RGBA", (1080, 1920), (0, 0, 0, 0))
+        ImageDraw.Draw(image).rectangle(badge, fill=(9, 30, 44, 255))
+        buffer = io.BytesIO()
+        image.save(buffer, format="PNG")
+        data = buffer.getvalue()
+        path = folder / ("badge_%02d_%s.png" % (order, sha256_bytes(data)[:8]))
+        path.write_bytes(data)
+        items.append({"order": order, "hold_id": hold_id, "t": t, "t_end": t_end,
+                      "window": [t, end], "badge": badge,
+                      "image": {"path": str(path), "sha256": sha256_bytes(data),
+                                "width": 1080, "height": 1920}})
+    doc = {
+        "schema": "climbing_progress_badges_v1", "media": dict(media),
+        "reserved_top": reserved_top, "events": items}
+    write_json(folder / "progress_badges.json", doc)
+    return doc
 
 
 def write_words(subs: Path, spans) -> Path:
