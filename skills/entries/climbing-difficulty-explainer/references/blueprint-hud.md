@@ -12,7 +12,7 @@
 | `source` | 原始源片 id、本地副本路径或 Guard 派生 `media.json`、本片 `cues.json` 与 `transcript.json`；本地副本必须在 `assets/identity.json` 有核对通过的记录，派生媒体由 build_plan 核对描述与实际 SHA-256 |
 | `readline` | **必填首章**：读线媒体描述、字幕、入出点、可选 mode / speed / title / short |
 | `explains` | 可选难点精讲段：id、final.mp4 的媒体描述 JSON、段自带字幕 |
-| `overlay_plan` | 可选：boulder 双层或 Guard 输出计划；main 只叠 `hud_image`。含源尾 duration 的切片按 0.4 s 规则合并并记 notes，末段 `out=null` 不变；章节与进度分宽不变 |
+| `overlay_plan` | 可选：climbing-explain-render 的抱石标注双层计划或 Guard 输出计划；main 只叠 `hud_image`。含源尾 duration 的切片按 0.4 s 规则合并并记 notes，末段 `out=null` 不变；章节与进度分宽不变 |
 | `chapters` | 读线之后的章节与时间线段；`main/replay/hook` 只引用 source，`explain/review` 只引用 explains 中的段 |
 | `explain_subtitle_y` | 可选非读线讲解段字幕线偏移，原样交给章节计划；读线口播与源片统一在 72% 线 |
 
@@ -27,7 +27,7 @@ python scripts/build_plan.py <项目>/draft/difficulty.json \
 
 ## 主片双层 Guard 交接
 
-有岩点、箭头或技术卡的主片，先由抱石入口生成含 `wall_image` / `hud_image` 的 overlay_plan，再调用 climbing-explain-render 的 `climber_occlusion.py main`。难度入口只消费生产者产物，不复制分割、合成或遮挡审计规则：
+有岩点、箭头或技术卡的主片，先按 climbing-explain-render 的抱石标注清单声明，用该技能的 `align_narration.py` 与 `annotate.py`（给 `--hud-offset-y 96` 让出章节条）生成含 `wall_image` / `hud_image` 的 overlay_plan，再调用其 `climber_occlusion.py main`。难度入口只消费生产者产物，不复制分割、合成或遮挡审计规则：
 
 1. `source.media = <Guard输出>/media.json`，让 main/hook/replay 使用只烘焙墙面层的派生主片；字幕仍来自原源片同一时间轴。
 2. `overlay_plan = <Guard输出>/overlay_plan.json`，其兼容 `image` 与装配选取的 `hud_image` 相同，因此墙面不会重复叠加，HUD 与蓝图进度条保持可编辑。

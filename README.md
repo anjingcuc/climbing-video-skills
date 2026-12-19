@@ -42,6 +42,7 @@ flowchart LR
     narration --> render[climbing-explain-render<br/>真实叠加 / 三维 / 换机位]
     tracking & grip --> render
     posefilm --> render
+    boulder & difficulty -. 标注引擎 .-> render
 
     transcribe --> draft[climbing-jianying-draft<br/>章节计划 → 零转码草稿]
     render --> draft
@@ -77,7 +78,7 @@ flowchart LR
 | [climbing-pose-tracking](skills/capabilities/climbing-pose-tracking/SKILL.md) | YOLO 主跟踪、重心、支撑判定与技术动作 | 姿态账本、主跟踪、生物力学摘要 |
 | [climbing-grip-contact](skills/capabilities/climbing-grip-contact/SKILL.md) | GRIP 识点、逐肢接触三态与线路 reveal | `holds.json`、`contacts.jsonl`、`reveal.json` |
 | [climbing-narration](skills/capabilities/climbing-narration/SKILL.md) | 书源检索、原理与口播稿、IndexTTS2 实测时间轴 | `principle.json`、`script.json`、`narration_timed.json` |
-| [climbing-explain-render](skills/capabilities/climbing-explain-render/SKILL.md) | 真实叠加、分析样式及可选三维/换机位讲解段 | `final.mp4`、`meta.json`、`beats.json` |
+| [climbing-explain-render](skills/capabilities/climbing-explain-render/SKILL.md) | 真实叠加、分析样式及可选三维/换机位讲解段；抱石标注对齐与分层叠加图层计划 | `final.mp4`、`meta.json`、`beats.json`、`overlay_plan.json` |
 | [climbing-jianying-draft](skills/capabilities/climbing-jianying-draft/SKILL.md) | 章节计划装配、审计、安装与移除草稿 | 暂存草稿、`install.json` |
 | [climbing-crux-breakdown](skills/capabilities/climbing-crux-breakdown/SKILL.md) | 难点候选、几何复核、用户确认与段计划 | `crux/manifest.json`、段计划 |
 

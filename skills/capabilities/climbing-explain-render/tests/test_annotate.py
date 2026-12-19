@@ -12,7 +12,7 @@ from PIL import Image
 
 SKILL = Path(__file__).resolve().parents[1]
 SCRIPT = SKILL / "scripts" / "annotate.py"
-TOKENS = SKILL.parents[1] / "capabilities" / "climbing-explain-render" / "assets" / "tokens.json"
+TOKENS = SKILL / "assets" / "tokens.json"
 
 
 class AnnotateCliTest(unittest.TestCase):

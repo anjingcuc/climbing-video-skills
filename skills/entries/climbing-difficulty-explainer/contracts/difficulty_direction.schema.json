@@ -18,7 +18,7 @@
     },
     "overlay_plan": {
       "$ref": "#/$defs/path",
-      "description": "可选：climbing-boulder-explainer 的 overlay_plan，只标注 source 的 main 时间线段。"
+      "description": "可选：climbing-explain-render 的抱石叠加图层计划（overlay_plan），只标注 source 的 main 时间线段。"
     },
     "chapters": {
       "type": "array",

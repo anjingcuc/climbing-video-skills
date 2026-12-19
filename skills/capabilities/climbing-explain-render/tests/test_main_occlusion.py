@@ -17,7 +17,6 @@ from PIL import Image
 
 SKILL = Path(__file__).resolve().parents[1]
 SCRIPT = SKILL / "scripts" / "climber_occlusion.py"
-REPO = SKILL.parents[2]
 
 
 def sha256(path):
@@ -178,8 +177,7 @@ class MainOcclusionCliTest(unittest.TestCase):
         output_plan = json.loads(plan_path.read_text(encoding="utf-8"))
         clip = output_plan["clips"][0]
         self.assertEqual(clip["image"], clip["hud_image"])
-        schema = json.loads((REPO / "skills" / "entries" / "climbing-boulder-explainer" /
-                             "contracts" / "overlay_plan.schema.json").read_text(encoding="utf-8"))
+        schema = json.loads((SKILL / "contracts" / "overlay_plan.schema.json").read_text(encoding="utf-8"))
         jsonschema.Draft202012Validator(schema).validate(output_plan)
 
         capture = cv2.VideoCapture(str(video))
