@@ -1459,8 +1459,9 @@ def presnap(collection, entries, cards):
 
     同一份源片上的保留区间不因吸附而重叠（中间隔了图卡也算）：入点不早于前一段当前的出点、
     出点不晚于后一段的入点，免得刚说完的词在图卡之后再响一遍。按播放顺序处理，所以前一段
-    吸附后的出点才算数。钩子是预告，不算前一段，自己也不动（装配器照旧吸附它）。
-    词级账本里没有词的源片保持计划切点，记一条提示。
+    吸附后的出点才算数；钩子排在最前面播，它的出点同样算前一段——钩子播到 5.5 s，图卡之后线路的
+    入点就不能吸回 4.5 s 的词首。出点已在计划入点之后的区间（源片时间倒着走）不是刚播过的，不挡。
+    钩子自己不动（装配器照旧吸附它）。词级账本里没有词的源片保持计划切点，记一条提示。
     """
     routes = collection["routes"]
     transcript_of = {entry[0]["id"]: entry[2] for entry in entries}
@@ -1475,7 +1476,10 @@ def presnap(collection, entries, cards):
             seen[cut["source"]] = cut["in"]
 
     words_of, snaps, unsnapped = {}, [], []
-    last_out = {}        # 每份源片上最近一个保留区间当前的出点（吸附过的算吸附后的）
+    # 每份源片上最近一个保留区间当前的出点（吸附过的算吸附后的）；钩子最先播，它的出点从这里起算
+    last_out = {hook["source"]: hook["out"]
+                for hook in (collection.get("opening") or {}).get("hooks", [])
+                if hook["out"] is not None}
 
     def words(source_id):
         """这份源片的词级账本：只在做吸附时才读，没有图卡的清单一个都不读。"""
@@ -1492,8 +1496,9 @@ def presnap(collection, entries, cards):
             unsnapped.append((source_id, index))
             return
         low = planned - BREATH_WINDOW_SECONDS
-        if last_out.get(source_id) is not None:
-            low = max(low, last_out[source_id])
+        earlier = last_out.get(source_id)
+        if earlier is not None and earlier <= planned:
+            low = max(low, earlier)
         starts = [start for start, _ in ledger if low <= start <= planned]
         if starts and planned - max(starts) > BREATH_MIN_MOVE_SECONDS:
             cut["in"] = round(max(0.0, max(starts) - BREATH_PAD_SECONDS), 3)

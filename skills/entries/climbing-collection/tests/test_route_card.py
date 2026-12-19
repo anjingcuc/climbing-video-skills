@@ -315,7 +315,8 @@ class PresnapTests(CollectionProject):
         self.assertEqual(result.stdout.count("presnap:"), 1)
 
     def test_hooks_are_left_to_the_assembler(self):
-        """钩子自己不动（装配器照旧吸附它），也不当作同源片的前一段去挡线路的入点。"""
+        """钩子自己不动（装配器照旧吸附它）；取自源片后段、晚于线路入点的钩子不是刚播过的前一段，
+        不挡线路的入点。"""
         collection = read_json(FIXTURES / "collection_list.valid.json")
         collection["routes"][0]["card"] = {"image": "draft/cards/card_black-v3.png"}
         self.words("boulder", [(4.4, 5.0), (56.0, 56.4)])   # 词首 56.0 在钩子入点之后
@@ -327,6 +328,28 @@ class PresnapTests(CollectionProject):
             ("black-v3_c01", "boulder", 4.36, 28.38, "main"),
             ("black-v3_c02", "boulder", 28.38, 46.85, "main"),
             ("white-510c_c01", "difficulty", 3.0, None, "main")])
+        self.assertEqual(result.stdout.count("presnap:"), 1)
+
+    def test_a_hook_on_the_same_source_bounds_the_in_point_after_a_card(self):
+        """钩子与线路取自同一份源片：钩子播到 5.5 s，图卡之后线路的入点就不能吸回 4.5 s 的词首——
+        否则刚播过的那 1 s 画面会在图卡之后再放一遍；出点之内没有词首，入点保持计划位置。
+        词首在钩子出点之后（5.3 s）照常吸附：下界只挡回放，不是一概不吸。"""
+        collection = self.card_list()
+        collection["opening"] = {"hooks": [{"source": "boulder", "in": 5.0, "out": 5.5}]}
+        self.words("boulder", [(4.5, 4.9), (10.0, 10.4)])
+        result = self.build(collection)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.segments(self.plan()), [
+            ("hook_01", "boulder", 5.0, 5.5, "hook"),
+            ("card_black-v3", "card_black-v3", 0, 1.5, "card"),
+            ("black-v3_c01", "boulder", 5.55, 28.38, "main")])
+        self.assertNotIn("presnap:", result.stdout)
+
+        collection["opening"]["hooks"][0]["out"] = 5.2
+        self.words("boulder", [(4.5, 4.9), (5.3, 5.5)])
+        result = self.build(collection)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.segments(self.plan())[-1], ("black-v3_c01", "boulder", 5.26, 28.38, "main"))
         self.assertEqual(result.stdout.count("presnap:"), 1)
 
     def test_a_source_without_words_keeps_the_planned_points_and_says_so(self):
