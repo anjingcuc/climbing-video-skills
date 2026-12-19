@@ -79,6 +79,20 @@ class WorkedExample(unittest.TestCase):
             {"term": "交叉脚", "gid": 1, "gid_end": 2, "start": 0.2, "end": 0.6, "cue": 1}]}
         Draft202012Validator(load(CONTRACTS / "terms.schema.json")).validate(spanning)
 
+    def test_a_hit_may_record_which_dictionary_section_it_came_from(self):
+        """section 可选，只有术语 / 专名 / 项目三个值（lexicon 的分节名）；别的值不收。
+        合集的术语药丸按它只取「术语」；没有 section 的旧 terms.json 照旧合规，只是不出药丸。"""
+        validator = Draft202012Validator(load(CONTRACTS / "terms.schema.json"))
+        for section in ("术语", "专名", "项目"):
+            hit = {"term": "挂脚", "gid": 2, "gid_end": 2, "start": 1.252, "end": 1.6, "cue": 1,
+                   "section": section}
+            validator.validate({"n_glossary": 1, "n_kept": 3, "terms": [hit]})
+        stray = {"term": "挂脚", "gid": 2, "gid_end": 2, "start": 1.252, "end": 1.6, "cue": 1,
+                 "section": "热词"}
+        with self.assertRaises(jsonschema.ValidationError) as caught:
+            validator.validate({"n_glossary": 1, "n_kept": 3, "terms": [stray]})
+        self.assertIn("'section'", str(caught.exception))
+
 
 if __name__ == "__main__":
     unittest.main()
