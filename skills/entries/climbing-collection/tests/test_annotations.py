@@ -409,7 +409,7 @@ class AnnotationRejectionTests(AnnotationProject):
         Image.new("RGBA", (720, 1280), (0, 0, 0, 0)).save(hud, format="PNG")
         self.assert_stops(1, "clips[1] (boulder_001) 的 hud_image", "PNG 720×1280", "1080×1920")
         Image.new("RGBA", (1080, 1920), (9, 30, 44, 255)).save(hud, format="PNG")
-        self.assert_stops(1, "clips[1] (boulder_001) 的 hud_image", "sha256 与叠加图层计划记录的不符")
+        self.assert_stops(1, "clips[1] (boulder_001) 的 hud_image", "sha256 与 叠加图层计划 记录的不符")
 
     def test_overlapping_windows_are_refused(self):
         """同一时刻只能铺一张 HUD：窗口重叠的计划不收。"""

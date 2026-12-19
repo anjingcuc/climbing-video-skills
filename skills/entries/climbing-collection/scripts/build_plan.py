@@ -53,6 +53,7 @@ import math
 import os
 import sys
 from pathlib import Path
+from typing import NamedTuple
 
 SCHEMA_PATH = Path(__file__).resolve().parents[1] / "contracts" / "collection_list.schema.json"
 PLAN_SCHEMA = "climbing_chapter_plan_v1"
@@ -94,6 +95,10 @@ PILL_SECTION = "术语"
 MAX_PILLS = 8
 MIN_PILL_SECONDS = 1.2
 OCCLUSION_AUDIT = "occlusion_audit.json"
+# 三类 HUD 的片段前缀与说明行里的名词：线路不能占这些前缀加另一条有 HUD 的线路 id，否则 plan 里重名
+HUD_CLIPS = (("progress", BADGE_CLIP_PREFIX, "接触进度牌片段"),
+             ("annotations", ANNOTATION_CLIP_PREFIX, "箭头标注片段"),
+             ("pills", PILL_CLIP_PREFIX, "术语药丸片段"))
 DERIVED_HINT = ("——重跑 climbing-explain-render 的 climber_occlusion.py main，"
                 "让 media.json、main.mp4 与 occlusion_audit.json 一起出")
 
@@ -187,16 +192,10 @@ def validate_list(collection):
     # 线路不能占这些前缀加另一条有 HUD 的线路 id，否则 plan 里重名
     for index, route in enumerate(routes):
         for other in routes:
-            hud = other.get("hud", {})
-            if "progress" in hud and route["id"] == BADGE_CLIP_PREFIX + other["id"]:
-                errors.append("routes[%d] (%s): id 留给 %s 的接触进度牌片段，换一个"
-                              % (index, route["id"], other["id"]))
-            if "annotations" in hud and route["id"] == ANNOTATION_CLIP_PREFIX + other["id"]:
-                errors.append("routes[%d] (%s): id 留给 %s 的箭头标注片段，换一个"
-                              % (index, route["id"], other["id"]))
-            if "pills" in hud and route["id"] == PILL_CLIP_PREFIX + other["id"]:
-                errors.append("routes[%d] (%s): id 留给 %s 的术语药丸片段，换一个"
-                              % (index, route["id"], other["id"]))
+            for key, prefix, noun in HUD_CLIPS:
+                if key in other.get("hud", {}) and route["id"] == prefix + other["id"]:
+                    errors.append("routes[%d] (%s): id 留给 %s 的%s，换一个"
+                                  % (index, route["id"], other["id"], noun))
 
     # 保留区间引用的源必须已声明；出点必须大于入点；用到源尾之后不能再有同一源的区间
     used = set()
@@ -413,41 +412,94 @@ def cut_head_id(route, cut_index):
     return "%s_%s01" % (segment_id, suffix) if suffix else segment_id
 
 
+class PngHints(NamedTuple):
+    """核对一张全画布 PNG 时给人看的去向：what 是这类图的名词（Pillow 缺失时说），其余各是一句去向——
+    文件不存在（missing）、不是全画布的 kind（redraw）、尺寸与记录对不上（recorded_in 说记录在哪份产物里、
+    record 是去向）、sha256 与 sha_source 记录的对不上（sha 是去向）。"""
+    what: str
+    missing: str
+    kind: str
+    redraw: str
+    recorded_in: str
+    record: str
+    sha_source: str
+    sha: str
+
+
+CARD_PNG = PngHints(what="图卡", kind="PNG", redraw="重出这条线路的线路图卡",
+                    missing="先用 climbing-explain-render 的 readline_still.py route-card 出这条线路的线路图卡"
+                            "（1080×1920 PNG）", recorded_in="", record="", sha_source="", sha="")
+BADGE_PNG = PngHints(what="接触进度牌", kind="透明 PNG", redraw="重出这条线路的接触进度牌",
+                     missing="牌重出过就重跑 progress-badges，别挪动或改名", recorded_in="图层集",
+                     record="重跑 progress-badges，让图层集与图一致", sha_source="progress_badges",
+                     sha="牌重出过就重跑 progress-badges")
+HUD_PNG = PngHints(what="标注窗口", kind="透明 PNG", redraw="重出叠加图层计划",
+                   missing="计划重出过就重出，别挪动或改名", recorded_in="计划",
+                   record="重出计划，让计划与图一致", sha_source="叠加图层计划", sha="图重出过就重出计划")
+
+
+def full_canvas_png(written, project, where, label, hints, read_errors):
+    """一张全画布 1080×1920 PNG 的核对（图卡、进度牌、标注 HUD 共用）→ (尺寸, 说明行)。
+
+    文件不存在、读不了记进 read_errors（上游产物读不了，退出码 2）；不是全画布的 PNG 返回说明行
+    （对不上，退出码 1）；合格返回 ((宽, 高), [])，前两种情况尺寸是 None。
+    """
+    try:
+        from PIL import Image
+    except ImportError as exc:
+        raise UpstreamError("校验%s需要 Pillow：%s" % (hints.what, exc))
+    path = resolve(written, project)
+    if not path.is_file():
+        read_errors.append("%s: %s 不存在——%s" % (where, label, hints.missing))
+        return None, []
+    try:
+        with Image.open(path) as opened:
+            image_format, size = opened.format, opened.size
+    except OSError as exc:
+        read_errors.append("%s: %s 读不了，不是一张能打开的图片（%s）" % (where, label, exc))
+        return None, []
+    if image_format != "PNG" or size != CARD_SIZE:
+        return size, ["%s: %s 是 %s %d×%d，必须是全画布 1080×1920 的%s——%s"
+                      % (where, label, image_format, size[0], size[1], hints.kind, hints.redraw)]
+    return size, []
+
+
+def described_png(recorded, project, where, label, hints, read_errors):
+    """产物里带图片描述（path、width、height、sha256）的全画布 PNG：文件合格后，再核对描述记的尺寸与
+    sha256 与文件一致 → 说明行。"""
+    size, problems = full_canvas_png(recorded["path"], project, where, label, hints, read_errors)
+    if size is None or problems:
+        return problems
+    if (recorded["width"], recorded["height"]) != size:
+        return ["%s: %s 在%s里记的是 %d×%d，文件实为 %d×%d——%s"
+                % (where, label, hints.recorded_in, recorded["width"], recorded["height"],
+                   size[0], size[1], hints.record)]
+    if sha256_file(resolve(recorded["path"], project)) != str(recorded["sha256"]).lower():
+        return ["%s: %s 的 sha256 与 %s 记录的不符——%s" % (where, label, hints.sha_source, hints.sha)]
+    return []
+
+
 def route_cards(collection, project):
     """每条声明了 card 的线路 → {"media": 图片描述, "duration": 停留秒数}。
 
     图卡是读线能力（climbing-explain-render）的静帧产物：必须是全画布 1080×1920 的
-    PNG，这样靠恒等变换落位、与正片同一取景。不合格的逐条列出，什么都不写。
+    PNG，这样靠恒等变换落位、与正片同一取景。不合格的逐条列出（退出码 2），什么都不写。
     """
     declared = [(index, route) for index, route in enumerate(collection["routes"])
                 if "card" in route]
     if not declared:
         return {}
-    try:
-        from PIL import Image
-    except ImportError as exc:
-        raise UpstreamError("校验图卡需要 Pillow：%s" % exc)
     cards, errors = {}, []
     for index, route in declared:
         where = "routes[%d] (%s).card" % (index, route["id"])
         written = route["card"]["image"]
+        size, problems = full_canvas_png(written, project, where, "图卡 %s" % written, CARD_PNG, errors)
+        if size is None:
+            continue
+        if problems:
+            errors += problems
+            continue
         path = resolve(written, project)
-        if not path.is_file():
-            errors.append("%s: 图卡 %s 不存在——先用 climbing-explain-render 的 readline_still.py"
-                          " route-card 出这条线路的线路图卡（1080×1920 PNG）" % (where, written))
-            continue
-        try:
-            with Image.open(path) as image:
-                image_format, size = image.format, image.size
-        except OSError as exc:
-            errors.append("%s: 图卡 %s 读不了，不是一张能打开的图片（%s）"
-                          % (where, written, exc))
-            continue
-        if image_format != "PNG" or size != CARD_SIZE:
-            errors.append("%s: 图卡 %s 是 %s %d×%d，必须是全画布 1080×1920 的 PNG"
-                          "——重出这条线路的线路图卡"
-                          % (where, written, image_format, size[0], size[1]))
-            continue
         cards[route["id"]] = {
             "media": {"path": str(path), "sha256": sha256_file(path),
                       "width": size[0], "height": size[1]},
@@ -475,7 +527,6 @@ REVEAL_HINT = ("先用 climbing-grip-contact 的 reveal 出这条线路的 revea
                "（holds/reveal.json）")
 BADGES_HINT = ("先用 climbing-explain-render 的 readline_still.py progress-badges 出这条线路"
                "的接触进度牌")
-BADGE_SIZE = (1080, 1920)   # 进度牌图层：全画布透明 PNG，靠恒等变换落位
 
 
 def contract_roots(skill):
@@ -604,42 +655,17 @@ def climbing_source(route, badges, reveal, media_of, where, errors):
 
 
 def badge_image_errors(badges, project, where, read_errors):
-    """每张牌：存在、读得了（否则记进 read_errors）、是全画布 1080×1920 的 PNG、与图层集记录的尺寸和
-    sha256 一致（否则返回说明行）。"""
-    try:
-        from PIL import Image
-    except ImportError as exc:
-        raise UpstreamError("校验接触进度牌需要 Pillow：%s" % exc)
+    """每张牌：存在、是全画布 1080×1920 的 PNG、与图层集记录的尺寸和 sha256 一致。"""
     errors = []
     for index, event in enumerate(badges["events"]):
         image = event["image"]
-        label = "events[%d] (order %s) 的进度牌 %s" % (index, event["order"], image["path"])
-        path = resolve(image["path"], project)
-        if not path.is_file():
-            read_errors.append("%s: %s 不存在——牌重出过就重跑 progress-badges，别挪动或改名"
-                               % (where, label))
-            continue
-        try:
-            with Image.open(path) as opened:
-                image_format, size = opened.format, opened.size
-        except OSError as exc:
-            read_errors.append("%s: %s 读不了，不是一张能打开的图片（%s）" % (where, label, exc))
-            continue
-        if image_format != "PNG" or size != BADGE_SIZE:
-            errors.append("%s: %s 是 %s %d×%d，必须是全画布 1080×1920 的透明 PNG"
-                          "——重出这条线路的接触进度牌"
-                          % (where, label, image_format, size[0], size[1]))
-        elif (image["width"], image["height"]) != size:
-            errors.append("%s: %s 在图层集里记的是 %d×%d，文件实为 %d×%d"
-                          "——重跑 progress-badges，让图层集与图一致"
-                          % (where, label, image["width"], image["height"], size[0], size[1]))
-        elif sha256_file(path) != str(image["sha256"]).lower():
-            errors.append("%s: %s 的 sha256 与 progress_badges 记录的不符"
-                          "——牌重出过就重跑 progress-badges" % (where, label))
+        errors += described_png(image, project, where,
+                                "events[%d] (order %s) 的进度牌 %s" % (index, event["order"], image["path"]),
+                                BADGE_PNG, read_errors)
     return errors
 
 
-def route_progress(index, route, media_of, schemas, project):
+def route_progress(index, route, schemas, media_of, project):
     """一条线路的 hud.progress → (依据, 读不了的错误, 对不上的错误)；有错时第一项是 None。"""
     where = "routes[%d] (%s).hud.progress" % (index, route["id"])
     progress = route["hud"]["progress"]
@@ -652,10 +678,10 @@ def route_progress(index, route, media_of, schemas, project):
                           where, BADGES_HINT, read_errors)
     if read_errors:
         return None, read_errors, []
-    media_schema, reveal_schema, badges_schema = schemas
-    problems += product_errors(reveal, reveal_schema, media_schema, where, "reveal",
+    media_schema = schemas[MEDIA_CONTRACT[1]]
+    problems += product_errors(reveal, schemas[REVEAL_PRODUCT[1]], media_schema, where, "reveal",
                              progress["reveal"], REVEAL_PRODUCT[2])
-    problems += product_errors(badges, badges_schema, media_schema, where, "progress_badges",
+    problems += product_errors(badges, schemas[BADGES_PRODUCT[1]], media_schema, where, "progress_badges",
                              progress["badges"], BADGES_PRODUCT[2])
     if problems:
         return None, [], problems
@@ -674,29 +700,11 @@ def hud_progress(collection, entries, project):
     """每条声明了 hud.progress 的线路 → {线路 id: {where, reveal, badges, source}}。
 
     reveal 按 climbing-grip-contact 的契约、图层集按 climbing-explain-render 的契约查形状，
-    再核对图层集与 reveal 一一对应、媒体与线路源片同一尺寸、每张牌是全画布 PNG 且与记录一致。
-    读不了的逐条列出（退出码 2），对不上是清单不合规（退出码 1）；都不写 plan。没有线路声明时不读任何文件。
+    再核对图层集与 reveal 一一对应、媒体与线路源片同一尺寸、每张牌是全画布 PNG 且与记录一致
+    （规则与退出码见 check_routes）。
     """
-    declared = [(index, route) for index, route in enumerate(collection["routes"])
-                if "progress" in route.get("hud", {})]
-    if not declared:
-        return {}
-    first = "routes[%d] (%s).hud.progress" % (declared[0][0], declared[0][1]["id"])
-    schemas = tuple(producer_schema(skill, name, first)
-                    for skill, name in (MEDIA_CONTRACT, REVEAL_PRODUCT[:2], BADGES_PRODUCT[:2]))
     media_of = {entry[0]["id"]: entry[0]["media"] for entry in entries}
-    hud, read_errors, problems = {}, [], []
-    for index, route in declared:
-        found, unreadable, mismatches = route_progress(index, route, media_of, schemas, project)
-        read_errors += unreadable
-        problems += mismatches
-        if found is not None:
-            hud[route["id"]] = found
-    if read_errors:
-        raise UpstreamError("\n".join(read_errors + problems))
-    if problems:
-        raise ListError("\n".join(problems))
-    return hud
+    return check_routes(collection, "progress", route_progress, media_of, project)
 
 
 # ---------------------------------------------------------------- 箭头 / 力量流动标注
@@ -713,7 +721,6 @@ ANNOTATION_HINT = ("——先用 climbing-explain-render 的 align_narration.py 
 FLOW_GROUPS = ("facing", "tension", "flow", "contact", "principle")
 DECLARATION_GROUPS = ("prompts", "highlights", "arrows") + FLOW_GROUPS
 REFUSED_GROUPS = {"prompts": "技术卡", "principle": "原理条"}
-HUD_IMAGE_SIZE = (1080, 1920)   # 标注窗口的 HUD 图层：全画布透明 PNG，靠恒等变换落位
 
 
 def declaration_index(declaration):
@@ -808,39 +815,17 @@ def annotation_errors(route, plan, declaration, derived, where):
 def hud_image_errors(plan, project, where, read_errors):
     """每窗的 hud_image：存在、读得了（否则记进 read_errors）、是全画布 1080×1920 的 PNG、
     与计划记录的尺寸和 sha256 一致（否则返回说明行）。"""
-    try:
-        from PIL import Image
-    except ImportError as exc:
-        raise UpstreamError("校验标注窗口需要 Pillow：%s" % exc)
-    problems = []
+    errors = []
     for position, clip in enumerate(plan["clips"]):
-        if "hud_image" not in clip:
-            continue
-        image = clip["hud_image"]
-        label = "clips[%d] (%s) 的 hud_image %s" % (position, clip["id"], image["path"])
-        path = resolve(image["path"], project)
-        if not path.is_file():
-            read_errors.append("%s: %s 不存在——计划重出过就重出，别挪动或改名" % (where, label))
-            continue
-        try:
-            with Image.open(path) as opened:
-                image_format, size = opened.format, opened.size
-        except OSError as exc:
-            read_errors.append("%s: %s 读不了，不是一张能打开的图片（%s）" % (where, label, exc))
-            continue
-        if image_format != "PNG" or size != HUD_IMAGE_SIZE:
-            problems.append("%s: %s 是 %s %d×%d，必须是全画布 1080×1920 的透明 PNG——重出叠加图层计划"
-                            % (where, label, image_format, size[0], size[1]))
-        elif (image["width"], image["height"]) != size:
-            problems.append("%s: %s 在计划里记的是 %d×%d，文件实为 %d×%d——重出计划，让计划与图一致"
-                            % (where, label, image["width"], image["height"], size[0], size[1]))
-        elif sha256_file(path) != str(image["sha256"]).lower():
-            problems.append("%s: %s 的 sha256 与叠加图层计划记录的不符——图重出过就重出计划"
-                            % (where, label))
-    return problems
+        if "hud_image" in clip:
+            image = clip["hud_image"]
+            errors += described_png(image, project, where,
+                                    "clips[%d] (%s) 的 hud_image %s" % (position, clip["id"], image["path"]),
+                                    HUD_PNG, read_errors)
+    return errors
 
 
-def route_annotations(index, route, derived, schemas, project):
+def route_annotations(index, route, schemas, derived, project):
     """一条线路的 hud.annotations → (依据, 读不了的错误, 对不上的错误)；有错时第一项是 None。"""
     where = "routes[%d] (%s).hud.annotations" % (index, route["id"])
     declared = route["hud"]["annotations"]
@@ -852,11 +837,10 @@ def route_annotations(index, route, derived, schemas, project):
                                ANNOTATION_HINT, read_errors)
     if read_errors:
         return None, read_errors, []
-    overlay_schema, declaration_schema = schemas
-    problems += product_errors(plan, overlay_schema, overlay_schema, where, "叠加图层计划",
+    problems += product_errors(plan, schemas[OVERLAY_PRODUCT[1]], schemas[OVERLAY_PRODUCT[1]], where, "叠加图层计划",
                                declared["overlay_plan"], OVERLAY_PRODUCT[2])
-    problems += product_errors(declaration, declaration_schema, declaration_schema, where, "抱石标注清单",
-                               declared["declaration"], DECLARATION_PRODUCT[2])
+    problems += product_errors(declaration, schemas[DECLARATION_PRODUCT[1]], schemas[DECLARATION_PRODUCT[1]], where,
+                               "抱石标注清单", declared["declaration"], DECLARATION_PRODUCT[2])
     if problems:
         return None, [], problems
     problems, kept = annotation_errors(route, plan, declaration, derived, where)
@@ -874,28 +858,9 @@ def hud_annotations(collection, derived, project):
 
     叠加图层计划与抱石标注清单各按 climbing-explain-render 的契约查形状，再核对计划说的是这条线路、
     它的源是这条线路 cuts 所用的派生主片，窗口只画箭头、力量流动与岩点高亮、不超过 6 条、每条不短于
-    1.2 s，每窗的 hud_image 是全画布 PNG 且与记录一致。读不了的逐条列出（退出码 2），对不上是清单
-    不合规（退出码 1）；都不写 plan。没有线路声明时不读任何文件。
+    1.2 s，每窗的 hud_image 是全画布 PNG 且与记录一致（规则与退出码见 check_routes）。
     """
-    declared = [(index, route) for index, route in enumerate(collection["routes"])
-                if "annotations" in route.get("hud", {})]
-    if not declared:
-        return {}
-    first = "routes[%d] (%s).hud.annotations" % (declared[0][0], declared[0][1]["id"])
-    schemas = tuple(producer_schema(*product[:2], first)
-                    for product in (OVERLAY_PRODUCT, DECLARATION_PRODUCT))
-    annotations, read_errors, problems = {}, [], []
-    for index, route in declared:
-        found, unreadable, mismatches = route_annotations(index, route, derived, schemas, project)
-        read_errors += unreadable
-        problems += mismatches
-        if found is not None:
-            annotations[route["id"]] = found
-    if read_errors:
-        raise UpstreamError("\n".join(read_errors + problems))
-    if problems:
-        raise ListError("\n".join(problems))
-    return annotations
+    return check_routes(collection, "annotations", route_annotations, derived, project)
 
 
 def hook_overlap_notes(collection, annotations, derived):
@@ -931,6 +896,46 @@ CUES_PRODUCT = ("climbing-transcribe", "cues.schema.json", "climbing-transcribe 
 BIOMECH_PRODUCT = ("climbing-pose-tracking", "biomech.schema.json", "climbing_biomech_v1")
 PILLS_HINT = ("——先用 climbing-transcribe 转写这份源片（lexicon → run → recut 同批出 terms.json 与 cues.json），"
               "再用 climbing-pose-tracking 的 biomech.py 出它的 biomech.json")
+
+# 三类 HUD 各核对哪些生产者契约（技能名、契约文件名）：进度牌查媒体描述、reveal 与图层集；标注查叠加图层
+# 计划与抱石标注清单；药丸查术语高亮、字幕条与生物力学摘要
+HUD_PRODUCTS = {
+    "progress": (MEDIA_CONTRACT, REVEAL_PRODUCT, BADGES_PRODUCT),
+    "annotations": (OVERLAY_PRODUCT, DECLARATION_PRODUCT),
+    "pills": (TERMS_PRODUCT, CUES_PRODUCT, BIOMECH_PRODUCT),
+}
+
+
+def declared_routes(collection, key):
+    """声明了 hud.<key> 的线路 → [(序号, 线路)]。"""
+    return [(index, route) for index, route in enumerate(collection["routes"])
+            if key in route.get("hud", {})]
+
+
+def check_routes(collection, key, check, context, project):
+    """三类 HUD 核对的共同骨架 → {线路 id: 依据}。
+
+    没有线路声明时不读任何文件；有就先按技能名取生产者契约（按契约文件名查），再逐条核对：
+    check(序号, 线路, 契约, context, 项目目录) → (依据, 读不了的错误, 对不上的错误)，有错时第一项是 None。
+    读不了的逐条列出（退出码 2，压过对不上的），对不上是清单不合规（退出码 1）；都不写 plan。
+    """
+    declared = declared_routes(collection, key)
+    if not declared:
+        return {}
+    first = "routes[%d] (%s).hud.%s" % (declared[0][0], declared[0][1]["id"], key)
+    schemas = {product[1]: producer_schema(product[0], product[1], first) for product in HUD_PRODUCTS[key]}
+    found, read_errors, problems = {}, [], []
+    for index, route in declared:
+        kept, unreadable, mismatches = check(index, route, schemas, context, project)
+        read_errors += unreadable
+        problems += mismatches
+        if kept is not None:
+            found[route["id"]] = kept
+    if read_errors:
+        raise UpstreamError("\n".join(read_errors + problems))
+    if problems:
+        raise ListError("\n".join(problems))
+    return found
 
 
 def pill_source_errors(route, subs_of, paths, where):
@@ -975,7 +980,7 @@ def batch_errors(terms, cues, where):
     return problems
 
 
-def route_pills(index, route, subs_of, schemas, project):
+def route_pills(index, route, schemas, subs_of, project):
     """一条线路的 hud.pills → (依据, 读不了的错误, 对不上的错误)；有错时第一项是 None。"""
     where = "routes[%d] (%s).hud.pills" % (index, route["id"])
     declared = route["hud"]["pills"]
@@ -986,10 +991,9 @@ def route_pills(index, route, subs_of, schemas, project):
     biomech = load_product(paths["biomech"], "生物力学摘要", declared["biomech"], where, PILLS_HINT, read_errors)
     if read_errors:
         return None, read_errors, []
-    terms_schema, cues_schema, biomech_schema = schemas
-    problems += shape_lines(terms, terms_schema, where, "术语高亮", declared["terms"], TERMS_PRODUCT[2])
-    problems += shape_lines(cues, cues_schema, where, "字幕条", declared["cues"], CUES_PRODUCT[2])
-    problems += shape_lines(biomech, biomech_schema, where, "生物力学摘要", declared["biomech"],
+    problems += shape_lines(terms, schemas[TERMS_PRODUCT[1]], where, "术语高亮", declared["terms"], TERMS_PRODUCT[2])
+    problems += shape_lines(cues, schemas[CUES_PRODUCT[1]], where, "字幕条", declared["cues"], CUES_PRODUCT[2])
+    problems += shape_lines(biomech, schemas[BIOMECH_PRODUCT[1]], where, "生物力学摘要", declared["biomech"],
                             BIOMECH_PRODUCT[2])
     if problems:
         return None, [], problems
@@ -1007,29 +1011,11 @@ def hud_pills(collection, entries, project):
 
     术语高亮与字幕条按 climbing-transcribe 的契约、生物力学摘要按 climbing-pose-tracking 的契约查形状；
     字幕条必须是这条线路某一刀所用源片的字幕目录，术语高亮与它同一目录、同一批（每处命中指回一条字幕条且时间落在
-    那条之内）。读不了的逐条列出（退出码 2），对不上是清单不合规（退出码 1）；都不写 plan。没有线路声明时不读任何文件。
+    那条之内）。规则与退出码见 check_routes。
     """
-    declared = [(index, route) for index, route in enumerate(collection["routes"])
-                if "pills" in route.get("hud", {})]
-    if not declared:
-        return {}
-    first = "routes[%d] (%s).hud.pills" % (declared[0][0], declared[0][1]["id"])
-    schemas = tuple(producer_schema(*product[:2], first)
-                    for product in (TERMS_PRODUCT, CUES_PRODUCT, BIOMECH_PRODUCT))
     resolved = {entry[0]["id"]: entry[1] for entry in entries}
     subs_of = {source["id"]: (source["subs"], resolved[source["id"]]) for source in collection["sources"]}
-    pills, read_errors, problems = {}, [], []
-    for index, route in declared:
-        found, unreadable, mismatches = route_pills(index, route, subs_of, schemas, project)
-        read_errors += unreadable
-        problems += mismatches
-        if found is not None:
-            pills[route["id"]] = found
-    if read_errors:
-        raise UpstreamError("\n".join(read_errors + problems))
-    if problems:
-        raise ListError("\n".join(problems))
-    return pills
+    return check_routes(collection, "pills", route_pills, subs_of, project)
 
 
 def select_pills(route, found, duration_of):
