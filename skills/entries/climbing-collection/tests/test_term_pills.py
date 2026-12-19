@@ -15,6 +15,7 @@ from PIL import Image
 from support import (FIXTURES, bright_pixels, make_project, read_json, run_capability, run_cli,
                      schema, sha256_file, single_route_list, validate, write_badges, write_biomech,
                      write_card, write_json, write_pill_cues, write_reveal, write_terms)
+from test_progress_badges import GOLDEN_SINGLE, normalized_plan_text
 
 TERMS, CUES, BIOMECH = "subs/boulder/terms.json", "subs/boulder/cues.json", "pose/boulder/biomech.json"
 WHERE = "routes[0] (black-v3).hud.pills"
@@ -24,14 +25,22 @@ class PillProject(unittest.TestCase):
     """黑 V3 一条线路（boulder 5.55–28.38 s）：8 条字幕条、7 处术语高亮命中；躯干默认在画面左下角，离两个药丸槽位都远。"""
 
     # 每条 (起, 止, 词…)：词等分这一条
-    CUES_DOC = [(6.0, 7.0, "我们来看"), (8.0, 8.6, "挂脚"), (9.0, 11.0, "然后", "换脚"), (12.0, 12.5, "Tiffany"),
-                (13.0, 15.0, "贴墙"), (16.0, 18.0, "挂脚", "再来"), (20.0, 20.4, "勾脚"), (22.0, 24.0, "V3")]
+    CUES_DOC = [(6.0, 7.0, "我们来看"), (8.0, 9.4, "挂脚"), (10.0, 12.0, "换脚", "然后"), (13.0, 13.5, "Tiffany"),
+                (14.0, 16.0, "贴墙"), (17.0, 19.0, "挂脚", "再来"), (20.0, 20.4, "勾脚"), (22.0, 24.0, "V3")]
     # 每处 (term, gid, start, end, cue, section)：挂脚两处（首次在 cue 2）、换脚、勾脚是术语；Tiffany 是专名；
     # 贴墙的命中没有 section（旧项目的 terms.json）；V3 是项目词。能出药丸的是前三枚
-    HITS = [("挂脚", 1, 8.0, 8.6, 2, "术语"), ("换脚", 3, 10.0, 11.0, 3, "术语"), ("Tiffany", 4, 12.0, 12.5, 4, "专名"),
-            ("贴墙", 5, 13.0, 15.0, 5, None), ("挂脚", 6, 16.0, 17.0, 6, "术语"), ("勾脚", 8, 20.0, 20.4, 7, "术语"),
+    HITS = [("挂脚", 1, 8.0, 9.4, 2, "术语"), ("换脚", 2, 10.0, 11.0, 3, "术语"), ("Tiffany", 4, 13.0, 13.5, 4, "专名"),
+            ("贴墙", 5, 14.0, 16.0, 5, None), ("挂脚", 6, 17.0, 18.0, 6, "术语"), ("勾脚", 8, 20.0, 20.4, 7, "术语"),
             ("V3", 9, 22.0, 24.0, 8, "项目")]
-    PILLS = [("挂脚", 8.0, 8.6), ("换脚", 10.0, 11.0), ("勾脚", 20.0, 21.2)]     # 勾脚的字幕条只有 0.4 s，拉到 1.2 s
+    # 窗是 [词首, 所在字幕条的止)：换脚的字幕条到 12.0 s；勾脚的字幕条只有 0.4 s，拉到 1.2 s
+    PILLS = [("挂脚", 8.0, 9.4), ("换脚", 10.0, 12.0), ("勾脚", 20.0, 21.2)]
+    SEGMENTS = [("black-v3_c01_p01", "boulder", 5.55, 8.0, "main"),
+                ("black-v3_c01_p02", "boulder", 8.0, 9.4, "main"),
+                ("black-v3_c01_p03", "boulder", 9.4, 10.0, "main"),
+                ("black-v3_c01_p04", "boulder", 10.0, 12.0, "main"),
+                ("black-v3_c01_p05", "boulder", 12.0, 20.0, "main"),
+                ("black-v3_c01_p06", "boulder", 20.0, 21.2, "main"),
+                ("black-v3_c01_p07", "boulder", 21.2, 28.38, "main")]
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -163,7 +172,7 @@ class PillProductTests(PillProject):
         self.assert_stops(1, "%s: terms.json 的命中「挂脚」不在任何字幕条里（cue 为 null）" % WHERE)
         write_terms(self.root / "subs" / "boulder", [("挂脚", 1, 7.5, 8.6, 2, "术语")] + self.HITS[1:])
         self.assert_stops(1, "%s: terms.json 的命中「挂脚」的时间 7.50–8.60 s 落在它所指的 cue 2"
-                              "（8.00–8.60 s）之外" % WHERE, "同一次 recut")
+                              "（8.00–9.40 s）之外" % WHERE, "同一次 recut")
 
     def test_terms_next_to_another_cues_file_is_refused(self):
         """terms.json 与 cues.json 是同一次 recut 写在同一字幕目录的：分在两处不收。"""
@@ -174,6 +183,198 @@ class PillProductTests(PillProject):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("%s: 术语高亮 subs/other/terms.json 与字幕条 %s 不在同一字幕目录" % (WHERE, CUES),
                       result.stdout)
+        self.assertFalse(self.project["plan_path"].exists())
+
+
+class PillSelectionTests(PillProject):
+    """只取术语节的命中、同一术语只出首次、每条线路不超过 8 枚、从词首显示到所在字幕条结束且不短于 1.2 s；
+    保留区间按药丸窗切成子段（_p），每枚药丸按子段铺在一轨 term-pills 上。"""
+
+    def pills_of(self, plan):
+        return self.track(plan, "term-pills")
+
+    def notes_of(self, plan):
+        return plan["notes"]["pills"]["black-v3"]
+
+    def images(self, plan):
+        """每枚药丸的 (术语, 图片路径)：按图片里的字认不出来，按 notes 的顺序与片段一一对应。"""
+        return [(pill["term"], pill["image"]) for pill in self.notes_of(plan)["kept"]]
+
+    def test_pills_come_from_the_term_section_first_occurrence_only_and_bind_their_sub_segments(self):
+        """7 处命中里只有术语节的首次出药丸：挂脚（第二处不出）、换脚、勾脚；Tiffany 是专名、V3 是项目词、
+        贴墙的命中没有分节。保留区间按三枚药丸的窗切成七段 _p01…_p07，每枚药丸铺在自己的子段上；
+        勾脚的字幕条只有 0.4 s，拉到 1.2 s。"""
+        result, plan = self.build_ok(self.pill_list())
+        self.assertEqual(self.segments(plan), self.SEGMENTS)
+        self.assertEqual(plan["chapters"], [{"id": "black-v3", "title": "黑 V3", "short": "黑 V3", "segment_ids": [
+            "black-v3_c01_p%02d" % index for index in range(1, 8)]}])
+        self.assertEqual([overlay["name"] for overlay in plan["overlays"]], ["term-pills"])
+        clips = self.pills_of(plan)
+        self.assertEqual([(clip[0], clip[1]) for clip in clips], [
+            ("pill_black-v3_c01_p02", "black-v3_c01_p02"),
+            ("pill_black-v3_c01_p04", "black-v3_c01_p04"),
+            ("pill_black-v3_c01_p06", "black-v3_c01_p06")])
+        # 图片描述与文件一致：全画布 PNG，sha256 对得上；文件名带内容哈希
+        images = [clip[2] for clip in clips]
+        self.assertEqual([Path(path).name.rsplit("_", 1)[0] for path in images],
+                         ["pill_black-v3_01", "pill_black-v3_02", "pill_black-v3_03"])
+        for path, clip in zip(images, plan["overlays"][0]["clips"]):
+            self.assertEqual(Path(path).parent, self.root / "draft" / "assets")
+            self.assertEqual(sha256_file(path), clip["image"]["sha256"])
+            with Image.open(path) as image:
+                self.assertEqual((image.width, image.height), (1080, 1920))
+        self.assertEqual(result.stdout.count("presnap:"), 0)
+        self.assertIn("pills: %s 命中 7 处：术语 4、专名 1、项目 1、未分节 1；铺 3 枚" % WHERE, result.stdout)
+        self.assertNotIn("不铺", result.stdout)
+
+    def test_notes_record_the_products_and_every_decision(self):
+        """plan 的 notes 记下三份产物（路径与 sha256）、药丸源片、每枚药丸的词、窗、槽位与图；装配不读。"""
+        _, plan = self.build_ok(self.pill_list())
+        images = [clip["image"] for clip in plan["overlays"][0]["clips"]]
+        self.assertEqual(self.notes_of(plan), {
+            "source": "boulder",
+            "terms": str(self.root / TERMS), "terms_sha256": sha256_file(self.root / TERMS),
+            "cues": str(self.root / CUES), "cues_sha256": sha256_file(self.root / CUES),
+            "biomech": str(self.root / BIOMECH), "biomech_sha256": sha256_file(self.root / BIOMECH),
+            "kept": [{"term": term, "start": start, "end": end, "slot": "top-left", "image": images[index]}
+                     for index, (term, start, end) in enumerate(self.PILLS)],
+            "dropped": []})
+        for kept, image in zip(self.notes_of(plan)["kept"], plan["overlays"][0]["clips"]):
+            self.assertEqual(kept["image"], image["image"])
+        self.assertEqual(sorted(plan["notes"]), ["pills"])
+
+    def test_at_most_eight_pills_per_route_and_the_rest_are_dropped_by_name(self):
+        """十个不同的术语：前 8 枚铺，第 9、10 枚丢掉并点名；notes 记下原因。"""
+        cues = [(6.0 + 2.0 * index, 7.5 + 2.0 * index, "词%d" % index) for index in range(10)]
+        hits = [("词%d" % index, index, 6.0 + 2.0 * index, 7.5 + 2.0 * index, index + 1, "术语")
+                for index in range(10)]
+        write_pill_cues(self.root / "subs" / "boulder", *cues)
+        write_terms(self.root / "subs" / "boulder", hits)
+        result, plan = self.build_ok(self.pill_list())
+        # 每枚药丸一段、药丸之间各一段：入点到第一枚是 _p01，八枚药丸在偶数段上
+        self.assertEqual([clip[1] for clip in self.pills_of(plan)],
+                         ["black-v3_c01_p%02d" % index for index in range(2, 18, 2)])
+        self.assertEqual([pill["term"] for pill in self.notes_of(plan)["kept"]], ["词%d" % index for index in range(8)])
+        self.assertEqual(self.notes_of(plan)["dropped"], [
+            {"term": "词8", "start": 22.0, "why": "cap", "reason": "超出 8 枚"},
+            {"term": "词9", "start": 24.0, "why": "cap", "reason": "超出 8 枚"}])
+        self.assertIn("pills: %s 超出 8 枚，不铺：词8（22.00 s）、词9（24.00 s）" % WHERE, result.stdout)
+
+    def test_a_short_cue_is_stretched_but_never_past_the_next_pill_or_the_cut_end(self):
+        """够不到 1.2 s 的药丸不铺，并说出被什么挡住：下一枚药丸的词首，或保留区间的出点。"""
+        # 勾脚 20.0 s 起、字幕条到 20.4 s；交叉手 20.8 s 起：勾脚最多到 20.8 s，只有 0.8 s，不铺；交叉手拉到 22.0 s
+        write_pill_cues(self.root / "subs" / "boulder", *self.CUES_DOC[:6], (20.0, 20.4, "勾脚"), (20.8, 21.0, "交叉手"))
+        write_terms(self.root / "subs" / "boulder", self.HITS[:5] + [
+            ("勾脚", 8, 20.0, 20.4, 7, "术语"), ("交叉手", 9, 20.8, 21.0, 8, "术语")])
+        result, plan = self.build_ok(self.pill_list())
+        self.assertEqual([(pill["term"], pill["start"], pill["end"]) for pill in self.notes_of(plan)["kept"]],
+                         [("挂脚", 8.0, 9.4), ("换脚", 10.0, 12.0), ("交叉手", 20.8, 22.0)])
+        self.assertEqual(self.notes_of(plan)["dropped"], [{
+            "term": "勾脚", "start": 20.0, "why": "short",
+            "reason": "下一枚药丸「交叉手」20.80 s 就开始，够不到 1.2 s"}])
+        self.assertIn("pills: %s 「勾脚」20.00 s 起，下一枚药丸「交叉手」20.80 s 就开始，够不到 1.2 s，不铺它"
+                      % WHERE, result.stdout)
+        # 勾脚被丢掉就不切它的窗：换脚之后到交叉手是一段
+        self.assertEqual(self.segments(plan)[-3:], [
+            ("black-v3_c01_p05", "boulder", 12.0, 20.8, "main"),
+            ("black-v3_c01_p06", "boulder", 20.8, 22.0, "main"),
+            ("black-v3_c01_p07", "boulder", 22.0, 28.38, "main")])
+
+        # 末尾的药丸：27.9 s 起、字幕条到 28.2 s，保留区间 28.38 s 就结束——拉不到 1.2 s，不铺
+        write_pill_cues(self.root / "subs" / "boulder", *self.CUES_DOC[:6], (27.9, 28.2, "勾脚"))
+        write_terms(self.root / "subs" / "boulder", self.HITS[:5] + [("勾脚", 8, 27.9, 28.2, 7, "术语")])
+        result, plan = self.build_ok(self.pill_list())
+        self.assertEqual([pill["term"] for pill in self.notes_of(plan)["kept"]], ["挂脚", "换脚"])
+        self.assertEqual(self.notes_of(plan)["dropped"], [{
+            "term": "勾脚", "start": 27.9, "why": "short", "reason": "保留区间 28.38 s 就结束，够不到 1.2 s"}])
+        self.assertIn("pills: %s 「勾脚」27.90 s 起，保留区间 28.38 s 就结束，够不到 1.2 s，不铺它" % WHERE,
+                      result.stdout)
+        # 它被丢掉后前面的子段照旧：最后一枚铺着的药丸（换脚）之后到出点是一段
+        self.assertEqual(self.segments(plan)[-1], ("black-v3_c01_p05", "boulder", 12.0, 28.38, "main"))
+
+    def test_the_window_is_clipped_to_the_cut_and_may_fail_to_reach_1_2_seconds(self):
+        """字幕条比保留区间长时窗裁到出点；裁完够 1.2 s 照铺（正好 1.2 s 也算），不够就不铺。"""
+        # 勾脚 20.0 s 起拉到 21.2 s，保留区间正好 21.2 s 结束：铺（末段就是药丸自己）
+        result, plan = self.build_ok(self.pill_list(cuts=[{"source": "boulder", "in": 5.55, "out": 21.2}]))
+        self.assertEqual([(pill["term"], pill["end"]) for pill in self.notes_of(plan)["kept"]][-1], ("勾脚", 21.2))
+        self.assertEqual(self.segments(plan)[-1], ("black-v3_c01_p06", "boulder", 20.0, 21.2, "main"))
+        # 出点 21.1 s：只有 1.1 s，不铺
+        result, plan = self.build_ok(self.pill_list(cuts=[{"source": "boulder", "in": 5.55, "out": 21.1}]))
+        self.assertEqual([pill["term"] for pill in self.notes_of(plan)["kept"]], ["挂脚", "换脚"])
+        self.assertIn("「勾脚」20.00 s 起，保留区间 21.10 s 就结束，够不到 1.2 s", result.stdout)
+        # 换脚的字幕条 10.0–12.0 s，出点 10.5 s：窗裁到 10.5 s 只有 0.5 s，也不铺
+        result, plan = self.build_ok(self.pill_list(cuts=[{"source": "boulder", "in": 5.55, "out": 10.5}]))
+        self.assertEqual([(pill["term"], pill["end"]) for pill in self.notes_of(plan)["kept"]], [("挂脚", 9.4)])
+        self.assertEqual(self.segments(plan), [
+            ("black-v3_c01_p01", "boulder", 5.55, 8.0, "main"),
+            ("black-v3_c01_p02", "boulder", 8.0, 9.4, "main"),
+            ("black-v3_c01_p03", "boulder", 9.4, 10.5, "main")])
+
+    def test_hits_outside_the_kept_cuts_are_counted_but_laid_nowhere(self):
+        """词首不在任何保留区间内的命中不出药丸：stdout 点名，notes 记下；区间里的照铺。"""
+        result, plan = self.build_ok(self.pill_list(cuts=[
+            {"source": "boulder", "in": 7.0, "out": 9.8},
+            {"source": "boulder", "in": 19.6, "out": 28.38}]))
+        # 第一刀 7.0–9.8：挂脚 8.0 s 起铺到 9.4 s；第二刀从 19.6 s 起：勾脚 20.0 s 起拉到 21.2 s。
+        # 换脚 10.0 s、第二处挂脚、Tiffany、贴墙、V3 都在区间之外
+        self.assertEqual(self.segments(plan), [
+            ("black-v3_c01_p01", "boulder", 7.0, 8.0, "main"),
+            ("black-v3_c01_p02", "boulder", 8.0, 9.4, "main"),
+            ("black-v3_c01_p03", "boulder", 9.4, 9.8, "main"),
+            ("black-v3_c02_p01", "boulder", 19.6, 20.0, "main"),
+            ("black-v3_c02_p02", "boulder", 20.0, 21.2, "main"),
+            ("black-v3_c02_p03", "boulder", 21.2, 28.38, "main")])
+        self.assertEqual([(clip[0], clip[1]) for clip in self.pills_of(plan)],
+                         [("pill_black-v3_c01_p02", "black-v3_c01_p02"), ("pill_black-v3_c02_p02", "black-v3_c02_p02")])
+        self.assertIn("pills: %s 命中 7 处：术语 4、专名 1、项目 1、未分节 1；铺 2 枚" % WHERE, result.stdout)
+        self.assertIn("pills: %s 词首落在保留区间之外，不出药丸：换脚（10.00 s）" % WHERE, result.stdout)
+        self.assertEqual([drop for drop in self.notes_of(plan)["dropped"] if drop["why"] == "outside"],
+                         [{"term": "换脚", "start": 10.0, "why": "outside", "reason": "词首落在保留区间之外"}])
+
+    def test_hooks_and_routes_without_pills_are_left_unsplit(self):
+        """钩子不切、不铺药丸；没有声明药丸的线路照旧每刀一段、名字不带 _p。"""
+        collection = read_json(FIXTURES / "collection_list.valid.json")
+        collection["routes"][0]["hud"] = {"pills": {"terms": TERMS, "cues": CUES, "biomech": BIOMECH}}
+        _, plan = self.build_ok(collection)
+        self.assertEqual(self.segments(plan), [
+            ("hook_01", "boulder", 55.0, 58.6, "hook")] + self.SEGMENTS + [
+            ("black-v3_c02_p01", "boulder", 28.38, 46.85, "main"),
+            ("white-510c_c01", "difficulty", 3.0, None, "main")])
+        self.assertEqual([clip[1] for clip in self.pills_of(plan)],
+                         ["black-v3_c01_p02", "black-v3_c01_p04", "black-v3_c01_p06"])
+        self.assertEqual(list(plan["notes"]["pills"]), ["black-v3"])
+
+    def test_a_route_without_pills_keeps_the_plain_plan_even_when_the_products_exist(self):
+        """项目里有术语高亮、字幕条与生物力学摘要，但线路没有声明 hud.pills：plan 一字不差。"""
+        _, plain = self.build_ok(single_route_list())
+        reference = normalized_plan_text(self.project)
+        self.assertNotIn("overlays", plain)
+        self.assertEqual(reference, GOLDEN_SINGLE)
+        collection = self.pill_list()
+        del collection["routes"][0]["hud"]
+        self.build_ok(collection)
+        self.assertEqual(normalized_plan_text(self.project), reference)
+
+    def test_a_route_may_not_take_the_name_of_a_pill_clip(self):
+        """药丸片段叫 pill_<时间线段 id>：线路不能叫 pill_<另一条有药丸的线路 id>。"""
+        collection = self.pill_list()
+        collection["sources"].append({"id": "difficulty", "media": "assets/route-difficulty.mp4",
+                                      "subs": "subs/difficulty"})
+        collection["routes"].append({
+            "id": "pill_black-v3", "title": "粉 V2", "color": "#F0A0C0",
+            "cuts": [{"source": "difficulty", "in": 3.0, "out": 20.0}]})
+        result = self.build(collection)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("routes[1] (pill_black-v3): id 留给 black-v3 的术语药丸片段，换一个", result.stdout)
+        self.assertFalse(self.project["plan_path"].exists())
+
+    def test_pills_need_a_cjk_font(self):
+        """药丸由入口画：找不到中文字体退出码 2，说清是哪一处。"""
+        write_json(self.project["list_path"], self.pill_list())
+        result = run_cli("build_plan", self.project["list_path"],
+                         env={"CLIMBING_CARD_FONT": str(self.root / "nope.ttf")})
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("环境变量 CLIMBING_CARD_FONT 指的字体文件不存在", result.stdout)
         self.assertFalse(self.project["plan_path"].exists())
 
 
