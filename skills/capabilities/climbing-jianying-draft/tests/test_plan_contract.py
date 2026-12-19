@@ -178,6 +178,28 @@ class PlanSchemaTest(unittest.TestCase):
         self.assertEqual(self.errors(convert_old_plan(
             difficulty, {"v01": 223.5, "readline": 43.5, "flow01": 21.0})), [])
 
+    def test_fit_is_optional_additive_and_only_fill_with_a_pixel_anchor(self):
+        """fit 是纯增量字段：不写即 contain；写了只能是 mode=fill，anchor 是两个数的源像素。
+        其它 mode、三维锚点、多出的键一律拒绝（additionalProperties 仍为 false）。"""
+        document = load(VALID)
+        self.assertEqual(self.errors(document), [])
+        document["sources"][0]["fit"] = {"mode": "fill", "anchor": [960, 540]}
+        self.assertEqual(self.errors(document), [])
+        document["sources"][0]["fit"] = {"mode": "fill"}
+        self.assertEqual(self.errors(document), [])
+
+        for label, fit, needle in (
+                ("mode 不是 fill", {"mode": "contain"}, "fit.mode"),
+                ("缺 mode", {"anchor": [1, 2]}, "fit"),
+                ("锚点三个数", {"mode": "fill", "anchor": [1, 2, 3]}, "anchor"),
+                ("锚点一个数", {"mode": "fill", "anchor": [1]}, "anchor"),
+                ("锚点不是数", {"mode": "fill", "anchor": ["a", 2]}, "anchor"),
+                ("fit 里多出的键", {"mode": "fill", "crop": 0.5}, "crop")):
+            with self.subTest(label):
+                document = load(VALID)
+                document["sources"][0]["fit"] = fit
+                self.assert_rejected(document, needle)
+
 
 if __name__ == "__main__":
     unittest.main()

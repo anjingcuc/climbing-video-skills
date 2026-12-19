@@ -172,7 +172,7 @@ def assemble(plan, project):
             "start": at, "end": at + length,
             "in": in_frame, "out": out_frame,
             "enabled": True, "volume": 0 if still else 1, "speed": speed,
-            "transform": {"x": 0.0, "y": 0.0, "scale": 1.0},
+            "transform": fill_transform(media, source.get("fit")),
         })
         at += length
 
@@ -191,6 +191,31 @@ def assemble(plan, project):
               "chapters": len(chapters), "breath_snaps": breath_snaps,
               "sweeps": [layer["sweeps"] for layer in layers]}
     return timeline, report
+
+
+def fill_transform(media, fit):
+    """源的画面适配 → 片段变换（画布像素；writer 再换成剪映的半画布单位）。
+
+    没有 fit 就是恒等变换（contain）。fit.mode=fill：先按 contain 倍率 k 求出
+    片段在画布上的大小，再放大到两轴都盖住画布——
+        s = max(画布宽 / (源宽·k), 画布高 / (源高·k))
+    然后平移。片段的位移以它自己的中心为基准，锚点离源片中心多远，片段就往
+    反方向挪多远，锚点才落在画布中心：
+        位移 = (源宽/2 − 锚点x)·k·s，(源高/2 − 锚点y)·k·s
+    锚点是图像坐标（y 向下），时间线的 transform 与 writer 同口径（画布像素、
+    y 向上为正），所以纵向再取反；writer 再除以半画布写成剪映单位。
+    """
+    if not fit:
+        return {"x": 0.0, "y": 0.0, "scale": 1.0}
+    width, height = float(media["width"]), float(media["height"])
+    k = min(WIDTH / width, HEIGHT / height)
+    scale = max(WIDTH / (width * k), HEIGHT / (height * k))
+    anchor_x, anchor_y = fit.get("anchor", [width / 2, height / 2])
+    return {
+        "x": (width / 2 - float(anchor_x)) * k * scale,
+        "y": -(height / 2 - float(anchor_y)) * k * scale,
+        "scale": scale,
+    }
 
 
 def resolve_chapters(chapter_plan, clips):
