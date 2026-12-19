@@ -603,8 +603,9 @@ def climbing_source(route, badges, reveal, media_of, where, errors):
     return None
 
 
-def badge_image_errors(badges, project, where):
-    """每张牌：存在、是全画布 1080×1920 的 PNG、与图层集记录的尺寸和 sha256 一致。"""
+def badge_image_errors(badges, project, where, read_errors):
+    """每张牌：存在、读得了（否则记进 read_errors）、是全画布 1080×1920 的 PNG、与图层集记录的尺寸和
+    sha256 一致（否则返回说明行）。"""
     try:
         from PIL import Image
     except ImportError as exc:
@@ -615,14 +616,14 @@ def badge_image_errors(badges, project, where):
         label = "events[%d] (order %s) 的进度牌 %s" % (index, event["order"], image["path"])
         path = resolve(image["path"], project)
         if not path.is_file():
-            errors.append("%s: %s 不存在——牌重出过就重跑 progress-badges，别挪动或改名"
-                          % (where, label))
+            read_errors.append("%s: %s 不存在——牌重出过就重跑 progress-badges，别挪动或改名"
+                               % (where, label))
             continue
         try:
             with Image.open(path) as opened:
                 image_format, size = opened.format, opened.size
         except OSError as exc:
-            errors.append("%s: %s 读不了，不是一张能打开的图片（%s）" % (where, label, exc))
+            read_errors.append("%s: %s 读不了，不是一张能打开的图片（%s）" % (where, label, exc))
             continue
         if image_format != "PNG" or size != BADGE_SIZE:
             errors.append("%s: %s 是 %s %d×%d，必须是全画布 1080×1920 的透明 PNG"
@@ -639,34 +640,34 @@ def badge_image_errors(badges, project, where):
 
 
 def route_progress(index, route, media_of, schemas, project):
-    """一条线路的 hud.progress → ({where, reveal, badges, source}, 错误)；有错时第一项是 None。"""
+    """一条线路的 hud.progress → (依据, 读不了的错误, 对不上的错误)；有错时第一项是 None。"""
     where = "routes[%d] (%s).hud.progress" % (index, route["id"])
     progress = route["hud"]["progress"]
-    errors = []
+    read_errors, problems = [], []
     reveal_path = resolve(progress["reveal"], project)
     badges_path = resolve(progress["badges"], project)
     reveal = load_product(reveal_path, "reveal", progress["reveal"],
-                          where, REVEAL_HINT, errors)
+                          where, REVEAL_HINT, read_errors)
     badges = load_product(badges_path, "progress_badges", progress["badges"],
-                          where, BADGES_HINT, errors)
-    if errors:
-        return None, errors
+                          where, BADGES_HINT, read_errors)
+    if read_errors:
+        return None, read_errors, []
     media_schema, reveal_schema, badges_schema = schemas
-    errors += product_errors(reveal, reveal_schema, media_schema, where, "reveal",
+    problems += product_errors(reveal, reveal_schema, media_schema, where, "reveal",
                              progress["reveal"], REVEAL_PRODUCT[2])
-    errors += product_errors(badges, badges_schema, media_schema, where, "progress_badges",
+    problems += product_errors(badges, badges_schema, media_schema, where, "progress_badges",
                              progress["badges"], BADGES_PRODUCT[2])
-    if errors:
-        return None, errors
-    errors += mismatch_errors(reveal, badges, where)
-    if errors:
-        return None, errors
-    source = climbing_source(route, badges, reveal, media_of, where, errors)
-    errors += badge_image_errors(badges, project, where)
-    if errors:
-        return None, errors
+    if problems:
+        return None, [], problems
+    problems += mismatch_errors(reveal, badges, where)
+    if problems:
+        return None, [], problems
+    source = climbing_source(route, badges, reveal, media_of, where, problems)
+    problems += badge_image_errors(badges, project, where, read_errors)
+    if read_errors or problems:
+        return None, read_errors, problems
     return {"where": where, "reveal": reveal, "badges": badges, "source": source,
-            "reveal_path": str(reveal_path), "badges_path": str(badges_path)}, []
+            "reveal_path": str(reveal_path), "badges_path": str(badges_path)}, [], []
 
 
 def hud_progress(collection, entries, project):
@@ -674,7 +675,7 @@ def hud_progress(collection, entries, project):
 
     reveal 按 climbing-grip-contact 的契约、图层集按 climbing-explain-render 的契约查形状，
     再核对图层集与 reveal 一一对应、媒体与线路源片同一尺寸、每张牌是全画布 PNG 且与记录一致。
-    不合格的逐条列出，什么都不写；没有线路声明时不读任何文件。
+    读不了的逐条列出（退出码 2），对不上是清单不合规（退出码 1）；都不写 plan。没有线路声明时不读任何文件。
     """
     declared = [(index, route) for index, route in enumerate(collection["routes"])
                 if "progress" in route.get("hud", {})]
@@ -684,14 +685,17 @@ def hud_progress(collection, entries, project):
     schemas = tuple(producer_schema(skill, name, first)
                     for skill, name in (MEDIA_CONTRACT, REVEAL_PRODUCT[:2], BADGES_PRODUCT[:2]))
     media_of = {entry[0]["id"]: entry[0]["media"] for entry in entries}
-    hud, errors = {}, []
+    hud, read_errors, problems = {}, [], []
     for index, route in declared:
-        found, route_errors = route_progress(index, route, media_of, schemas, project)
-        errors.extend(route_errors)
+        found, unreadable, mismatches = route_progress(index, route, media_of, schemas, project)
+        read_errors += unreadable
+        problems += mismatches
         if found is not None:
             hud[route["id"]] = found
-    if errors:
-        raise UpstreamError("\n".join(errors))
+    if read_errors:
+        raise UpstreamError("\n".join(read_errors + problems))
+    if problems:
+        raise ListError("\n".join(problems))
     return hud
 
 

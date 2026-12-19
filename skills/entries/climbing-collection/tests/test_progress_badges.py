@@ -13,7 +13,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from support import (BLACK_HEX, FIXTURES, bar_mid_row, make_project, norm, read_json,
+from support import (BLACK_HEX, DIFFICULTY_MEDIA, FIXTURES, bar_mid_row, make_project, norm, read_json,
                      run_capability, run_cli, schema, sha256_file, single_route_list,
                      validate, write_badges, write_card, write_json, write_reveal, write_words)
 
@@ -283,14 +283,27 @@ class ProgressProject(unittest.TestCase):
 
 
 class ProgressProductTests(ProgressProject):
-    """声明了 hud.progress，reveal 与图层集就按生产者的契约核对；不合格退出码 2、逐条列出、不写 plan。"""
+    """声明了 hud.progress，reveal 与图层集就按生产者的契约核对：读不了退出码 2；对不上退出码 1
+    （清单不合规，与标注、药丸同一口径）；都逐条列出、不写 plan。"""
 
     def assert_stops(self, collection, *fragments):
+        """上游产物读不了：退出码 2。"""
         result = self.build(collection)
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
         for fragment in fragments:
             self.assertIn(fragment, result.stdout)
         self.assertNotIn("Traceback", result.stderr)
+        self.assertNotIn("合集清单不合规", result.stdout)
+        self.assertFalse(self.project["plan_path"].exists())
+
+    def assert_refused(self, *fragments):
+        """产物对不上（契约形状、reveal、源片尺寸、图）：清单不合规，退出码 1。"""
+        result = self.build(self.hud_list())
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        for fragment in fragments:
+            self.assertIn(fragment, result.stdout)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertIn("合集清单不合规，未写计划", result.stdout)
         self.assertFalse(self.project["plan_path"].exists())
 
     def test_missing_products_stop_before_writing(self):
@@ -305,14 +318,13 @@ class ProgressProductTests(ProgressProject):
 
     def test_products_are_checked_against_their_producer_contracts(self):
         write_json(self.root / self.REVEAL, {"schema": "climbing_reveal_v1", "events": []})
-        self.assert_stops(self.hud_list(),
-                          "routes[0] (black-v3).hud.progress: reveal holds/reveal.json 不符合 climbing_reveal_v1",
-                          "schema: $：'clusters' is a required property")
+        self.assert_refused(
+            "routes[0] (black-v3).hud.progress: reveal holds/reveal.json 不符合 climbing_reveal_v1",
+            "schema: $：'clusters' is a required property")
         write_reveal(self.root / self.REVEAL, self.EVENTS)
         del self.badges["events"][0]["window"]
         self.rewrite_badges()
-        self.assert_stops(
-            self.hud_list(),
+        self.assert_refused(
             "routes[0] (black-v3).hud.progress: progress_badges hud/badges/progress_badges.json"
             " 不符合 climbing_progress_badges_v1",
             "schema: $.events[0]：'window' is a required property")
@@ -320,38 +332,38 @@ class ProgressProductTests(ProgressProject):
     def test_badges_must_match_the_reveal_event_by_event(self):
         self.badges["events"][1]["hold_id"] = 7
         self.rewrite_badges()
-        self.assert_stops(self.hud_list(), "routes[0] (black-v3).hud.progress: progress_badges 与 reveal 对不上",
-                          "events[1] 是 order=2 hold_id=7", "reveal 是 order=2 hold_id=16", "progress-badges")
+        self.assert_refused("routes[0] (black-v3).hud.progress: progress_badges 与 reveal 对不上",
+                            "events[1] 是 order=2 hold_id=7", "reveal 是 order=2 hold_id=16", "progress-badges")
         self.badges = write_badges(self.root, self.EVENTS, self.media)
         self.badges["events"].pop()
         self.rewrite_badges()
-        self.assert_stops(self.hud_list(), "progress_badges 与 reveal 对不上", "events 有 2 个，reveal 有 3 个")
+        self.assert_refused("progress_badges 与 reveal 对不上", "events 有 2 个，reveal 有 3 个")
 
     def test_badges_media_must_match_the_route_source_size(self):
         self.badges = write_badges(self.root, self.EVENTS, dict(self.media, width=1080, height=1920))
-        self.assert_stops(self.hud_list(), "routes[0] (black-v3).hud.progress: progress_badges 的 media 是 1080×1920",
-                          "boulder 2160×3840")
+        self.assert_refused("routes[0] (black-v3).hud.progress: progress_badges 的 media 是 1080×1920",
+                            "boulder 2160×3840")
         # 尺寸对、但 reveal 的 image_size 是别的画幅：坐标系不一致，也不收
         self.badges = write_badges(self.root, self.EVENTS, self.media)
         write_reveal(self.root / self.REVEAL, self.EVENTS, image_size=(3840, 2160))
-        self.assert_stops(self.hud_list(), "reveal 的 image_size 是 3840×2160", "2160×3840")
+        self.assert_refused("reveal 的 image_size 是 3840×2160", "2160×3840")
 
     def test_badge_images_must_be_full_canvas_pngs_matching_their_record(self):
         recorded = self.badges["events"][0]["image"]
         Image.new("RGBA", (720, 1280), (0, 0, 0, 0)).save(recorded["path"], format="PNG")
-        self.assert_stops(self.hud_list(), "events[0] (order 1) 的进度牌", "PNG 720×1280", "1080×1920")
+        self.assert_refused("events[0] (order 1) 的进度牌", "PNG 720×1280", "1080×1920")
 
         self.badges = write_badges(self.root, self.EVENTS, self.media)       # 记录与文件重新一致
         recorded = self.badges["events"][1]["image"]
         Image.new("RGBA", (1080, 1920), (9, 30, 44, 255)).save(recorded["path"], format="PNG")
-        self.assert_stops(self.hud_list(), "events[1] (order 2) 的进度牌", "sha256 与 progress_badges 记录的不符")
+        self.assert_refused("events[1] (order 2) 的进度牌", "sha256 与 progress_badges 记录的不符")
 
         self.badges = write_badges(self.root, self.EVENTS, self.media)
         Path(self.badges["events"][2]["image"]["path"]).unlink()
         self.assert_stops(self.hud_list(), "events[2] (order 3) 的进度牌", "不存在")
 
     def test_every_bad_route_is_listed_at_once(self):
-        """两条线路的进度牌都不合格：一次列全，不用改一个再跑一次。"""
+        """两条线路的进度牌都不合格：一次列全，不用改一个再跑一次；读不了的（退出码 2）压过对不上的（1）。"""
         self.badges = write_badges(self.root, self.EVENTS, dict(self.media, width=1080, height=1920))
         collection = self.hud_list()
         collection["sources"].append({"id": "difficulty", "media": "assets/route-difficulty.mp4",
@@ -366,7 +378,17 @@ class ProgressProductTests(ProgressProject):
         self.assertIn("routes[0] (black-v3).hud.progress: progress_badges 的 media 是 1080×1920", result.stdout)
         self.assertIn("routes[1] (white-510c).hud.progress: progress_badges hud/white/progress_badges.json 不存在",
                       result.stdout)
+        self.assertNotIn("合集清单不合规", result.stdout)
         self.assertFalse(self.project["plan_path"].exists())
+        # 白 5.10c 的图层集补齐后只剩对不上的：清单不合规，退出码 1
+        write_badges(self.root, [(5, 4.0, 5.0)],
+                     dict(DIFFICULTY_MEDIA, path=str(self.root / "assets" / "route-difficulty.mp4"),
+                          sha256="b" * 64, width=1080, height=1920), folder="hud/white")
+        result = self.build(collection)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("routes[0] (black-v3).hud.progress: progress_badges 的 media 是 1080×1920", result.stdout)
+        self.assertIn("routes[1] (white-510c).hud.progress: progress_badges 的 media 是 1080×1920", result.stdout)
+        self.assertIn("合集清单不合规，未写计划", result.stdout)
 
     def test_producer_contracts_come_from_the_repo_before_the_env_root(self):
         """生产者的契约按技能名找：仓库里的兄弟技能优先，环境变量 CLIMBING_SKILLS_ROOT 只作兜底——

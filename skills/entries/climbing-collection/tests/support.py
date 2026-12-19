@@ -212,14 +212,14 @@ def write_reveal(path: Path, events, clusters=None, image_size=(2160, 3840)) -> 
     return doc
 
 
-def write_badges(root: Path, events, media: dict, reserved_top=110) -> dict:
+def write_badges(root: Path, events, media: dict, reserved_top=110, folder="hud/badges") -> dict:
     """climbing-explain-render 的 progress_badges.json（climbing_progress_badges_v1）。
 
     events 是 (hold_id, t, t_end[, color_hex])，与 reveal 同序同长（多出来的颜色元素不看）；window = [t_i, t_{i+1})，
     最后一个到媒体时长。每个事件一张 1080×1920 透明 PNG，只有序号牌（35×23）处不透明，
-    文件名带序号与内容哈希前 8 位；写在 <root>/hud/badges/，path 记绝对路径。
+    文件名带序号与内容哈希前 8 位；写在 <root>/<folder>/（默认 hud/badges/），path 记绝对路径。
     """
-    folder = Path(root) / "hud" / "badges"
+    folder = Path(root) / folder
     folder.mkdir(parents=True, exist_ok=True)
     items = []
     for order, (hold_id, t, t_end, *_colour) in enumerate(events, 1):
