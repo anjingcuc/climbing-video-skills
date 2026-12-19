@@ -276,6 +276,226 @@ def route_cards(collection, project):
     return cards
 
 
+# ---------------------------------------------------------------- 接触进度牌
+
+# 进度牌消费的两份产物归别的技能：reveal 是 climbing-grip-contact 的事实源（编号、首次接触时刻、
+# 线路岩点的颜色），图层集是 climbing-explain-render 的静帧产物。这里只按技能名读它们的契约来
+# 核对，不 import；契约目录按顺序找三处——环境变量指的外部只读契约根（直接含 <生产者>/contracts）、
+# 安装副本里的兄弟技能、仓库里的 skills/capabilities/。
+CONTRACTS_ENV = "CLIMBING_SKILLS_ROOT"
+REVEAL_PRODUCT = ("climbing-grip-contact", "reveal.schema.json", "climbing_reveal_v1")
+BADGES_PRODUCT = ("climbing-explain-render", "progress_badges.schema.json",
+                  "climbing_progress_badges_v1")
+MEDIA_CONTRACT = ("climbing-media-prep", "media_description.schema.json")
+REVEAL_HINT = ("先用 climbing-grip-contact 的 reveal 出这条线路的 reveal.json"
+               "（holds/reveal.json）")
+BADGES_HINT = ("先用 climbing-explain-render 的 readline_still.py progress-badges 出这条线路"
+               "的接触进度牌")
+BADGE_SIZE = (1080, 1920)   # 进度牌图层：全画布透明 PNG，靠恒等变换落位
+
+
+def contract_roots(skill):
+    """生产者技能的 contracts/ 目录可能在哪里，按优先级列出来。"""
+    here = Path(__file__).resolve().parents[1]
+    roots = []
+    if os.environ.get(CONTRACTS_ENV, "").strip():
+        roots.append(Path(os.environ[CONTRACTS_ENV].strip()) / skill / "contracts")
+    roots.append(here.parent / skill / "contracts")
+    roots.append(here.parents[1] / "capabilities" / skill / "contracts")
+    return roots
+
+
+def producer_schema(skill, name, where):
+    """按技能名读生产者的契约 schema；三处都没有就停：上游产物核对不了。"""
+    roots = contract_roots(skill)
+    for root in roots:
+        if (root / name).is_file():
+            return json.loads((root / name).read_text(encoding="utf-8"))
+    raise UpstreamError(
+        "%s: 找不到 %s 的契约 %s（找过 %s）——攀岩技能要装在一起，或用环境变量 %s"
+        " 指到直接含 <生产者>/contracts 的目录"
+        % (where, skill, name, "、".join(str(root) for root in roots), CONTRACTS_ENV))
+
+
+def load_product(path, label, written, where, hint, errors):
+    """读一份上游产物：存在、读得了、是 JSON 对象；不合格记一条错误并返回 None。"""
+    if not path.is_file():
+        errors.append("%s: %s %s 不存在——%s" % (where, label, written, hint))
+        return None
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        errors.append("%s: %s %s 读不了：%s" % (where, label, written, exc))
+        return None
+    if not isinstance(document, dict):
+        errors.append("%s: %s %s 不是 JSON 对象——%s" % (where, label, written, hint))
+        return None
+    return document
+
+
+def product_errors(document, schema_doc, media_schema, where, label, written, contract):
+    """一份上游产物按生产者契约查形状 → 说明行（带 JSON 路径，最多 5 条）。"""
+    try:
+        import jsonschema
+        from referencing import Registry, Resource
+    except ImportError:
+        raise SystemExit(
+            "校验 reveal 与接触进度牌需要 jsonschema：请用带 jsonschema 的 Python 运行"
+            "（base Python 3.13 自带），或先 pip install jsonschema")
+    registry = Registry().with_resources(
+        [(doc["$id"], Resource.from_contents(doc)) for doc in (schema_doc, media_schema)])
+    validator = jsonschema.Draft202012Validator(schema_doc, registry=registry)
+    errors = ["%s: %s %s 不符合 %s：schema: %s：%s"
+              % (where, label, written, contract, error.json_path, error.message)
+              for error in validator.iter_errors(document)]
+    if len(errors) > 5:
+        errors = errors[:5] + ["%s: %s %s ……另有 %d 条形状错误"
+                               % (where, label, written, len(errors) - 5)]
+    return errors
+
+
+def mismatch_errors(reveal, badges, where):
+    """图层集的 events 必须与 reveal 的 events 一一对应、同序：order、hold_id 与首次接触时刻相同。"""
+    hint = "——用同一份 reveal 重出接触进度牌（climbing-explain-render 的 readline_still.py progress-badges）"
+    shown, source = badges["events"], reveal["events"]
+    if len(shown) != len(source):
+        return ["%s: progress_badges 与 reveal 对不上：events 有 %d 个，reveal 有 %d 个%s"
+                % (where, len(shown), len(source), hint)]
+    for index, (badge, event) in enumerate(zip(shown, source)):
+        if ((badge["order"], badge["hold_id"]) != (event["order"], event["hold_id"])
+                or abs(badge["t"] - event["t"]) > 1e-6):
+            return ["%s: progress_badges 与 reveal 对不上：events[%d] 是 order=%s hold_id=%s t=%s，"
+                    "reveal 是 order=%s hold_id=%s t=%s%s"
+                    % (where, index, badge["order"], badge["hold_id"], badge["t"],
+                       event["order"], event["hold_id"], event["t"], hint)]
+    return []
+
+
+def climbing_source(route, badges, reveal, media_of, where, errors):
+    """图层集的 media 与这条线路哪一刀的源片是同一份媒体 → 那份源的 id；对不上返回 None。
+
+    进度牌的窗口是那份源片上的时间，牌的位置是那份源片的画面缩到画布：显示尺寸必须一致
+    （reveal 的 image_size 也要一致）。同样尺寸的源有几份时再按 sha256 认，还认不出就不收。
+    """
+    media = badges["media"]
+    size = (media["width"], media["height"])
+    used = list(dict.fromkeys(cut["source"] for cut in route["cuts"]))
+    sizes = "、".join("%s %d×%d" % (source_id, media_of[source_id]["width"],
+                                    media_of[source_id]["height"]) for source_id in used)
+    same = [source_id for source_id in used
+            if (media_of[source_id]["width"], media_of[source_id]["height"]) == size]
+    if not same:
+        errors.append("%s: progress_badges 的 media 是 %d×%d，这条线路的源片是 %s"
+                      "——用线路源片的媒体描述重出 reveal 与接触进度牌"
+                      % (where, size[0], size[1], sizes))
+    if list(reveal["image_size"]) != list(size):
+        errors.append("%s: reveal 的 image_size 是 %d×%d，progress_badges 的 media 是 %d×%d"
+                      "——两份产物要用同一份媒体描述重出"
+                      % (where, reveal["image_size"][0], reveal["image_size"][1],
+                         size[0], size[1]))
+    if errors:
+        return None
+    if len(same) == 1:
+        return same[0]
+    by_hash = [source_id for source_id in same
+               if str(media_of[source_id]["sha256"]).lower() == str(media["sha256"]).lower()]
+    if len(by_hash) == 1:
+        return by_hash[0]
+    errors.append("%s: 这条线路有 %d 份 %d×%d 的源片（%s），progress_badges 的 media 与其中任何"
+                  "一份的 sha256 都对不上——按线路源片的媒体描述重出 reveal 与接触进度牌"
+                  % (where, len(same), size[0], size[1], sizes))
+    return None
+
+
+def badge_image_errors(badges, project, where):
+    """每张牌：存在、是全画布 1080×1920 的 PNG、与图层集记录的尺寸和 sha256 一致。"""
+    try:
+        from PIL import Image
+    except ImportError as exc:
+        raise UpstreamError("校验接触进度牌需要 Pillow：%s" % exc)
+    errors = []
+    for index, event in enumerate(badges["events"]):
+        image = event["image"]
+        label = "events[%d] (order %s) 的进度牌 %s" % (index, event["order"], image["path"])
+        path = resolve(image["path"], project)
+        if not path.is_file():
+            errors.append("%s: %s 不存在——牌重出过就重跑 progress-badges，别挪动或改名"
+                          % (where, label))
+            continue
+        try:
+            with Image.open(path) as opened:
+                image_format, size = opened.format, opened.size
+        except OSError as exc:
+            errors.append("%s: %s 读不了，不是一张能打开的图片（%s）" % (where, label, exc))
+            continue
+        if image_format != "PNG" or size != BADGE_SIZE:
+            errors.append("%s: %s 是 %s %d×%d，必须是全画布 1080×1920 的透明 PNG"
+                          "——重出这条线路的接触进度牌"
+                          % (where, label, image_format, size[0], size[1]))
+        elif (image["width"], image["height"]) != size:
+            errors.append("%s: %s 在图层集里记的是 %d×%d，文件实为 %d×%d"
+                          "——重跑 progress-badges，让图层集与图一致"
+                          % (where, label, image["width"], image["height"], size[0], size[1]))
+        elif sha256_file(path) != str(image["sha256"]).lower():
+            errors.append("%s: %s 的 sha256 与 progress_badges 记录的不符"
+                          "——牌重出过就重跑 progress-badges" % (where, label))
+    return errors
+
+
+def route_progress(index, route, media_of, schemas, project):
+    """一条线路的 hud.progress → ({where, reveal, badges, source}, 错误)；有错时第一项是 None。"""
+    where = "routes[%d] (%s).hud.progress" % (index, route["id"])
+    progress = route["hud"]["progress"]
+    errors = []
+    reveal = load_product(resolve(progress["reveal"], project), "reveal", progress["reveal"],
+                          where, REVEAL_HINT, errors)
+    badges = load_product(resolve(progress["badges"], project), "progress_badges",
+                          progress["badges"], where, BADGES_HINT, errors)
+    if errors:
+        return None, errors
+    media_schema, reveal_schema, badges_schema = schemas
+    errors += product_errors(reveal, reveal_schema, media_schema, where, "reveal",
+                             progress["reveal"], REVEAL_PRODUCT[2])
+    errors += product_errors(badges, badges_schema, media_schema, where, "progress_badges",
+                             progress["badges"], BADGES_PRODUCT[2])
+    if errors:
+        return None, errors
+    errors += mismatch_errors(reveal, badges, where)
+    if errors:
+        return None, errors
+    source = climbing_source(route, badges, reveal, media_of, where, errors)
+    errors += badge_image_errors(badges, project, where)
+    if errors:
+        return None, errors
+    return {"where": where, "reveal": reveal, "badges": badges, "source": source}, []
+
+
+def hud_progress(collection, entries, project):
+    """每条声明了 hud.progress 的线路 → {线路 id: {where, reveal, badges, source}}。
+
+    reveal 按 climbing-grip-contact 的契约、图层集按 climbing-explain-render 的契约查形状，
+    再核对图层集与 reveal 一一对应、媒体与线路源片同一尺寸、每张牌是全画布 PNG 且与记录一致。
+    不合格的逐条列出，什么都不写；没有线路声明时不读任何文件。
+    """
+    declared = [(index, route) for index, route in enumerate(collection["routes"])
+                if "hud" in route]
+    if not declared:
+        return {}
+    first = "routes[%d] (%s).hud.progress" % (declared[0][0], declared[0][1]["id"])
+    schemas = tuple(producer_schema(skill, name, first)
+                    for skill, name in (MEDIA_CONTRACT, REVEAL_PRODUCT[:2], BADGES_PRODUCT[:2]))
+    media_of = {entry[0]["id"]: entry[0]["media"] for entry in entries}
+    hud, errors = {}, []
+    for index, route in declared:
+        found, route_errors = route_progress(index, route, media_of, schemas, project)
+        errors.extend(route_errors)
+        if found is not None:
+            hud[route["id"]] = found
+    if errors:
+        raise UpstreamError("\n".join(errors))
+    return hud
+
+
 def load_words(path, where):
     """词级账本 → [(词首, 词尾), ...]，按时间排序。
 
@@ -532,6 +752,7 @@ def main(argv=None):
         records = load_identity(project / "assets" / "identity.json")
         entries = source_plan(collection, records, project)
         cards = route_cards(collection, project)
+        hud = hud_progress(collection, entries, project)
         snaps, notes = presnap(collection, entries, cards)
     except UpstreamError as exc:
         print(exc)
