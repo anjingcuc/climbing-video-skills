@@ -810,13 +810,16 @@ def occlude_main_video(video_path: Path, overlay_plan_path: Path, wall_frame: Pa
     temp_snapshots = temp / "snapshots"
     temp_snapshots.mkdir()
     matte = ClimberMatteExtractor(seg_weights, device=device)
+    # Never -shortest here: the piped rawvideo stream defines the output length. Audio is
+    # copied as-is and may end a few ms before the last frame; -shortest would drop that
+    # frame and the completeness gate below would (correctly) refuse the derived film.
     command = [
         ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
         "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{width}x{height}",
         "-r", f"{fps:.6f}", "-i", "pipe:0", "-i", str(video_path),
         "-map", "0:v:0", "-map", "1:a:0?", "-c:v", "libx264", "-crf", "16",
         "-preset", "fast", "-pix_fmt", "yuv420p", "-c:a", "copy",
-        "-movflags", "+faststart", "-shortest", str(temp_main),
+        "-movflags", "+faststart", str(temp_main),
     ]
     try:
         proc = subprocess.Popen(command, stdin=subprocess.PIPE, stderr=subprocess.PIPE)

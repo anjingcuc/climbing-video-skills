@@ -30,6 +30,31 @@ def descriptor(path):
             "width": width, "height": height}
 
 
+def decoded_frame_count(path):
+    """Count frames by decoding them, independent of any container frame-count metadata."""
+    capture = cv2.VideoCapture(str(path))
+    count = 0
+    while capture.read()[0]:
+        count += 1
+    capture.release()
+    return count
+
+
+def write_short_audio_source(path, frames, fps, audio_seconds, size=(64, 96)):
+    """Tiny libx264/AAC source whose audio track ends before the last video frame."""
+    width, height = size
+    subprocess.run([
+        "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+        "-f", "lavfi", "-i",
+        f"color=c=0x32281E:s={width}x{height}:r={fps},"
+        f"drawbox=x={width // 2 - 6}:y={height // 2 - 25}:w=12:h=50:color=0xDCDCDC:t=fill",
+        "-f", "lavfi", "-i", f"anullsrc=r=48000:cl=mono,atrim=0:{audio_seconds}",
+        "-map", "0:v:0", "-map", "1:a:0", "-frames:v", str(frames),
+        "-c:v", "libx264", "-crf", "16", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "64k",
+        "-movflags", "+faststart", str(path),
+    ], check=True)
+
+
 FAKE_YOLO = r'''
 import cv2
 import numpy as np
@@ -131,7 +156,7 @@ class MainOcclusionCliTest(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def run_main(self, extra_env=None, plan=None, extra_args=()):
+    def run_main(self, extra_env=None, plan=None, video=None, extra_args=()):
         env = dict(os.environ)
         env["PYTHONPATH"] = str(self.fake_modules) + os.pathsep + env.get("PYTHONPATH", "")
         env["PYTHONDONTWRITEBYTECODE"] = "1"
@@ -139,7 +164,7 @@ class MainOcclusionCliTest(unittest.TestCase):
             env.update(extra_env)
         return subprocess.run([
             sys.executable, str(SCRIPT), "main",
-            "--video", str(self.video), "--overlay-plan", str(plan or self.overlay_plan),
+            "--video", str(video or self.video), "--overlay-plan", str(plan or self.overlay_plan),
             "--wall-frame", str(self.wall_frame), "--seg-weights", str(self.weights),
             "--seg-device", "cpu", "--output", str(self.output), *extra_args,
         ], capture_output=True, text=True, env=env, check=False)
@@ -322,6 +347,29 @@ class MainOcclusionCliTest(unittest.TestCase):
         self.assertIn("wall_image", result.stderr)
         self.assertFalse((self.output / "main.mp4").exists())
         self.assertFalse((self.output / "media.json").exists())
+
+    def test_main_keeps_every_source_frame_when_audio_is_shorter_than_video(self):
+        source = self.root / "short_audio.mp4"
+        write_short_audio_source(source, frames=30, fps="30000/1001", audio_seconds=0.9)
+        plan = json.loads(self.overlay_plan.read_text(encoding="utf-8"))
+        plan["clips"][0]["t1"] = 1.0
+        short_audio_plan = self.root / "short_audio_plan.json"
+        short_audio_plan.write_text(json.dumps(plan), encoding="utf-8")
+        source_frames = decoded_frame_count(source)
+
+        result = self.run_main(video=source, plan=short_audio_plan)
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        audit = json.loads((self.output / "occlusion_audit.json").read_text(encoding="utf-8"))
+        self.assertEqual(source_frames, 30)
+        self.assertEqual(audit["decode"]["expected_frames"], source_frames)
+        self.assertEqual(audit["decode"]["frames"], source_frames)
+        self.assertTrue(audit["decode"]["complete"])
+        self.assertTrue(audit["passed"])
+        self.assertEqual(decoded_frame_count(self.output / "main.mp4"), source_frames)
+        self.assertIn(source_frames - 1, [sample["frame"] for sample in audit["samples"]])
+        media = json.loads((self.output / "media.json").read_text(encoding="utf-8"))
+        self.assertAlmostEqual(media["duration"], 30 * 1001 / 30000, places=2)
 
 
 class CruxOcclusionCliTest(unittest.TestCase):
