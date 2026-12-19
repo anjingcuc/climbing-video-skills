@@ -427,7 +427,7 @@ class CruxOcclusionCliTest(unittest.TestCase):
                             "duration": 0.6, "width": 1080, "height": 1920, "fps": 5.0}
         (self.segment / "meta.json").write_text(json.dumps(fixture), encoding="utf-8")
         calls = self.root / "predict.log"
-        env = {"FAKE_PREDICT_LOG": str(calls)}
+        env = {"FAKE_PREDICT_LOG": str(calls), "PYTHONDONTWRITEBYTECODE": "1"}
 
         first = self.run_crux(env)
         self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
