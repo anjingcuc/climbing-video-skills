@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "climbing-collection/contracts/collection_list.schema.json",
   "title": "collection_list_v1",
-  "description": "合集清单：把一批线路讲解视频排成合集的输入——有序的线路、每条的源片副本与字幕目录、保留区间，可选的开场（钩子与片头标题卡）。由智能体按本 schema 写进项目目录的 draft/collection.json，本入口的 build_plan.py 读它写章节计划；别的技能不读。字段含义与 schema 表达不了的规则（引用、保留区间的顺序）见 climbing-collection 的 references/collection-notes.md。",
+  "description": "合集清单：把一批线路讲解视频排成合集的输入——有序的线路（可选每条的线路图卡）、每条的源片副本与字幕目录、保留区间，可选的开场（钩子与片头标题卡）。由智能体按本 schema 写进项目目录的 draft/collection.json，本入口的 build_plan.py 读它写章节计划；别的技能不读。字段含义与 schema 表达不了的规则（引用、保留区间的顺序、图卡尺寸）见 climbing-collection 的 references/collection-notes.md。",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "collection_id", "sources", "routes"],
@@ -223,6 +223,27 @@
           "minItems": 1,
           "description": "保留区间，按播放顺序；同一源片上首尾相接的相邻区间在成片上是一镜到底。",
           "items": {"$ref": "#/$defs/cut"}
+        },
+        "card": {
+          "$ref": "#/$defs/card",
+          "description": "线路图卡（可选）：这条线路攀爬前铺的全画布静帧；不写则这条线路不放图卡。"
+        }
+      }
+    },
+    "card": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["image"],
+      "description": "线路图卡：读线能力出的静帧 PNG 与停留秒数；进 plan 是该线路章首的一段静帧源，计入章时长。",
+      "properties": {
+        "image": {
+          "$ref": "#/$defs/path",
+          "description": "图卡 PNG 的路径，必须是全画布 1080×1920；相对路径相对项目目录。"
+        },
+        "duration": {
+          "type": "number",
+          "minimum": 0.4,
+          "description": "图卡停留的秒数；不写用 1.5。"
         }
       }
     }

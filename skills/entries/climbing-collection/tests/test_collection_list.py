@@ -58,6 +58,12 @@ class CollectionListSchemaTests(unittest.TestCase):
             "源片缺字幕目录": (["sources", 0, "subs"], DELETE),
             "一条线路都没有": (["routes"], []),
             "保留区间为空": (["routes", 0, "cuts"], []),
+            "图卡缺图片": (["routes", 0, "card"], {}),
+            "图卡停留不足 0.4 秒": (["routes", 0, "card"],
+                                   {"image": "draft/assets/card_black-v3.png",
+                                    "duration": 0.2}),
+            "图卡多出键": (["routes", 0, "card"],
+                           {"image": "x.png", "style": "grey"}),
         }
         for name, (path, value) in defects.items():
             with self.subTest(defect=name):
@@ -69,6 +75,14 @@ class CollectionListSchemaTests(unittest.TestCase):
         """开场（钩子与片头标题卡）是可选的：只有线路的清单也合规。"""
         doc = valid_list()
         del doc["opening"]
+        self.assertEqual(self.errors_of(doc), [])
+
+    def test_list_with_a_route_card_is_valid(self):
+        """线路图卡是每条线路可选的 card：图卡 PNG 的项目内路径，停留秒数可省。"""
+        doc = valid_list()
+        doc["routes"][0]["card"] = {"image": "draft/assets/card_black-v3.png"}
+        doc["routes"][1]["card"] = {"image": "draft/assets/card_white-510c.png",
+                                     "duration": 2.0}
         self.assertEqual(self.errors_of(doc), [])
 
 

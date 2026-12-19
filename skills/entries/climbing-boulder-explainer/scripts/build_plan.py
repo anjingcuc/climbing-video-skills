@@ -3,8 +3,8 @@
 
 用法：python build_plan.py <项目>/draft/boulder.json [--project DIR] [--output plan.json]
 
-只读 climbing-media-prep 的身份记录与媒体描述、climbing-transcribe 的字幕产物、本入口的
-overlay_plan 与 climbing-explain-render 的 ready meta / Guard 派生媒体；不探测媒体、不 import 其它技能。
+只读 climbing-media-prep 的身份记录与媒体描述、climbing-transcribe 的字幕产物、
+climbing-explain-render 的叠加图层计划、ready meta 与 Guard 派生媒体；不探测媒体、不 import 其它技能。
 退出码：0 写出；1 清单或引用不合规（什么都不写）；2 输入读不了。
 """
 import argparse
@@ -363,7 +363,8 @@ def main(argv=None):
         if doc.get("overlay_plan"):
             overlay_path = resolve(doc["overlay_plan"], project)
             overlay = load_json(overlay_path, "叠加图层计划")
-            validate_schema(overlay, "overlay_plan.schema.json")
+            validate_producer(overlay, "climbing-explain-render", "overlay_plan.schema.json",
+                              "叠加图层计划")
             if overlay["route_id"] != doc["route_id"]:
                 raise PlanError("叠加图层计划的 route_id 与草稿清单不一致")
         plan = assemble(doc, sources, explains, overlay, project)

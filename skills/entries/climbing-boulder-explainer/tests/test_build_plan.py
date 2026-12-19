@@ -216,9 +216,10 @@ class BuildPlanCliTest(unittest.TestCase):
         self.assertEqual(plan["overlays"][0]["clips"][0]["image"], clip["hud_image"])
 
     def test_overlay_contract_and_assembly_reject_incomplete_layered_images(self):
-        schema = json.loads((SKILL / "contracts" / "overlay_plan.schema.json")
+        producer = REPO / "skills" / "capabilities" / "climbing-explain-render"
+        schema = json.loads((producer / "contracts" / "overlay_plan.schema.json")
                             .read_text(encoding="utf-8"))
-        fixtures = SKILL / "tests" / "fixtures"
+        fixtures = producer / "tests" / "fixtures"
         valid = json.loads((fixtures / "overlay_plan.valid.json").read_text(encoding="utf-8"))
         invalid = json.loads((fixtures / "overlay_plan.invalid.json").read_text(encoding="utf-8"))
         jsonschema.Draft202012Validator(schema).validate(valid)
@@ -354,6 +355,7 @@ class BuildPlanCliTest(unittest.TestCase):
             ("climbing-media-prep", "media_description.schema.json"),
             ("climbing-explain-render", "occlusion_audit.schema.json"),
             ("climbing-explain-render", "segment.schema.json"),
+            ("climbing-explain-render", "overlay_plan.schema.json"),
         ):
             producer_contract = installed / producer / "contracts" / contract
             producer_contract.parent.mkdir(parents=True, exist_ok=True)
@@ -379,6 +381,7 @@ class BuildPlanCliTest(unittest.TestCase):
             ("climbing-media-prep", "media_description.schema.json"),
             ("climbing-explain-render", "occlusion_audit.schema.json"),
             ("climbing-explain-render", "segment.schema.json"),
+            ("climbing-explain-render", "overlay_plan.schema.json"),
         ):
             target = installed / producer / "contracts" / contract
             target.parent.mkdir(parents=True, exist_ok=True)

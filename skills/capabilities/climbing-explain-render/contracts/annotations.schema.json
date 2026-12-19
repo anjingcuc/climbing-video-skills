@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "climbing-boulder-explainer/contracts/annotations.schema.json",
   "title": "climbing_boulder_annotations_v1",
-  "description": "抱石标注清单：智能体按口播与证据声明岩点、箭头、技术卡、力量流动与原理来源条。cue/contact 由 align_narration.py 解析为源片秒，annotate.py 消费解析后的 t0/t1。字段规则见 references/boulder-style.md。",
+  "description": "抱石标注清单：入口的智能体按口播与证据声明岩点、箭头、技术卡、力量流动与原理来源条。cue/contact 由 align_narration.py 解析为源片秒，annotate.py 消费解析后的 t0/t1。契约归 climbing-explain-render，字段规则见其 references/annotation-engine.md。",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "route_id", "src"],
