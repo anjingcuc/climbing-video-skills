@@ -1084,7 +1084,11 @@ PILL_OCCUPIED = 0.5         # 窗口里超过这个比例的时间躯干在槽�
 
 def canvas_map(media, fit):
     """源片显示像素 → 画布像素，与装配器写片段变换同一口径：没有 fit 是 contain（等比缩放居中），
-    fit=fill 先按 contain 倍率 k 再放大到盖住画布，锚点落到画布中心。"""
+    fit=fill 先按 contain 倍率 k 再放大到盖住画布，锚点落到画布中心。
+
+    算式的家在 climbing-jianying-draft 的 references/plan-contract.md（contain 倍率 k、填充倍率 s）：
+    入口不得 import 能力的脚本，这里只能镜像一份——那边改了，这里要跟着改。
+    """
     width, height = float(media["width"]), float(media["height"])
     k = min(CANVAS_WIDTH / width, CANVAS_HEIGHT / height)
     if not fit:
