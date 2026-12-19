@@ -1,20 +1,21 @@
-# 出底图：上传 3:4 源图 -> libtv 图生图（Lib Image 2.6 Pro · max · 4K · 3:4）-> 读回节点 -> 下载校验。
+# 出整版成图：上传 3:4 源图 -> libtv 图生图（Lib Image 2.6 Pro · max · 4K · 3:4）-> 读回节点 -> 下载校验。
 #
 # 这是计费调用（4K 极致画质约 1–2 分钟）：阻塞等进程退出再读 stdout，不要另加轮询或超时。
 # 失败不自动重试——重试就是再付一次钱；先看 failed.json 与 run.log。
-# 已有同源图、同提示词的底图时用 -Plate 复用，完全不调 libtv。
+# 已有同源图、同提示词的整版成图时用 -Plate 复用，完全不调 libtv。
 #
-#   pwsh scripts/make-cover.ps1 -Image <3:4 源图> -Prompt <完整提示词> -OutDir <项目目录>/work/cover/canvas
-#                                [-Name <画布名后缀>] [-Plate <已有底图>] [-Libtv <libtv 可执行文件>] [-Model <模型名>]
+#   pwsh scripts/make-cover.ps1 -Image <3:4 源图> -PromptFile <完整提示词.txt> -OutDir <项目目录>/work/cover/canvas
+#                                [-Name <画布名后缀>] [-Plate <已有整版成图>] [-Libtv <libtv 可执行文件>] [-Model <模型名>]
 #
 # stdout 是结果 JSON：ok / reused / uuid / canvas / prompt / plates[{file,width,height,ratio}]。
-# 退出码：0 成功；2 输入错误（源图或要复用的底图读不到、不是 3:4）；3 生成或下载失败（failed.json + 各步 .log）。
+# 退出码：0 成功；2 输入错误（源图或要复用的整版成图读不到、不是 3:4）；3 生成或下载失败（failed.json + 各步 .log）。
 param(
   [Parameter(Mandatory = $true)][string]$Image,   # 3:4 源图（scripts/crop.py 的产出）
-  [Parameter(Mandatory = $true)][string]$Prompt,  # 按 references/prompt-template.md 组装好的完整提示词
+  [string]$Prompt,                                # 完整提示词；与 PromptFile 二选一
+  [string]$PromptFile,                            # cover_prompt.py 写出的 UTF-8 提示词文件
   [Parameter(Mandatory = $true)][string]$OutDir,  # 画布目录（承载 .libtv 绑定）：<项目目录>/work/cover/canvas
   [string]$Name = '封面',                           # 画布名后缀
-  [string]$Plate,                                   # 已有底图：给了就复制过去，不调 libtv
+  [string]$Plate,                                   # 已有整版成图：给了就复制过去，不调 libtv
   [string]$Libtv = 'libtv',                         # libtv 可执行文件；不在 PATH 上时给全路径
   [string]$Model = 'Lib Image 2.6 Pro'              # -s model 只认展示名，不认 modelKey
 )
@@ -38,17 +39,24 @@ function Read-Json([string]$Text) {
   try { return ($Text | ConvertFrom-Json) } catch { return $null }
 }
 
+if ([string]::IsNullOrWhiteSpace($Prompt) -eq [string]::IsNullOrWhiteSpace($PromptFile)) {
+  Fail '必须且只能提供 -Prompt 或 -PromptFile 其中之一' 2
+}
+if ($PromptFile) {
+  if (-not (Test-Path -LiteralPath $PromptFile -PathType Leaf)) { Fail "读不到提示词文件 $PromptFile" 2 }
+  $Prompt = (Get-Content -LiteralPath $PromptFile -Raw -Encoding UTF8).TrimEnd()
+}
 if (-not (Test-Path -LiteralPath $Image -PathType Leaf)) { Fail "读不到源图 $Image" 2 }
 $Image = (Resolve-Path -LiteralPath $Image).Path
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $OutDir = (Resolve-Path -LiteralPath $OutDir).Path
 
-# ---------- 复用已有底图：不调 libtv ----------
+# ---------- 复用已有整版成图：不调 libtv ----------
 if ($Plate) {
-  if (-not (Test-Path -LiteralPath $Plate -PathType Leaf)) { Fail "读不到要复用的底图 $Plate" 2 }
+  if (-not (Test-Path -LiteralPath $Plate -PathType Leaf)) { Fail "读不到要复用的整版成图 $Plate" 2 }
   $Plate = (Resolve-Path -LiteralPath $Plate).Path
   $size = Get-Size $Plate
-  if ([math]::Abs($size.ratio - 0.75) -gt 0.03) { Fail "要复用的底图是 $($size.width)×$($size.height)，不是 3:4；排版前先用 scripts/crop.py 裁正" 2 }
+  if ([math]::Abs($size.ratio - 0.75) -gt 0.03) { Fail "要复用的整版成图是 $($size.width)×$($size.height)，不是 3:4；排版前先用 scripts/crop.py 裁正" 2 }
   $file = Join-Path $OutDir ('plate' + [System.IO.Path]::GetExtension($Plate))
   Copy-Item -LiteralPath $Plate -Destination $file -Force
   @{ ok = $true; reused = $true; outDir = $OutDir; image = $Image; prompt = $Prompt; warnings = @();
@@ -94,7 +102,7 @@ try {
   if ($urls.Count -eq 0) {
     Save-Json @{ stage = 'generate'; uuid = $uuid; canvas = "https://www.liblib.tv/canvas?projectId=$uuid";
                  nodeCreated = $nodeExists; runExit = $runExit; node = $node } 'failed.json'
-    Fail "出底图失败（节点状态 $status）：终态见 failed.json，stderr 见 create.log / run.log / read.log。先别重跑——run.log 里若已出现 status=2，图其实出了，进画布目录执行 libtv node 封面 读 data.url 再手动下载" 3
+    Fail "生成封面失败（节点状态 $status）：终态见 failed.json，stderr 见 create.log / run.log / read.log。先别重跑——run.log 里若已出现 status=2，图其实出了，进画布目录执行 libtv node 封面 读 data.url 再手动下载" 3
   }
 
   # 6) 下载并校验 3:4
@@ -113,7 +121,7 @@ try {
     }
     if (-not $downloaded) {
       Save-Json @{ stage = 'download'; uuid = $uuid; canvas = "https://www.liblib.tv/canvas?projectId=$uuid"; urls = $urls } 'failed.json'
-      Fail "下载失败（已重试 3 次）：底图其实已生成，别重跑；URL 见 failed.json，手动下载" 3
+      Fail "下载失败（已重试 3 次）：整版成图其实已生成，别重跑；URL 见 failed.json，手动下载" 3
     }
     $size = Get-Size $file
     if ([math]::Abs($size.ratio - 0.75) -gt 0.03) { $warnings += "plate-$n 比例 $($size.ratio) 偏离 3:4" }

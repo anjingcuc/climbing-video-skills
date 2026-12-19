@@ -18,7 +18,7 @@
 
 ## 2. 定文案与提示词确认
 
-- 焦点词（2–5 字）、首行引导/对照文案、副标题（地点+月份+区域+颜色+等级，无空格）、系列名与简约风约束按 [prompt-template.md](prompt-template.md) 组装成完整 `libtv` 提示词。
+- 主文案、可选引导语、线路信息与可选系列名按 [prompt-template.md](prompt-template.md) 交给 `scripts/cover_prompt.py` 生成完整 `libtv` 提示词；用户指定文案原样保留，没给时先推荐关键技术动作。
 - 动作词只用有证据的真实动作（口播、接触、姿态），以用户确认术语为准（如挂脚 vs 勾脚、反肩）。
 - `libtv` 4K 图生图是计费调用：先确认 `libtv status` 登录未过期，再跑 `scripts/make-cover.ps1`；**不要用本地脚本自画替代 `libtv`**。
 

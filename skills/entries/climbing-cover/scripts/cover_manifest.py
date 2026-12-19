@@ -2,7 +2,7 @@
 """封面清单：check（校验）与 render（渲染三平台文案）。
 
 封面清单（项目 work/cover/cover_manifest.json）是一次封面交付的记录：所用帧或照片、
-底图、成图、封面文字、三平台文案与有出处的动作说法。契约是 contracts/cover_manifest.schema.json。
+整版成图、封面文字、三平台文案与有出处的动作说法。契约是 contracts/cover_manifest.schema.json。
 
   python scripts/cover_manifest.py check <cover_manifest.json> [--project <项目目录>] [--schema <schema.json>]
   python scripts/cover_manifest.py render <cover_manifest.json> --out <文案-三平台.md> [--project <项目目录>]
@@ -10,7 +10,8 @@
 check 查三层，全过才退出 0：
   1. 契约：清单过 schema。
   2. 清单规则：每个平台的文案都含焦点词；每条动作说法都出现在某个平台的文案里；
-     底图与成图都是 3:4；所有路径都是项目目录内的相对路径（视频写本地副本，不写网络盘源片）。
+     整版成图为 3:4，来源与实际提示词完整，简约风提示词满足可读性与净空声明；
+     所有路径都是项目目录内的相对路径（视频写本地副本，不写网络盘源片）。
   3. 文件（给了 --project 才查）：清单指向的文件都在，底图与成图的实际尺寸与清单一致。
 render 先跑同样的检查，过了才把三平台文案写成 Markdown（小红书 → 抖音 → 视频号）。
 
@@ -23,6 +24,8 @@ import argparse
 import json
 import sys
 from pathlib import Path, PurePosixPath, PureWindowsPath
+
+from cover_prompt import validate_prompt
 
 SKILL = Path(__file__).resolve().parents[1]
 SCHEMA = SKILL / "contracts" / "cover_manifest.schema.json"
@@ -98,6 +101,7 @@ def manifest_violations(manifest: dict) -> list[str]:
     for section, where, path in walk_paths(manifest):
         if escapes_project(path):
             violations.append(f"{section}: 路径必须在项目目录内（视频写本地副本），现在是 {where}={path}")
+    violations.extend(validate_prompt(manifest))
     return violations
 
 

@@ -64,7 +64,7 @@ flowchart LR
 | [climbing-boulder-explainer](skills/entries/climbing-boulder-explainer/SKILL.md) | 剪映草稿 | 教练原声对齐、岩点/箭头/力量流动标注，可插已确认难点精讲段 |
 | [climbing-difficulty-explainer](skills/entries/climbing-difficulty-explainer/SKILL.md) | 剪映草稿 | 激光读线 → 边爬边讲，蓝图 HUD，可插难点精讲段 |
 | [climbing-collection](skills/entries/climbing-collection/SKILL.md) | 剪映草稿 | 多线路、多源片合集，原生字幕与关键帧章节进度条 |
-| [climbing-cover](skills/entries/climbing-cover/SKILL.md) | 封面图 | 图生图底图、本地中文排版、小红书/抖音/视频号文案 |
+| [climbing-cover](skills/entries/climbing-cover/SKILL.md) | 封面图 | libtv 整版图生图与中文排版、小红书/抖音/视频号文案 |
 | [climbing-pose-analysis](skills/entries/climbing-pose-analysis/SKILL.md) | 渲染成片 | 骨架、重心、接触三态、三点平衡、技术动作面板与教练原声字幕 |
 | [climbing-caption-motion](skills/entries/climbing-caption-motion/SKILL.md) | 渲染成片 | 设计系统驱动的字幕、步骤角标、考点红词与圈注 |
 

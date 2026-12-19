@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "cover_manifest.schema.json",
   "title": "climbing_cover_manifest_v1",
-  "description": "封面清单（项目 work/cover/cover_manifest.json）：一次封面交付的记录——所用帧或照片、底图、成图、封面文字、三平台文案与文案里有出处的动作说法。路径一律相对项目目录。中文排版由本地完成，成图里的文字与 text 逐字相同。",
+  "description": "封面清单（项目 work/cover/cover_manifest.json）：一次封面交付的记录——源图、整版成图、封面文字、三平台文案与有出处的动作说法。路径一律相对项目目录。默认由 libtv 整版生成画面与文字，成图文字与 text 逐字相同。",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "route", "source", "plate", "cover", "text", "copy", "claims"],
@@ -52,21 +52,21 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["file", "origin", "width", "height"],
-      "description": "底图：不含任何文字的画面。",
+      "description": "整版封面成图（沿用字段名 plate）；可包含由 libtv 排版的文字。",
       "properties": {
-        "file": {"$ref": "#/$defs/path", "description": "底图文件（3:4）。"},
+        "file": {"$ref": "#/$defs/path", "description": "整版成图文件（3:4）。"},
         "origin": {
           "enum": ["libtv", "photo", "reused"],
-          "description": "libtv=本次图生图出的底图；photo=源图直接当底图（保留原表情/原动作时不出图）；reused=复用已有的底图（同源图同提示词，未再计费）。"
+          "description": "libtv=本次整版图生图；photo=用户明确选择直接使用源图；reused=复用同源图同提示词的整版成图，未再计费。"
         },
         "width": {"$ref": "#/$defs/pixels"},
         "height": {"$ref": "#/$defs/pixels"},
-        "canvas_url": {"$ref": "#/$defs/line", "maxLength": 300, "description": "origin=libtv 时必填：画布链接，迭代时在同一画布改提示词。"},
-        "prompt": {"$ref": "#/$defs/line", "maxLength": 2000, "description": "origin=libtv 时必填：实际使用的完整提示词。"}
+        "canvas_url": {"$ref": "#/$defs/line", "maxLength": 300, "description": "origin=libtv/reused 时必填：画布链接，迭代时在同一画布改提示词。"},
+        "prompt": {"$ref": "#/$defs/line", "maxLength": 2000, "description": "origin=libtv/reused 时必填：实际使用的完整提示词。"}
       },
       "allOf": [
         {
-          "if": {"properties": {"origin": {"const": "libtv"}}, "required": ["origin"]},
+          "if": {"properties": {"origin": {"enum": ["libtv", "reused"]}}, "required": ["origin"]},
           "then": {"required": ["canvas_url", "prompt"]}
         }
       ]
@@ -75,7 +75,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["file", "width", "height", "layout"],
-      "description": "成图：底图 + 本地排版的文字。",
+      "description": "交付封面：由 libtv 整版生成的画面与文字；本地排版只在用户明确要求的兼容分支使用。",
       "properties": {
         "file": {"$ref": "#/$defs/path", "description": "成图文件（dist/）。"},
         "width": {"$ref": "#/$defs/pixels"},
@@ -83,7 +83,7 @@
         "layout": {
           "$ref": "#/$defs/line",
           "pattern": "^[a-z][a-z0-9-]*$",
-          "description": "版式名，与排版报告里的 layout 相同：simple-v1=简洁风（唯一默认）。"
+          "description": "版式名：libtv-simple-v1=libtv简约整版（默认）；simple-v1=用户明确要求的本地排版兼容分支。"
         }
       }
     },
@@ -93,10 +93,10 @@
       "required": ["focus"],
       "description": "画在封面上的文字，逐字与成图一致。",
       "properties": {
-        "focus": {"$ref": "#/$defs/line", "maxLength": 8, "description": "焦点词：封面上唯一超大的那行字，写关键技术动作。"},
-        "lead": {"$ref": "#/$defs/line", "maxLength": 16, "description": "引导语：焦点词上方那行明显更小的技术要点。"},
-        "subtitle": {"$ref": "#/$defs/line", "maxLength": 30, "description": "副标题：底部小字，通常由 地点+月份+等级+颜色 压成一行。"},
-        "series": {"$ref": "#/$defs/line", "maxLength": 20, "description": "系列名：右下角很小的一行。"}
+        "focus": {"$ref": "#/$defs/line", "maxLength": 8, "description": "焦点词：封面主文案中的关键技术动作短句；在缩略图中醒目，可自然拆成两行。"},
+        "lead": {"$ref": "#/$defs/line", "maxLength": 16, "description": "引导语：主文案上方可选的较小技术要点。"},
+        "subtitle": {"$ref": "#/$defs/line", "maxLength": 30, "description": "线路信息：在角落也要清晰可读的一行地点、月份、区域、等级与颜色。"},
+        "series": {"$ref": "#/$defs/line", "maxLength": 20, "description": "可选系列名：边缘较小的栏目文字，不抢主文案与线路信息。"}
       }
     },
     "copy": {

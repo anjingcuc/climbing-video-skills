@@ -77,7 +77,12 @@ class MakeCoverCase(unittest.TestCase):
         self.addCleanup(self.server.shutdown)
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}/plate.png"
 
-    def run_script(self, mode: str, *extra: str) -> subprocess.CompletedProcess:
+    def run_script(self, mode: str, *extra: str, prompt_file: bool = False) -> subprocess.CompletedProcess:
+        prompt_args = ["-Prompt", "描边突出攀岩者"]
+        if prompt_file:
+            prompt = self.root / "prompt.txt"
+            prompt.write_text("高脚与倒重心，黄色，360×480\n", encoding="utf-8")
+            prompt_args = ["-PromptFile", str(prompt)]
         env = dict(
             os.environ,
             COVER_STUB_LOG=str(self.log),
@@ -88,7 +93,7 @@ class MakeCoverCase(unittest.TestCase):
         try:
             # 带超时：万一哪一步卡住，得到的是明确的失败而不是挂死的测试
             return subprocess.run(
-                ["pwsh", "-NoProfile", "-File", str(SCRIPT), "-Image", str(self.image), "-Prompt", "描边突出攀岩者", "-OutDir", str(self.out), "-Name", "测试", "-Libtv", str(self.stub), *extra],
+                ["pwsh", "-NoProfile", "-File", str(SCRIPT), "-Image", str(self.image), *prompt_args, "-OutDir", str(self.out), "-Name", "测试", "-Libtv", str(self.stub), *extra],
                 capture_output=True, text=True, encoding="utf-8", env=env, timeout=120, stdin=subprocess.DEVNULL,
             )
         except subprocess.TimeoutExpired as error:
@@ -124,6 +129,15 @@ class MakeCoverCase(unittest.TestCase):
         self.assertEqual(runs[0], ["node", "封面", "--run"])
         self.assertEqual(calls[-1], ["node", "封面"])  # 最后读回节点
         self.assertEqual(len(calls), 6)
+
+    def test_prompt_file_preserves_the_exact_prompt(self) -> None:
+        done = self.run_script("ok", prompt_file=True)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        result = json.loads(done.stdout)
+        expected = "高脚与倒重心，黄色，360×480"
+        self.assertEqual(result["prompt"], expected)
+        create = self.calls()[3]
+        self.assertEqual(create[create.index("--prompt") + 1], expected)
 
     def test_a_reused_plate_never_touches_libtv(self) -> None:
         done = self.run_script("ok", "-Plate", str(self.served / "plate.png"))

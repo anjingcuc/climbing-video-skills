@@ -110,10 +110,15 @@ class PlateAndCoverTest(unittest.TestCase):
             del without[field]
             self.assertTrue(errors(dict(valid(), plate=without)), field)
 
-    def test_reused_or_photo_plate_needs_no_canvas(self) -> None:
-        for origin in ("reused", "photo"):
-            plate = {"file": "work/cover/plate.png", "origin": origin, "width": 100, "height": 133}
-            self.assertEqual(errors(dict(valid(), plate=plate)), [], origin)
+    def test_reused_plate_keeps_actual_canvas_and_prompt(self) -> None:
+        plate = {"file": "work/cover/plate.png", "origin": "reused", "width": 100, "height": 133}
+        self.assertTrue(errors(dict(valid(), plate=plate)))
+        plate.update(canvas_url=valid()["plate"]["canvas_url"], prompt=valid()["plate"]["prompt"])
+        self.assertEqual(errors(dict(valid(), plate=plate)), [])
+
+    def test_explicit_photo_plate_needs_no_canvas(self) -> None:
+        plate = {"file": "work/cover/plate.png", "origin": "photo", "width": 100, "height": 133}
+        self.assertEqual(errors(dict(valid(), plate=plate)), [])
 
     def test_dimensions_are_positive_integers(self) -> None:
         for section in ("plate", "cover"):
