@@ -4,7 +4,8 @@
 Both read the climbing-grip-contact holds/reveal contracts, the empty-wall frame
 holds.json was made from and one climbing-media-prep media description. Both
 draw their number badges with ``readline.draw_badge``, the badge of the
-read-line video, and clamp badge tops below the collection's reserved band.
+read-line video, and clamp badge tops below the reserved band a caller asks
+for with ``--reserved-top`` (the collection passes its progress-bar band).
 
   route-card       one 1080x1920 PNG (grey wall, every reveal hold in source
                    colour with the read-line outline and badge) + route_card.json
@@ -29,7 +30,10 @@ import readline
 CANVAS = (1080, 1920)  # the collection canvas = the read-line video's --width 1080 on a 9:16 frame
 ROUTE_CARD_SCHEMA = "climbing_route_card_v1"
 PROGRESS_BADGES_SCHEMA = "climbing_progress_badges_v1"
-DEFAULT_RESERVED_TOP = 110  # the collection's progress bar + chapter chip band, canvas px
+# No reserved band of its own: this capability has nothing at the top of the canvas, so badges sit
+# beside their holds. A caller with its own band (the collection: progress bar + chapter chip, 110 px)
+# passes --reserved-top.
+DEFAULT_RESERVED_TOP = 0
 SETTLED_DT = 1.0  # after the 0.55 s expanding ring: colour + highlight + outline + badge
 PNG_OPTIONS = [cv2.IMWRITE_PNG_COMPRESSION, 6]
 BADGE_HEIGHT = 22  # readline.draw_badge paints a 34x22 badge
@@ -256,7 +260,8 @@ def build_parser():
     shared.add_argument("--media", required=True, type=Path, help="climbing-media-prep 六字段媒体描述")
     shared.add_argument("--out-dir", required=True, type=Path, help="PNG 与清单写到这里（项目目录内）")
     shared.add_argument("--reserved-top", type=int, default=DEFAULT_RESERVED_TOP,
-                        help="画布顶部保留区高度（默认 %(default)s px：合集进度条与章节牌带）")
+                        help="画布顶部保留区高度（像素；默认 %(default)s，不留：牌贴着岩点放。"
+                             "合集传 110 给进度条与章节牌带）")
     commands.add_parser("route-card", parents=[shared],
                         help="线路图卡：1080×1920 PNG + route_card.json").set_defaults(handler=route_card)
     commands.add_parser("progress-badges", parents=[shared],

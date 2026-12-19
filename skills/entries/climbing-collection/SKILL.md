@@ -9,7 +9,7 @@ description: 把一批线路讲解视频剪成竖屏合集的零转码剪映草�
 
 ## 前置
 
-- 按名调用的能力技能：climbing-media-prep（本地副本与身份记录）、climbing-transcribe（字幕条、词级账本与术语高亮）、climbing-jianying-draft（建、审、装草稿）；线路图卡（可选）来自 climbing-explain-render 的 `readline_still.py route-card`，接触进度牌（可选）来自同技能的 `readline_still.py progress-badges`，它的事实源 reveal 来自 climbing-grip-contact；箭头 / 力量流动标注（可选）来自 climbing-explain-render 的标注引擎（`align_narration.py` → `annotate.py`）与主片 Guard（`climber_occlusion.py main`，派生主片）；术语药丸（可选）的词条来自 climbing-transcribe 的 `terms.json`（只取 `section` 为「术语」的命中），躯干位置来自 climbing-pose-tracking 的 `biomech.json`。
+- 按名调用的能力技能：climbing-media-prep（本地副本与身份记录）、climbing-transcribe（字幕条、词级账本与术语高亮）、climbing-jianying-draft（建、审、装草稿）；线路图卡（可选）来自 climbing-explain-render 的 `readline_still.py route-card`，接触进度牌（可选）来自同技能的 `readline_still.py progress-badges`——两者都传 `--reserved-top 110`，让序号牌钳到进度条与章节牌带之下（读线能力自己的默认不留）；进度牌的事实源 reveal 来自 climbing-grip-contact；箭头 / 力量流动标注（可选）来自 climbing-explain-render 的标注引擎（`align_narration.py` → `annotate.py`）与主片 Guard（`climber_occlusion.py main`，派生主片）；术语药丸（可选）的词条来自 climbing-transcribe 的 `terms.json`（只取 `section` 为「术语」的命中），躯干位置来自 climbing-pose-tracking 的 `biomech.json`。
 - 本技能的脚本只要 Python 3.8+、`jsonschema`（校验清单）与 Pillow（出章节卡与术语药丸、校验图卡、进度牌与标注图层）；核对 reveal、进度牌、派生主片、标注、术语高亮与生物力学摘要时按技能名读兄弟技能的 `contracts/`（装在一起即可，或设 `CLIMBING_SKILLS_ROOT`）。字体用 `--font` / `--font-light` 指定，回退环境变量 `CLIMBING_CARD_FONT` / `CLIMBING_CARD_FONT_LIGHT`，都没有时在系统字体目录里找中文黑体。
 - 转写引擎与草稿库的位置见运行工作区 AGENTS.md 的依赖表。本技能只写项目目录的 `draft/`：`collection.json`（合集清单）、`plan.json`（章节计划）、`assets/`（章节卡与药丸 PNG）。
 
