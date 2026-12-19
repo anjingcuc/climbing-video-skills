@@ -16,6 +16,7 @@ from pathlib import Path
 
 import jsonschema
 from referencing import Registry, Resource
+from PIL import Image
 
 sys.dont_write_bytecode = True
 
@@ -54,15 +55,26 @@ def load_script(name: str):
     return module
 
 
-def run_cli(name: str, *args, cwd=None, env: dict | None = None) -> subprocess.CompletedProcess:
-    """跑 scripts/<name>.py，返回完成结果（文本按 UTF-8 解码）；env 是要额外设置的环境变量。"""
+def _run_python(script: Path, *args, cwd=None, env: dict | None = None) -> subprocess.CompletedProcess:
+    """子进程一律 -B、不写字节码、按 UTF-8 解码输出；env 是要额外设置的环境变量。"""
     merged = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONDONTWRITEBYTECODE="1")
     if env:
         merged.update(env)
     return subprocess.run(
-        [sys.executable, "-B", str(SCRIPTS / ("%s.py" % name)), *map(str, args)],
+        [sys.executable, "-B", str(script), *map(str, args)],
         capture_output=True, text=True, encoding="utf-8", errors="replace",
         env=merged, cwd=cwd)
+
+
+def run_cli(name: str, *args, cwd=None, env: dict | None = None) -> subprocess.CompletedProcess:
+    """跑 scripts/<name>.py，返回完成结果（文本按 UTF-8 解码）；env 是要额外设置的环境变量。"""
+    return _run_python(SCRIPTS / ("%s.py" % name), *args, cwd=cwd, env=env)
+
+
+def run_capability(skill: str, script: str, *args) -> subprocess.CompletedProcess:
+    """跑兄弟能力技能的 scripts/<script>（如 climbing-jianying-draft 的 audit_draft.py）：
+    按仓库内相对路径引用，不 import、不调真实生产者。"""
+    return _run_python(CAPABILITIES / skill / "scripts" / script, *args)
 
 
 def read_json(path: Path):
@@ -154,6 +166,22 @@ def single_route_list():
                     "color": "#1F1F1F",
                     "cuts": [{"source": "boulder", "in": 5.55, "out": 28.38}]}],
     }
+
+
+def write_card(path: Path, size=(1080, 1920), colour=(31, 31, 31)) -> Path:
+    """写一张线路图卡（默认全画布 1080×1920 的 PNG），返回路径。"""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", size, colour).save(path, format="PNG")
+    return path
+
+
+def write_words(subs: Path, spans) -> Path:
+    """把字幕目录的词级账本换成这些 (词首, 词尾)：climbing-transcribe 的 transcript.json 形状。"""
+    return write_json(Path(subs) / "transcript.json", {
+        "engine": "test",
+        "words": [{"gid": index, "text": "词", "start": start, "end": end}
+                  for index, (start, end) in enumerate(spans)]})
 
 
 def bar_mid_row() -> int:
