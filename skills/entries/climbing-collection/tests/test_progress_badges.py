@@ -2,8 +2,8 @@
 保留区间按接触窗切成不短于 0.4 s 的子段、进度牌按子段单轨铺设；线路颜色取 reveal 被选中颜色簇的 hex。
 
 只测公开接口（命令行）：reveal.json 与 progress_badges.json 由 support.py 按生产者契约的形状现写
-（小的全画布透明 PNG），不调真实生产者；产出的 plan 再交给 climbing-jianying-draft 的
-audit_draft.py 与 build_draft.py（按仓库内相对路径引用兄弟技能的脚本，不 import）。
+（小的全画布透明 PNG），不调真实生产者；产出的 plan 再按 climbing-jianying-draft 的 chapter_plan_v1
+契约校验（按仓库内相对路径读生产者的 schema，不调它的 CLI）。
 """
 import copy
 import json
@@ -13,59 +13,10 @@ from pathlib import Path
 
 from PIL import Image
 
-from support import (BLACK_HEX, FIXTURES, bar_mid_row, make_project, norm, read_json,
-                     run_capability, run_cli, schema, sha256_file, single_route_list,
+from support import (BLACK_HEX, DIFFICULTY_MEDIA, FIXTURES, GOLDEN_SINGLE, bar_mid_row, make_project,
+                     normalized_plan_text, read_json, run_cli, schema, sha256_file, single_route_list,
                      validate, write_badges, write_card, write_json, write_reveal, write_words)
 
-# 加 hud.progress 之前，没有 hud 的清单出的 plan（LF、临时目录换成 <PROJECT>）：之后必须逐字节不变
-GOLDEN_SINGLE = r"""{
- "schema": "climbing_chapter_plan_v1",
- "route_id": "mellow-new-1207",
- "sources": [
-  {
-   "id": "boulder",
-   "kind": "source",
-   "media": {
-    "duration": 90.001333,
-    "width": 2160,
-    "height": 3840,
-    "fps": 30.035024193954623,
-    "path": "<PROJECT>\\assets\\route-boulder.mp4",
-    "sha256": "8306c043226aa4c173e4862b974003053048c20cf0ec7859c097dc57daa59508"
-   }
-  }
- ],
- "segments": [
-  {
-   "id": "black-v3_c01",
-   "src": "boulder",
-   "in": 5.55,
-   "out": 28.38,
-   "role": "main"
-  }
- ],
- "chapters": [
-  {
-   "id": "black-v3",
-   "title": "黑 V3",
-   "segment_ids": [
-    "black-v3_c01"
-   ],
-   "short": "黑 V3"
-  }
- ],
- "captions": [
-  {
-   "src": "boulder",
-   "file": "<PROJECT>\\subs\\boulder\\cues.json"
-  }
- ],
- "breaths": {
-  "boulder": "<PROJECT>\\subs\\boulder\\transcript.json"
- },
- "series": "MELLOW · 新线"
-}
-"""
 
 GOLDEN_FIXTURE = r"""{
  "schema": "climbing_chapter_plan_v1",
@@ -168,14 +119,6 @@ GOLDEN_FIXTURE = r"""{
  "series": "MELLOW · 新线"
 }
 """
-
-
-def normalized_plan_text(project) -> str:
-    """plan.json 的字节：换行统一成 LF，临时目录换成 <PROJECT>——用来与加功能前的 plan 逐字节比。"""
-    raw = project["plan_path"].read_bytes().decode("utf-8").replace("\r\n", "\n")
-    root = json.dumps(str(project["project"]))[1:-1]
-    assert root in raw
-    return raw.replace(root, "<PROJECT>")
 
 
 class NoHudRegressionTests(unittest.TestCase):
@@ -283,14 +226,27 @@ class ProgressProject(unittest.TestCase):
 
 
 class ProgressProductTests(ProgressProject):
-    """声明了 hud.progress，reveal 与图层集就按生产者的契约核对；不合格退出码 2、逐条列出、不写 plan。"""
+    """声明了 hud.progress，reveal 与图层集就按生产者的契约核对：读不了退出码 2；对不上退出码 1
+    （清单不合规，与标注、药丸同一口径）；都逐条列出、不写 plan。"""
 
     def assert_stops(self, collection, *fragments):
+        """上游产物读不了：退出码 2。"""
         result = self.build(collection)
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
         for fragment in fragments:
             self.assertIn(fragment, result.stdout)
         self.assertNotIn("Traceback", result.stderr)
+        self.assertNotIn("合集清单不合规", result.stdout)
+        self.assertFalse(self.project["plan_path"].exists())
+
+    def assert_refused(self, *fragments):
+        """产物对不上（契约形状、reveal、源片尺寸、图）：清单不合规，退出码 1。"""
+        result = self.build(self.hud_list())
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        for fragment in fragments:
+            self.assertIn(fragment, result.stdout)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertIn("合集清单不合规，未写计划", result.stdout)
         self.assertFalse(self.project["plan_path"].exists())
 
     def test_missing_products_stop_before_writing(self):
@@ -305,14 +261,13 @@ class ProgressProductTests(ProgressProject):
 
     def test_products_are_checked_against_their_producer_contracts(self):
         write_json(self.root / self.REVEAL, {"schema": "climbing_reveal_v1", "events": []})
-        self.assert_stops(self.hud_list(),
-                          "routes[0] (black-v3).hud.progress: reveal holds/reveal.json 不符合 climbing_reveal_v1",
-                          "schema: $：'clusters' is a required property")
+        self.assert_refused(
+            "routes[0] (black-v3).hud.progress: reveal holds/reveal.json 不符合 climbing_reveal_v1",
+            "schema: $：'clusters' is a required property")
         write_reveal(self.root / self.REVEAL, self.EVENTS)
         del self.badges["events"][0]["window"]
         self.rewrite_badges()
-        self.assert_stops(
-            self.hud_list(),
+        self.assert_refused(
             "routes[0] (black-v3).hud.progress: progress_badges hud/badges/progress_badges.json"
             " 不符合 climbing_progress_badges_v1",
             "schema: $.events[0]：'window' is a required property")
@@ -320,38 +275,38 @@ class ProgressProductTests(ProgressProject):
     def test_badges_must_match_the_reveal_event_by_event(self):
         self.badges["events"][1]["hold_id"] = 7
         self.rewrite_badges()
-        self.assert_stops(self.hud_list(), "routes[0] (black-v3).hud.progress: progress_badges 与 reveal 对不上",
-                          "events[1] 是 order=2 hold_id=7", "reveal 是 order=2 hold_id=16", "progress-badges")
+        self.assert_refused("routes[0] (black-v3).hud.progress: progress_badges 与 reveal 对不上",
+                            "events[1] 是 order=2 hold_id=7", "reveal 是 order=2 hold_id=16", "progress-badges")
         self.badges = write_badges(self.root, self.EVENTS, self.media)
         self.badges["events"].pop()
         self.rewrite_badges()
-        self.assert_stops(self.hud_list(), "progress_badges 与 reveal 对不上", "events 有 2 个，reveal 有 3 个")
+        self.assert_refused("progress_badges 与 reveal 对不上", "events 有 2 个，reveal 有 3 个")
 
     def test_badges_media_must_match_the_route_source_size(self):
         self.badges = write_badges(self.root, self.EVENTS, dict(self.media, width=1080, height=1920))
-        self.assert_stops(self.hud_list(), "routes[0] (black-v3).hud.progress: progress_badges 的 media 是 1080×1920",
-                          "boulder 2160×3840")
+        self.assert_refused("routes[0] (black-v3).hud.progress: progress_badges 的 media 是 1080×1920",
+                            "boulder 2160×3840")
         # 尺寸对、但 reveal 的 image_size 是别的画幅：坐标系不一致，也不收
         self.badges = write_badges(self.root, self.EVENTS, self.media)
         write_reveal(self.root / self.REVEAL, self.EVENTS, image_size=(3840, 2160))
-        self.assert_stops(self.hud_list(), "reveal 的 image_size 是 3840×2160", "2160×3840")
+        self.assert_refused("reveal 的 image_size 是 3840×2160", "2160×3840")
 
     def test_badge_images_must_be_full_canvas_pngs_matching_their_record(self):
         recorded = self.badges["events"][0]["image"]
         Image.new("RGBA", (720, 1280), (0, 0, 0, 0)).save(recorded["path"], format="PNG")
-        self.assert_stops(self.hud_list(), "events[0] (order 1) 的进度牌", "PNG 720×1280", "1080×1920")
+        self.assert_refused("events[0] (order 1) 的进度牌", "PNG 720×1280", "1080×1920")
 
         self.badges = write_badges(self.root, self.EVENTS, self.media)       # 记录与文件重新一致
         recorded = self.badges["events"][1]["image"]
         Image.new("RGBA", (1080, 1920), (9, 30, 44, 255)).save(recorded["path"], format="PNG")
-        self.assert_stops(self.hud_list(), "events[1] (order 2) 的进度牌", "sha256 与 progress_badges 记录的不符")
+        self.assert_refused("events[1] (order 2) 的进度牌", "sha256 与 progress_badges 记录的不符")
 
         self.badges = write_badges(self.root, self.EVENTS, self.media)
         Path(self.badges["events"][2]["image"]["path"]).unlink()
         self.assert_stops(self.hud_list(), "events[2] (order 3) 的进度牌", "不存在")
 
     def test_every_bad_route_is_listed_at_once(self):
-        """两条线路的进度牌都不合格：一次列全，不用改一个再跑一次。"""
+        """两条线路的进度牌都不合格：一次列全，不用改一个再跑一次；读不了的（退出码 2）压过对不上的（1）。"""
         self.badges = write_badges(self.root, self.EVENTS, dict(self.media, width=1080, height=1920))
         collection = self.hud_list()
         collection["sources"].append({"id": "difficulty", "media": "assets/route-difficulty.mp4",
@@ -366,7 +321,17 @@ class ProgressProductTests(ProgressProject):
         self.assertIn("routes[0] (black-v3).hud.progress: progress_badges 的 media 是 1080×1920", result.stdout)
         self.assertIn("routes[1] (white-510c).hud.progress: progress_badges hud/white/progress_badges.json 不存在",
                       result.stdout)
+        self.assertNotIn("合集清单不合规", result.stdout)
         self.assertFalse(self.project["plan_path"].exists())
+        # 白 5.10c 的图层集补齐后只剩对不上的：清单不合规，退出码 1
+        write_badges(self.root, [(5, 4.0, 5.0)],
+                     dict(DIFFICULTY_MEDIA, path=str(self.root / "assets" / "route-difficulty.mp4"),
+                          sha256="b" * 64, width=1080, height=1920), folder="hud/white")
+        result = self.build(collection)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("routes[0] (black-v3).hud.progress: progress_badges 的 media 是 1080×1920", result.stdout)
+        self.assertIn("routes[1] (white-510c).hud.progress: progress_badges 的 media 是 1080×1920", result.stdout)
+        self.assertIn("合集清单不合规，未写计划", result.stdout)
 
     def test_producer_contracts_come_from_the_repo_before_the_env_root(self):
         """生产者的契约按技能名找：仓库里的兄弟技能优先，环境变量 CLIMBING_SKILLS_ROOT 只作兜底——
@@ -588,78 +553,6 @@ class ProgressSegmentTests(ProgressProject):
         self.assertIn("routes[1] (badge_black-v3): id 留给 black-v3 的接触进度牌片段，换一个", result.stdout)
         self.assertIn("合集清单不合规，未写计划", result.stdout)
         self.assertFalse(self.project["plan_path"].exists())
-
-
-class ProgressPlanThroughTheDraftTests(ProgressProject):
-    """带进度牌的 plan 交给 climbing-jianying-draft：先按 plan 审计，再装一份暂存草稿审。
-    用两条线路：黑 V3 有图卡与进度牌，白 5.10c 只有图卡（只有一条时 bar-cum 没有片段，
-    过不了 chapter_plan_v1 的 minItems，既有缺陷，不在本票）。字幕条都不跨子段边界。"""
-
-    def setUp(self):
-        super().setUp()
-        write_card(self.root / "draft" / "cards" / "card_black-v3.png")
-        write_json(self.root / "subs" / "boulder" / "cues.json", [
-            {"start": 6.0, "end": 7.9, "text": "这条黑 V3"},
-            {"start": 16.0, "end": 18.0, "text": "挂脚要高"}])
-        write_json(self.root / "subs" / "difficulty" / "cues.json", [
-            {"start": 5.0, "end": 7.0, "text": "白 5.10c"}])
-        collection = self.add_white_route(self.hud_list(card={"image": "draft/cards/card_black-v3.png"}))
-        result = self.build(collection, "--cards")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-
-    def test_the_plan_passes_the_draft_audit(self):
-        audit = run_capability("climbing-jianying-draft", "audit_draft.py",
-                               "--plan", self.project["plan_path"])
-        self.assertEqual(audit.returncode, 0, audit.stdout + audit.stderr)
-        self.assertIn("通过", audit.stdout)
-
-    def test_a_staging_draft_lays_each_badge_over_its_sub_segment(self):
-        """每枚牌铺满它绑定的子段（成片上的起止与那段 footage 逐帧相同）；同一轨上的牌不重叠；
-        进度条关键帧照旧每章各一组。"""
-        staging = self.root / "draft" / "staging"
-        built = run_capability("climbing-jianying-draft", "build_draft.py",
-                               "--plan", self.project["plan_path"], "--out", staging)
-        self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
-        self.assertIn("audit: 通过", built.stdout)
-        self.assertNotIn("breath:", built.stdout)      # 切点已在词界外，装配器没有再吸
-        audit = run_capability("climbing-jianying-draft", "audit_draft.py",
-                               staging, "--plan", self.project["plan_path"])
-        self.assertEqual(audit.returncode, 0, audit.stdout + audit.stderr)
-        self.assertIn("keyframes: KFTypePositionX×2 KFTypeScaleX×2", audit.stdout)
-        self.assertIn("protected_atoms: verified", audit.stdout)
-
-        timeline = read_json(staging / "timeline.json")
-        tracks = {track["name"]: track["clips"] for track in timeline["video"]}
-        self.assertEqual(list(tracks), ["footage", "progress-badges", "bar-base", "bar-cum",
-                                        "bar-fill", "bar-chip"])
-        footage = {clip["id"]: clip for clip in tracks["footage"]}
-        self.assertEqual([clip["id"] for clip in tracks["footage"]], [
-            "card_black-v3", "black-v3_c01_w01", "black-v3_c01_w02", "black-v3_c01_w03",
-            "black-v3_c01_w04", "card_white-510c", "white-510c_c01"])
-        badges = tracks["progress-badges"]
-        self.assertEqual([clip["id"] for clip in badges],
-                         ["badge_black-v3_c01_w02", "badge_black-v3_c01_w03", "badge_black-v3_c01_w04"])
-        for clip in badges:
-            bound = footage[clip["id"][len("badge_"):]]
-            self.assertEqual((clip["start"], clip["end"]), (bound["start"], bound["end"]), clip["id"])
-        # 成片上：图卡 1.5 s = 45 帧，入点到第一枚牌 2.45 s = 74 帧，三枚牌 1.2 s、5.8 s、13.38 s
-        self.assertEqual([(clip["start"], clip["end"]) for clip in badges],
-                         [(119, 155), (155, 329), (329, 730)])
-        self.assertTrue(all(earlier["end"] <= later["start"]
-                            for earlier, later in zip(badges, badges[1:])))
-        # 草稿 JSON：这一轨的片段与 footage 里被绑定的段占同一成片时间
-        content = read_json(staging / "draft_content.json")
-        footage_segments = next(track for track in content["tracks"]
-                                if track["name"] == "footage")["segments"]
-        bound_spans = [footage_segments[index]["target_timerange"] for index in (2, 3, 4)]
-        badge_spans = [segment["target_timerange"] for segment in next(
-            track for track in content["tracks"] if track["name"] == "progress-badges")["segments"]]
-        self.assertEqual(badge_spans, bound_spans)
-        # 章仍是线路章：窗口从图卡起、到最后一个子段止，中间含四个子段
-        self.assertEqual([chapter["segment_ids"] for chapter in timeline["chapters"]], [
-            ["card_black-v3", "black-v3_c01_w01", "black-v3_c01_w02", "black-v3_c01_w03",
-             "black-v3_c01_w04"],
-            ["card_white-510c", "white-510c_c01"]])
 
 
 class RouteColorTests(ProgressProject):

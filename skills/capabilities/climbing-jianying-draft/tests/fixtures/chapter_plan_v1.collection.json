@@ -1,0 +1,460 @@
+{
+  "schema": "climbing_chapter_plan_v1",
+  "route_id": "collection-hud-example",
+  "series": "MELLOW · 新线",
+  "sources": [
+    {
+      "id": "v01",
+      "kind": "source",
+      "media": {
+        "path": "/video-project/assets/source.mp4",
+        "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+        "duration": 90.0,
+        "width": 2160,
+        "height": 3840,
+        "fps": 30.0
+      }
+    },
+    {
+      "id": "card_black-v3",
+      "kind": "still",
+      "media": {
+        "path": "draft/assets/card_black-v3_v1.png",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "width": 1080,
+        "height": 1920
+      }
+    },
+    {
+      "id": "card_white-510c",
+      "kind": "still",
+      "media": {
+        "path": "draft/assets/card_white-510c_v1.png",
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "width": 1080,
+        "height": 1920
+      }
+    }
+  ],
+  "segments": [
+    {
+      "id": "hook_01",
+      "src": "v01",
+      "in": 55.0,
+      "out": 58.6,
+      "role": "hook"
+    },
+    {
+      "id": "card_black-v3",
+      "src": "card_black-v3",
+      "in": 0,
+      "out": 1.5,
+      "role": "card"
+    },
+    {
+      "id": "black-v3_c01_w01",
+      "src": "v01",
+      "in": 5.55,
+      "out": 7.5,
+      "role": "main"
+    },
+    {
+      "id": "black-v3_c01_w02",
+      "src": "v01",
+      "in": 7.5,
+      "out": 8.0,
+      "role": "main"
+    },
+    {
+      "id": "black-v3_c01_w03",
+      "src": "v01",
+      "in": 8.0,
+      "out": 9.0,
+      "role": "main"
+    },
+    {
+      "id": "black-v3_c01_w04",
+      "src": "v01",
+      "in": 9.0,
+      "out": 9.6,
+      "role": "main"
+    },
+    {
+      "id": "black-v3_c01_w05",
+      "src": "v01",
+      "in": 9.6,
+      "out": 10.0,
+      "role": "main"
+    },
+    {
+      "id": "black-v3_c01_w06",
+      "src": "v01",
+      "in": 10.0,
+      "out": 12.0,
+      "role": "main"
+    },
+    {
+      "id": "black-v3_c01_w07",
+      "src": "v01",
+      "in": 12.0,
+      "out": 15.0,
+      "role": "main"
+    },
+    {
+      "id": "black-v3_c01_w08",
+      "src": "v01",
+      "in": 15.0,
+      "out": 20.0,
+      "role": "main"
+    },
+    {
+      "id": "black-v3_c01_w09",
+      "src": "v01",
+      "in": 20.0,
+      "out": 21.2,
+      "role": "main"
+    },
+    {
+      "id": "black-v3_c01_w10",
+      "src": "v01",
+      "in": 21.2,
+      "out": 22.0,
+      "role": "main"
+    },
+    {
+      "id": "black-v3_c01_w11",
+      "src": "v01",
+      "in": 22.0,
+      "out": 28.38,
+      "role": "main"
+    },
+    {
+      "id": "card_white-510c",
+      "src": "card_white-510c",
+      "in": 0,
+      "out": 1.5,
+      "role": "card"
+    },
+    {
+      "id": "white-510c_c01",
+      "src": "v01",
+      "in": 50.0,
+      "out": 82.5,
+      "role": "main"
+    }
+  ],
+  "chapters": [
+    {
+      "id": "opening",
+      "title": "开场",
+      "segment_ids": [
+        "hook_01"
+      ]
+    },
+    {
+      "id": "black-v3",
+      "title": "黑 V3",
+      "short": "黑 V3",
+      "segment_ids": [
+        "card_black-v3",
+        "black-v3_c01_w01",
+        "black-v3_c01_w02",
+        "black-v3_c01_w03",
+        "black-v3_c01_w04",
+        "black-v3_c01_w05",
+        "black-v3_c01_w06",
+        "black-v3_c01_w07",
+        "black-v3_c01_w08",
+        "black-v3_c01_w09",
+        "black-v3_c01_w10",
+        "black-v3_c01_w11"
+      ]
+    },
+    {
+      "id": "white-510c",
+      "title": "白 5.10c",
+      "segment_ids": [
+        "card_white-510c",
+        "white-510c_c01"
+      ]
+    }
+  ],
+  "captions": [
+    {
+      "src": "v01",
+      "file": "subs/cues.json"
+    }
+  ],
+  "breaths": {
+    "v01": "subs/transcript.json"
+  },
+  "overlays": [
+    {
+      "name": "term-pills",
+      "clips": [
+        {
+          "id": "pill_black-v3_c01_w03",
+          "segment": "black-v3_c01_w03",
+          "image": {
+            "path": "draft/assets/pill_black-v3_01_v1.png",
+            "sha256": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+            "width": 1080,
+            "height": 1920
+          }
+        },
+        {
+          "id": "pill_black-v3_c01_w04",
+          "segment": "black-v3_c01_w04",
+          "image": {
+            "path": "draft/assets/pill_black-v3_01_v1.png",
+            "sha256": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+            "width": 1080,
+            "height": 1920
+          }
+        },
+        {
+          "id": "pill_black-v3_c01_w06",
+          "segment": "black-v3_c01_w06",
+          "image": {
+            "path": "draft/assets/pill_black-v3_02_v1.png",
+            "sha256": "c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2",
+            "width": 1080,
+            "height": 1920
+          }
+        },
+        {
+          "id": "pill_black-v3_c01_w09",
+          "segment": "black-v3_c01_w09",
+          "image": {
+            "path": "draft/assets/pill_black-v3_03_v1.png",
+            "sha256": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+            "width": 1080,
+            "height": 1920
+          }
+        }
+      ]
+    },
+    {
+      "name": "annotations",
+      "clips": [
+        {
+          "id": "annotation_black-v3_c01_w02",
+          "segment": "black-v3_c01_w02",
+          "image": {
+            "path": "draft/assets/hud_boulder_000_v1.png",
+            "sha256": "d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+            "width": 1080,
+            "height": 1920
+          }
+        },
+        {
+          "id": "annotation_black-v3_c01_w03",
+          "segment": "black-v3_c01_w03",
+          "image": {
+            "path": "draft/assets/hud_boulder_000_v1.png",
+            "sha256": "d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+            "width": 1080,
+            "height": 1920
+          }
+        },
+        {
+          "id": "annotation_black-v3_c01_w09",
+          "segment": "black-v3_c01_w09",
+          "image": {
+            "path": "draft/assets/hud_boulder_001_v1.png",
+            "sha256": "d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+            "width": 1080,
+            "height": 1920
+          }
+        },
+        {
+          "id": "annotation_black-v3_c01_w10",
+          "segment": "black-v3_c01_w10",
+          "image": {
+            "path": "draft/assets/hud_boulder_001_v1.png",
+            "sha256": "d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+            "width": 1080,
+            "height": 1920
+          }
+        }
+      ]
+    },
+    {
+      "name": "progress-badges",
+      "clips": [
+        {
+          "id": "badge_black-v3_c01_w03",
+          "segment": "black-v3_c01_w03",
+          "image": {
+            "path": "draft/assets/badge_01_v1.png",
+            "sha256": "e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1",
+            "width": 1080,
+            "height": 1920
+          }
+        },
+        {
+          "id": "badge_black-v3_c01_w04",
+          "segment": "black-v3_c01_w04",
+          "image": {
+            "path": "draft/assets/badge_01_v1.png",
+            "sha256": "e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1",
+            "width": 1080,
+            "height": 1920
+          }
+        },
+        {
+          "id": "badge_black-v3_c01_w05",
+          "segment": "black-v3_c01_w05",
+          "image": {
+            "path": "draft/assets/badge_02_v1.png",
+            "sha256": "e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2",
+            "width": 1080,
+            "height": 1920
+          }
+        },
+        {
+          "id": "badge_black-v3_c01_w06",
+          "segment": "black-v3_c01_w06",
+          "image": {
+            "path": "draft/assets/badge_02_v1.png",
+            "sha256": "e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2",
+            "width": 1080,
+            "height": 1920
+          }
+        },
+        {
+          "id": "badge_black-v3_c01_w07",
+          "segment": "black-v3_c01_w07",
+          "image": {
+            "path": "draft/assets/badge_02_v1.png",
+            "sha256": "e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2",
+            "width": 1080,
+            "height": 1920
+          }
+        },
+        {
+          "id": "badge_black-v3_c01_w08",
+          "segment": "black-v3_c01_w08",
+          "image": {
+            "path": "draft/assets/badge_02_v1.png",
+            "sha256": "e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2",
+            "width": 1080,
+            "height": 1920
+          }
+        },
+        {
+          "id": "badge_black-v3_c01_w09",
+          "segment": "black-v3_c01_w09",
+          "image": {
+            "path": "draft/assets/badge_03_v1.png",
+            "sha256": "e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3",
+            "width": 1080,
+            "height": 1920
+          }
+        },
+        {
+          "id": "badge_black-v3_c01_w10",
+          "segment": "black-v3_c01_w10",
+          "image": {
+            "path": "draft/assets/badge_03_v1.png",
+            "sha256": "e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3",
+            "width": 1080,
+            "height": 1920
+          }
+        },
+        {
+          "id": "badge_black-v3_c01_w11",
+          "segment": "black-v3_c01_w11",
+          "image": {
+            "path": "draft/assets/badge_03_v1.png",
+            "sha256": "e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3",
+            "width": 1080,
+            "height": 1920
+          }
+        }
+      ]
+    },
+    {
+      "name": "bar-base",
+      "clips": [
+        {
+          "id": "bar_base",
+          "span": "all",
+          "image": {
+            "path": "draft/assets/bar_base_v1.png",
+            "sha256": "f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1",
+            "width": 1080,
+            "height": 1920
+          }
+        }
+      ]
+    },
+    {
+      "name": "bar-cum",
+      "clips": [
+        {
+          "id": "bar_cum_white-510c",
+          "chapter": "white-510c",
+          "image": {
+            "path": "draft/assets/bar_cum_white-510c_v1.png",
+            "sha256": "f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2",
+            "width": 1080,
+            "height": 1920
+          }
+        }
+      ]
+    },
+    {
+      "name": "bar-fill",
+      "clips": [
+        {
+          "id": "bar_fill_black-v3",
+          "chapter": "black-v3",
+          "sweep_left": 48.0,
+          "image": {
+            "path": "draft/assets/bar_fill_black-v3_v1.png",
+            "sha256": "f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3",
+            "width": 1080,
+            "height": 1920
+          }
+        },
+        {
+          "id": "bar_fill_white-510c",
+          "chapter": "white-510c",
+          "sweep_left": 458.0,
+          "image": {
+            "path": "draft/assets/bar_fill_white-510c_v1.png",
+            "sha256": "f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4",
+            "width": 1080,
+            "height": 1920
+          }
+        }
+      ]
+    },
+    {
+      "name": "bar-chip",
+      "clips": [
+        {
+          "id": "bar_chip_black-v3",
+          "chapter": "black-v3",
+          "image": {
+            "path": "draft/assets/bar_chip_black-v3_v1.png",
+            "sha256": "f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5",
+            "width": 1080,
+            "height": 1920
+          }
+        },
+        {
+          "id": "bar_chip_white-510c",
+          "chapter": "white-510c",
+          "image": {
+            "path": "draft/assets/bar_chip_white-510c_v1.png",
+            "sha256": "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6",
+            "width": 1080,
+            "height": 1920
+          }
+        }
+      ]
+    }
+  ]
+}

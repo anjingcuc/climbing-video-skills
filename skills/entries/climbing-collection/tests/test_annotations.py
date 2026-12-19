@@ -3,7 +3,8 @@
 按子段绑定；钩子不切不铺；没有标注的线路一字不差。
 
 只测公开接口（命令行）：Guard 的产物目录、叠加图层计划与抱石标注清单都由 support.py 按生产者契约的形状现写，
-不调真实引擎。
+不调真实引擎；产出的 plan 再按 climbing-jianying-draft 的 chapter_plan_v1 契约校验（按仓库内相对路径读
+生产者的 schema，不调它的 CLI）。
 """
 import tempfile
 import unittest
@@ -11,7 +12,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from support import (BLACK_HEX, make_project, read_json, run_capability, run_cli, schema,
+from support import (BLACK_HEX, make_project, read_json, run_cli, schema,
                      sha256_file, single_route_list, validate, write_badges, write_card,
                      write_declaration, write_derived, write_json, write_overlay_plan, write_reveal)
 
@@ -186,6 +187,20 @@ class AnnotationSegmentTests(AnnotationProject):
         self.assertEqual([clip[1] for clip in self.track(plan, "annotations")],
                          ["black-v3_c01_a02", "black-v3_c01_a04", "black-v3_c01_a06"])
 
+    def test_a_hook_over_an_annotation_window_of_a_derived_film_warns_about_the_baked_wall_layer(self):
+        """钩子取自派生主片、窗口压着这条线路的标注窗（7.0–9.5 s 压着 8.0–9.2 s 的 boulder_000）：墙面层
+        已烘进画面，这段预告会带着箭头播出——stdout 点名钩子、标注窗与重叠，退出码不变，plan 照出；
+        不压标注窗的钩子不提。"""
+        collection = self.annotated_list()
+        collection["opening"] = {"hooks": [
+            {"source": "boulder", "in": 7.0, "out": 9.5}, {"source": "boulder", "in": 25.0, "out": 27.0}]}
+        result, plan = self.build_ok(collection)
+        self.assertEqual([segment["id"] for segment in plan["segments"]][:2], ["hook_01", "hook_02"])
+        self.assertIn("hooks: hook_01（boulder 7.00–9.50 s）压着 black-v3 的标注窗 boulder_000（8.00–9.20 s），"
+                      "重叠 8.00–9.20 s 共 1.20 s——钩子取自派生主片，墙面层已烘进画面，这段预告会带着"
+                      "箭头 / 岩点高亮播出；要干净的钩子，换一个不压标注窗的窗口", result.stdout)
+        self.assertEqual(result.stdout.count("hooks:"), 1)
+
     def test_the_card_stays_first_and_the_annotations_track_sits_under_the_bar(self):
         """--cards：图卡仍是章首一段；annotations 一轨在进度条四层之下。"""
         write_card(self.root / "draft" / "cards" / "card_black-v3.png")
@@ -350,6 +365,19 @@ class AnnotationRejectionTests(AnnotationProject):
         write_json(self.root / DECLARATION, declaration)
         self.assert_stops(1, "抱石标注清单里的 pull 没有 t0/t1", "annotations.aligned.json")
 
+    def test_duplicate_annotation_ids_that_cannot_be_told_apart_are_refused(self):
+        """抱石标注清单里三条箭头都叫 pull：标注引擎给第二处加组名前缀（arrows:pull），第三处就重名且
+        无法区分、重不出计划；合集同样拒绝并点名，不悄悄按最后一条算。两处同名（引擎分得开）照收。"""
+        write_declaration(self.root / DECLARATION, "black-v3", "boulder",
+                          arrows=[("pull", 8.0, 9.2), ("pull", 10.0, 11.2), ("pull", 12.0, 13.2)],
+                          highlights=self.GROUPS["highlights"], tension=self.GROUPS["tension"])
+        self.assert_stops(1, "抱石标注清单里的标注 id 重复且无法区分：arrows:pull", "换 id")
+        write_declaration(self.root / DECLARATION, "black-v3", "boulder",
+                          arrows=[("pull", 8.0, 9.2), ("pull", 12.0, 13.2)],
+                          highlights=self.GROUPS["highlights"], tension=self.GROUPS["tension"])
+        _, plan = self.build_ok(self.annotated_list())
+        self.assertEqual(plan["notes"]["annotations"]["black-v3"]["annotations"], ["pull", "crux-holds", "oppose"])
+
     def test_unknown_annotation_ids_and_legacy_single_layer_clips_are_refused(self):
         """窗口里的标注 id 在清单里找不到，或窗口只有旧的单层 image：都不收。"""
         self.rewrite_plan_clips(0, annotation_ids=["ghost"])
@@ -381,7 +409,7 @@ class AnnotationRejectionTests(AnnotationProject):
         Image.new("RGBA", (720, 1280), (0, 0, 0, 0)).save(hud, format="PNG")
         self.assert_stops(1, "clips[1] (boulder_001) 的 hud_image", "PNG 720×1280", "1080×1920")
         Image.new("RGBA", (1080, 1920), (9, 30, 44, 255)).save(hud, format="PNG")
-        self.assert_stops(1, "clips[1] (boulder_001) 的 hud_image", "sha256 与叠加图层计划记录的不符")
+        self.assert_stops(1, "clips[1] (boulder_001) 的 hud_image", "sha256 与 叠加图层计划 记录的不符")
 
     def test_overlapping_windows_are_refused(self):
         """同一时刻只能铺一张 HUD：窗口重叠的计划不收。"""
@@ -508,85 +536,6 @@ class BadgeAndAnnotationUnionTests(AnnotationProject):
         self.assertNotIn("这一刀不显示它", result.stdout)      # 零头上的牌与前一段是同一张，没有被丢掉
         self.assertIn("annotations: routes[0] (black-v3).hud.annotations cuts[0] 标注窗 boulder_000"
                       " 之后只剩 0.10 s，不足 0.4 s，boulder_000 铺到 9.10", result.stdout)
-
-
-class AnnotatedPlanThroughTheDraftTests(BadgeAndAnnotationUnionTests):
-    """带图卡、接触进度牌与箭头标注的 plan 交给 climbing-jianying-draft：先按 plan 审计，再装一份暂存草稿审。
-    用两条线路：黑 V3 在派生主片上有图卡、牌与标注，白 5.10c 只有图卡（只有一条时 bar-cum 没有片段，
-    过不了 chapter_plan_v1 的 minItems，既有缺陷，不在本票）。字幕条都不跨子段边界。"""
-
-    def setUp(self):
-        super().setUp()
-        write_card(self.root / "draft" / "cards" / "card_black-v3.png")
-        write_card(self.root / "draft" / "cards" / "card_white-510c.png")
-        write_json(self.root / "subs" / "boulder" / "cues.json", [
-            {"start": 5.8, "end": 7.4, "text": "这条黑 V3"},
-            {"start": 16.0, "end": 18.0, "text": "挂脚要高"}])
-        write_json(self.root / "subs" / "difficulty" / "cues.json", [
-            {"start": 5.0, "end": 7.0, "text": "白 5.10c"}])
-        collection = self.both_list()
-        collection["routes"][0]["card"] = {"image": "draft/cards/card_black-v3.png"}
-        collection["sources"].append({"id": "difficulty", "media": "assets/route-difficulty.mp4",
-                                      "subs": "subs/difficulty"})
-        collection["routes"].append({
-            "id": "white-510c", "title": "白 5.10c", "color": "#F4F4F4",
-            "card": {"image": "draft/cards/card_white-510c.png"},
-            "cuts": [{"source": "difficulty", "in": 3.0, "out": 20.0}]})
-        result = self.build(collection, "--cards")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-
-    def test_the_plan_passes_the_draft_audit(self):
-        audit = run_capability("climbing-jianying-draft", "audit_draft.py",
-                               "--plan", self.project["plan_path"])
-        self.assertEqual(audit.returncode, 0, audit.stdout + audit.stderr)
-        self.assertIn("通过", audit.stdout)
-
-    def test_a_staging_draft_lays_each_hud_and_badge_over_its_sub_segment(self):
-        """两张标注 HUD 与每枚牌各铺满它绑定的子段（成片上的起止与那段 footage 逐帧相同）；同一轨上的片段
-        不重叠；annotations 在 progress-badges 之下、两者都在进度条之下；进度条关键帧照旧每章各一组。"""
-        staging = self.root / "draft" / "staging"
-        built = run_capability("climbing-jianying-draft", "build_draft.py",
-                               "--plan", self.project["plan_path"], "--out", staging)
-        self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
-        self.assertIn("audit: 通过", built.stdout)
-        audit = run_capability("climbing-jianying-draft", "audit_draft.py",
-                               staging, "--plan", self.project["plan_path"])
-        self.assertEqual(audit.returncode, 0, audit.stdout + audit.stderr)
-        self.assertIn("keyframes: KFTypePositionX×2 KFTypeScaleX×2", audit.stdout)
-
-        timeline = read_json(staging / "timeline.json")
-        tracks = {track["name"]: track["clips"] for track in timeline["video"]}
-        self.assertEqual(list(tracks), ["footage", "annotations", "progress-badges",
-                                        "bar-base", "bar-cum", "bar-fill", "bar-chip"])
-        footage = {clip["id"]: clip for clip in tracks["footage"]}
-        self.assertEqual([clip["id"] for clip in tracks["footage"]], [
-            "card_black-v3", "black-v3_c01_w01", "black-v3_c01_w02", "black-v3_c01_w03",
-            "black-v3_c01_w04", "black-v3_c01_w05", "black-v3_c01_w06", "black-v3_c01_w07",
-            "black-v3_c01_w08", "card_white-510c", "white-510c_c01"])
-        self.assertEqual([clip["id"] for clip in tracks["annotations"]], [
-            "annotation_black-v3_c01_w02", "annotation_black-v3_c01_w03", "annotation_black-v3_c01_w07"])
-        self.assertEqual([clip["id"] for clip in tracks["progress-badges"]], [
-            "badge_black-v3_c01_w03", "badge_black-v3_c01_w04", "badge_black-v3_c01_w05",
-            "badge_black-v3_c01_w06", "badge_black-v3_c01_w07", "badge_black-v3_c01_w08"])
-        for name, prefix in (("annotations", "annotation_"), ("progress-badges", "badge_")):
-            for clip in tracks[name]:
-                bound = footage[clip["id"][len(prefix):]]
-                self.assertEqual((clip["start"], clip["end"]), (bound["start"], bound["end"]), clip["id"])
-            self.assertTrue(all(earlier["end"] <= later["start"]
-                                for earlier, later in zip(tracks[name], tracks[name][1:])), name)
-        # 两条轨在 w03（8.0–9.0 s）与 w07（20.0–22.0 s）上同时有片段：同一批子段
-        self.assertEqual({clip["id"][11:] for clip in tracks["annotations"]} & {
-            clip["id"][6:] for clip in tracks["progress-badges"]}, {"black-v3_c01_w03", "black-v3_c01_w07"})
-        # 草稿 JSON：annotations 轨的片段与 footage 里被绑定的段占同一成片时间
-        content = read_json(staging / "draft_content.json")
-        footage_spans = [segment["target_timerange"] for segment in next(
-            track for track in content["tracks"] if track["name"] == "footage")["segments"]]
-        annotation_spans = [segment["target_timerange"] for segment in next(
-            track for track in content["tracks"] if track["name"] == "annotations")["segments"]]
-        self.assertEqual(annotation_spans, [footage_spans[index] for index in (2, 3, 7)])
-        self.assertEqual([chapter["segment_ids"] for chapter in timeline["chapters"]], [
-            ["card_black-v3"] + ["black-v3_c01_w%02d" % index for index in range(1, 9)],
-            ["card_white-510c", "white-510c_c01"]])
 
 
 if __name__ == "__main__":

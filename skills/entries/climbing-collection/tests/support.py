@@ -68,14 +68,12 @@ def _run_python(script: Path, *args, cwd=None, env: dict | None = None) -> subpr
 
 
 def run_cli(name: str, *args, cwd=None, env: dict | None = None) -> subprocess.CompletedProcess:
-    """跑 scripts/<name>.py，返回完成结果（文本按 UTF-8 解码）；env 是要额外设置的环境变量。"""
+    """跑 scripts/<name>.py，返回完成结果（文本按 UTF-8 解码）；env 是要额外设置的环境变量。
+
+    只跑本技能自己的脚本：消费者的测试不跑生产者的 CLI（skills/capabilities/README 契约约定 4），
+    产出的 plan 只按生产者的 schema 校验（见 schema 与 validate）。
+    """
     return _run_python(SCRIPTS / ("%s.py" % name), *args, cwd=cwd, env=env)
-
-
-def run_capability(skill: str, script: str, *args) -> subprocess.CompletedProcess:
-    """跑兄弟能力技能的 scripts/<script>（如 climbing-jianying-draft 的 audit_draft.py）：
-    按仓库内相对路径引用，不 import、不调真实生产者。"""
-    return _run_python(CAPABILITIES / skill / "scripts" / script, *args)
 
 
 def read_json(path: Path):
@@ -169,6 +167,65 @@ def single_route_list():
     }
 
 
+# 加 hud 之前，single_route_list() 出的 plan（LF、临时目录换成 <PROJECT>）：之后必须逐字节不变
+GOLDEN_SINGLE = r"""{
+ "schema": "climbing_chapter_plan_v1",
+ "route_id": "mellow-new-1207",
+ "sources": [
+  {
+   "id": "boulder",
+   "kind": "source",
+   "media": {
+    "duration": 90.001333,
+    "width": 2160,
+    "height": 3840,
+    "fps": 30.035024193954623,
+    "path": "<PROJECT>\\assets\\route-boulder.mp4",
+    "sha256": "8306c043226aa4c173e4862b974003053048c20cf0ec7859c097dc57daa59508"
+   }
+  }
+ ],
+ "segments": [
+  {
+   "id": "black-v3_c01",
+   "src": "boulder",
+   "in": 5.55,
+   "out": 28.38,
+   "role": "main"
+  }
+ ],
+ "chapters": [
+  {
+   "id": "black-v3",
+   "title": "黑 V3",
+   "segment_ids": [
+    "black-v3_c01"
+   ],
+   "short": "黑 V3"
+  }
+ ],
+ "captions": [
+  {
+   "src": "boulder",
+   "file": "<PROJECT>\\subs\\boulder\\cues.json"
+  }
+ ],
+ "breaths": {
+  "boulder": "<PROJECT>\\subs\\boulder\\transcript.json"
+ },
+ "series": "MELLOW · 新线"
+}
+"""
+
+
+def normalized_plan_text(project) -> str:
+    """plan.json 的字节：换行统一成 LF，临时目录换成 <PROJECT>——用来与加功能前的 plan 逐字节比。"""
+    raw = project["plan_path"].read_bytes().decode("utf-8").replace("\r\n", "\n")
+    root = json.dumps(str(project["project"]))[1:-1]
+    assert root in raw
+    return raw.replace(root, "<PROJECT>")
+
+
 def write_card(path: Path, size=(1080, 1920), colour=(31, 31, 31)) -> Path:
     """写一张线路图卡（默认全画布 1080×1920 的 PNG），返回路径。"""
     path = Path(path)
@@ -212,14 +269,14 @@ def write_reveal(path: Path, events, clusters=None, image_size=(2160, 3840)) -> 
     return doc
 
 
-def write_badges(root: Path, events, media: dict, reserved_top=110) -> dict:
+def write_badges(root: Path, events, media: dict, reserved_top=110, folder="hud/badges") -> dict:
     """climbing-explain-render 的 progress_badges.json（climbing_progress_badges_v1）。
 
     events 是 (hold_id, t, t_end[, color_hex])，与 reveal 同序同长（多出来的颜色元素不看）；window = [t_i, t_{i+1})，
     最后一个到媒体时长。每个事件一张 1080×1920 透明 PNG，只有序号牌（35×23）处不透明，
-    文件名带序号与内容哈希前 8 位；写在 <root>/hud/badges/，path 记绝对路径。
+    文件名带序号与内容哈希前 8 位；写在 <root>/<folder>/（默认 hud/badges/），path 记绝对路径。
     """
-    folder = Path(root) / "hud" / "badges"
+    folder = Path(root) / folder
     folder.mkdir(parents=True, exist_ok=True)
     items = []
     for order, (hold_id, t, t_end, *_colour) in enumerate(events, 1):

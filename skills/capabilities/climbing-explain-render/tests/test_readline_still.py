@@ -192,7 +192,8 @@ class ReadlineStillCliTests(unittest.TestCase):
         jsonschema.Draft202012Validator(schema, registry=registry).validate(document)
 
     def test_route_card_paints_every_reveal_hold_and_badge_once(self):
-        result = self.run_cli()
+        # 合集给自己的进度条与章节牌带留 110 px：显式传，不传就不留保留区
+        result = self.run_cli("--reserved-top", "110")
 
         self.assertEqual(result.returncode, 0, result.stderr)
         manifest = json.loads(result.stdout)
@@ -242,6 +243,25 @@ class ReadlineStillCliTests(unittest.TestCase):
 
         self.assertEqual(first, second)
         self.assertEqual(len(list(self.out_dir.glob("route_card_*.png"))), 1)
+
+    def test_without_a_reserved_band_the_badge_sits_beside_its_hold_and_nothing_is_reported(self):
+        """不传 --reserved-top 就不留保留区（默认 0）：这个能力自己没有带要留，合集要给自己的进度条与章节牌带
+        留位置时显式传 110。顶部那枚牌贴着岩点放（y 40），holds_in_reserved 为空，也不打警告。"""
+        result = self.run_cli()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr.strip(), "")
+        manifest = json.loads(result.stdout)
+        self.assertEqual(manifest["reserved_top"], 0)
+        self.assertEqual(manifest["events"][0]["badge"], [326, 40, 360, 62])
+        self.assertEqual(manifest["holds_in_reserved"], [])
+        card = read_png(manifest["card"]["path"])
+        self.assertGreaterEqual(count_colour(card, (326, 40, 360, 62), FILL), 200)
+        self.assertEqual(count_colour(card, (326, 110, 360, 132), FILL), 0, "没有保留区就不钳到 110 之下")
+
+        badges = json.loads(self.run_cli(command="progress-badges").stdout)
+        self.assertEqual(badges["reserved_top"], 0)
+        self.assertEqual(badges["events"][0]["badge"], [326, 40, 360, 62])
 
     def test_reserved_top_option_moves_the_badge_clamp_and_the_band_report(self):
         manifest = json.loads(self.run_cli("--reserved-top", "130").stdout)
@@ -341,8 +361,8 @@ class ReadlineStillCliTests(unittest.TestCase):
         self.assert_rejected(self.run_cli(), "reveal 不符合")
 
     def test_progress_badges_draw_one_transparent_badge_per_reveal_event(self):
-        card = read_png(Path(json.loads(self.run_cli().stdout)["card"]["path"]))
-        result = self.run_cli(command="progress-badges")
+        card = read_png(Path(json.loads(self.run_cli("--reserved-top", "110").stdout)["card"]["path"]))
+        result = self.run_cli("--reserved-top", "110", command="progress-badges")
 
         self.assertEqual(result.returncode, 0, result.stderr)
         manifest = json.loads(result.stdout)
@@ -382,7 +402,7 @@ class ReadlineStillCliTests(unittest.TestCase):
                                           "进度牌必须与图卡上的同一枚牌逐像素相同")
         self.assertEqual(len(list(self.out_dir.glob("badge_*.png"))), 3)
 
-        again = json.loads(self.run_cli(command="progress-badges").stdout)
+        again = json.loads(self.run_cli("--reserved-top", "110", command="progress-badges").stdout)
 
         self.assertEqual(again, manifest)
 

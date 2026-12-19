@@ -1,8 +1,8 @@
 """线路图卡与切点预吸附：清单里声明 card 的线路 → 章首一段静帧、首尾切点按词级账本预吸附。
 
 只测公开接口（命令行）：build_plan.py 吃 support.make_project 搭的临时项目（假媒体、样例字幕），
-图卡 PNG 与词级账本在这里现写；产出的 plan 再交给 climbing-jianying-draft 的 audit_draft.py 与
-build_draft.py（按仓库内相对路径引用兄弟技能的脚本，不 import）。
+图卡 PNG 与词级账本在这里现写；产出的 plan 再按 climbing-jianying-draft 的 chapter_plan_v1 契约校验
+（按仓库内相对路径读生产者的 schema，不调它的 CLI）。
 """
 import json
 import tempfile
@@ -11,7 +11,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from support import (FIXTURES, make_project, norm, read_json, run_capability, run_cli,
+from support import (FIXTURES, make_project, norm, read_json, run_cli,
                      schema, sha256_file, single_route_list, validate, write_card,
                      write_json, write_words)
 
@@ -315,7 +315,8 @@ class PresnapTests(CollectionProject):
         self.assertEqual(result.stdout.count("presnap:"), 1)
 
     def test_hooks_are_left_to_the_assembler(self):
-        """钩子自己不动（装配器照旧吸附它），也不当作同源片的前一段去挡线路的入点。"""
+        """钩子自己不动（装配器照旧吸附它）；取自源片后段、晚于线路入点的钩子不是刚播过的前一段，
+        不挡线路的入点。"""
         collection = read_json(FIXTURES / "collection_list.valid.json")
         collection["routes"][0]["card"] = {"image": "draft/cards/card_black-v3.png"}
         self.words("boulder", [(4.4, 5.0), (56.0, 56.4)])   # 词首 56.0 在钩子入点之后
@@ -327,6 +328,28 @@ class PresnapTests(CollectionProject):
             ("black-v3_c01", "boulder", 4.36, 28.38, "main"),
             ("black-v3_c02", "boulder", 28.38, 46.85, "main"),
             ("white-510c_c01", "difficulty", 3.0, None, "main")])
+        self.assertEqual(result.stdout.count("presnap:"), 1)
+
+    def test_a_hook_on_the_same_source_bounds_the_in_point_after_a_card(self):
+        """钩子与线路取自同一份源片：钩子播到 5.5 s，图卡之后线路的入点就不能吸回 4.5 s 的词首——
+        否则刚播过的那 1 s 画面会在图卡之后再放一遍；出点之内没有词首，入点保持计划位置。
+        词首在钩子出点之后（5.3 s）照常吸附：下界只挡回放，不是一概不吸。"""
+        collection = self.card_list()
+        collection["opening"] = {"hooks": [{"source": "boulder", "in": 5.0, "out": 5.5}]}
+        self.words("boulder", [(4.5, 4.9), (10.0, 10.4)])
+        result = self.build(collection)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.segments(self.plan()), [
+            ("hook_01", "boulder", 5.0, 5.5, "hook"),
+            ("card_black-v3", "card_black-v3", 0, 1.5, "card"),
+            ("black-v3_c01", "boulder", 5.55, 28.38, "main")])
+        self.assertNotIn("presnap:", result.stdout)
+
+        collection["opening"]["hooks"][0]["out"] = 5.2
+        self.words("boulder", [(4.5, 4.9), (5.3, 5.5)])
+        result = self.build(collection)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.segments(self.plan())[-1], ("black-v3_c01", "boulder", 5.26, 28.38, "main"))
         self.assertEqual(result.stdout.count("presnap:"), 1)
 
     def test_a_source_without_words_keeps_the_planned_points_and_says_so(self):
@@ -390,70 +413,6 @@ class PresnapTests(CollectionProject):
                 self.assertFalse(self.project["plan_path"].exists())
         result = self.build(single_route_list())
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-
-
-class CardPlanThroughTheDraftTests(CollectionProject):
-    """带图卡的 plan 交给 climbing-jianying-draft：先按 plan 审计，再装一份暂存草稿审。
-    装配只信 plan 里的媒体描述、从不开打媒体，所以假字节的「视频」照样装得出草稿。
-    用两条线路：只有一条时 bar-cum 图层没有片段，过不了 chapter_plan_v1 的 minItems（既有缺陷，不在本票）。"""
-
-    def setUp(self):
-        super().setUp()
-        self.words("boulder", BOULDER_WORDS)
-        self.words("difficulty", [(2.5, 2.9)])
-        # 真字幕条夹具里有一条 19 字的长句，没有 producer 的 lines 布局时装配器折成 3 行、拒收
-        # （既有问题，不在本票）；这里只验图卡与切点，换成两句短的
-        write_json(self.root / "subs" / "boulder" / "cues.json", [
-            {"start": 6.0, "end": 8.0, "text": "这条黑 V3"},
-            {"start": 26.0, "end": 28.0, "text": "挂脚要高"}])
-        result = self.build(self.two_routes(), "--cards")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-
-    def test_the_plan_passes_the_draft_audit(self):
-        audit = run_capability("climbing-jianying-draft", "audit_draft.py",
-                               "--plan", self.project["plan_path"])
-        self.assertEqual(audit.returncode, 0, audit.stdout + audit.stderr)
-        self.assertIn("通过", audit.stdout)
-
-    def test_a_staging_draft_with_the_card_builds_and_audits(self):
-        """图卡是一段静音的 photo 片段，铺在该线路保留区间之前；预吸附后的切点原样进草稿，
-        装配器不再二次吸附；进度条关键帧照旧每章各一组。"""
-        staging = self.root / "draft" / "staging"
-        built = run_capability("climbing-jianying-draft", "build_draft.py",
-                               "--plan", self.project["plan_path"], "--out", staging)
-        self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
-        self.assertIn("audit: 通过", built.stdout)
-        self.assertNotIn("breath:", built.stdout)      # 切点已在词界上，装配器没有再吸
-        self.assertEqual(read_json(staging / "timeline.json")["breath_snaps"], [])
-
-        audit = run_capability("climbing-jianying-draft", "audit_draft.py",
-                               staging, "--plan", self.project["plan_path"])
-        self.assertEqual(audit.returncode, 0, audit.stdout + audit.stderr)
-        self.assertIn("keyframes: KFTypePositionX×2 KFTypeScaleX×2", audit.stdout)
-        self.assertIn("protected_atoms: verified", audit.stdout)
-
-        content = read_json(staging / "draft_content.json")
-        footage = next(track for track in content["tracks"]
-                       if track["name"] == "footage")["segments"]
-        videos = {video["id"]: video for video in content["materials"]["videos"]}
-        self.assertEqual([(videos[s["material_id"]]["type"], s["volume"]) for s in footage],
-                         [("video", 1), ("photo", 0), ("video", 1)])
-        self.assertEqual(norm(videos[footage[1]["material_id"]]["path"]),
-                         norm(self.root / "draft" / "cards" / "card_white-510c.png"))
-        self.assertEqual(footage[1]["source_timerange"], {"start": 0, "duration": 1_500_000})
-
-        def frame_of(microseconds):
-            return round(microseconds * 30 / 1_000_000)
-
-        # 源片上的帧：黑 V3 5.55–28.94 s → 166–868（5.55×30 = 166.5 落到偶数帧），
-        # 图卡 0–45，白 5.10c 2.46–20.0 s → 74–600
-        self.assertEqual([(frame_of(s["source_timerange"]["start"]),
-                           frame_of(s["source_timerange"]["start"]
-                                    + s["source_timerange"]["duration"])) for s in footage],
-                         [(166, 868), (0, 45), (74, 600)])
-        # 成片上首尾相接：黑 V3 占 702 帧（23 400 000 µs），图卡紧接其后占 1.5 s
-        self.assertEqual([s["target_timerange"]["start"] for s in footage],
-                         [0, 23_400_000, 24_900_000])
 
 
 if __name__ == "__main__":

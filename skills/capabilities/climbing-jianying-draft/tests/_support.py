@@ -66,13 +66,17 @@ def _realise(root, descriptor):
     descriptor["sha256"] = sha256_file(path)
 
 
-def make_project(root):
-    """造一个完整的项目目录：合规样例 plan 引用到的媒体、图片、字幕、词账本
+def make_project(root, fixture="chapter_plan_v1.valid.json", cues=CUES):
+    """造一个完整的项目目录：夹具 plan 引用到的媒体、图片、字幕、词账本
     都是真实存在的假文件，描述里的 sha256 按它们重算。媒体描述的 path 是
     绝对路径（指向 root 下），图片与字幕用项目内相对路径。plan 写在
-    <root>/draft/plan.json。返回 (root, plan)。"""
+    <root>/draft/plan.json。返回 (root, plan)。
+
+    fixture 是 tests/fixtures 下的章节计划夹具；v01 的字幕用 cues（词账本由它
+    切出），讲解段字幕只在 plan 引用时才写。
+    """
     root = Path(root)
-    plan = load_fixture("chapter_plan_v1.valid.json")
+    plan = load_fixture(fixture)
     for source in plan["sources"]:
         if source["kind"] != "still":
             # 夹具里的占位绝对路径是 /video-project/<项目内相对路径>，换成 root 下的真实路径
@@ -82,10 +86,14 @@ def make_project(root):
     for overlay in plan["overlays"]:
         for clip in overlay["clips"]:
             _realise(root, clip["image"])
-    write_json(root / "subs" / "cues.json", CUES)
-    write_json(root / "subs" / "transcript.json", words_from_cues(CUES))
-    write_json(root / "narration" / "cues_crux_01.json", CRUX_CUES)
-    write_json(root / "narration" / "cues_review_01.json", REVIEW_CUES)
+    captioned = {caption["file"] for caption in plan.get("captions", [])}
+    if "subs/cues.json" in captioned:
+        write_json(root / "subs" / "cues.json", cues)
+        write_json(root / "subs" / "transcript.json", words_from_cues(cues))
+    if "narration/cues_crux_01.json" in captioned:
+        write_json(root / "narration" / "cues_crux_01.json", CRUX_CUES)
+    if "narration/cues_review_01.json" in captioned:
+        write_json(root / "narration" / "cues_review_01.json", REVIEW_CUES)
     write_json(root / "draft" / "plan.json", plan)
     return root, plan
 
