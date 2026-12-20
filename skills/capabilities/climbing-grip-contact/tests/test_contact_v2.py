@@ -8,7 +8,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from support import B_FPS, B_HEIGHT, B_TORSO, B_WIDTH, COLOURED, SKILL, biomech, holds_doc
+from support import B_FPS, B_HEIGHT, B_TORSO, B_WIDTH, COLOURED, IDENTITY, SKILL, biomech, holds_doc, motion_doc, shift_x, \
+    write_motion
+
+import grip_common  # noqa: E402  (support put scripts/ on sys.path)
 
 RUN = SKILL / "scripts" / "run.py"
 TIP_INDEX = {"lh": 9, "rh": 10, "lf": 15, "rf": 16}
@@ -237,6 +240,52 @@ class ContactV2(unittest.TestCase):
                                            "nearest_hold_id": None, "edge_d": None})
         code, text = self.check_contacts()
         self.assertEqual(code, 0, text)
+
+
+    def test_public_cli_names_the_motion_and_window_flags(self):
+        code, text = cli()                                                   # no command: the launcher's help
+        self.assertEqual(code, 2)
+        self.assertIn("--motion", text)
+        self.assertIn("--t0/--t1", text)
+        self.assertIn("--motion", cli("contacts", "--help")[1])
+        help_text = cli("reveal", "--help")[1]
+        self.assertIn("--t0", help_text)
+        self.assertIn("--t1", help_text)
+
+    def test_public_contacts_cli_compensates_camera_motion(self):
+        """A hand 30 px left of A throughout, a 20 px nudge around frame 15: on A only with --motion."""
+        holds, bio, ledger = self.products([{"lh": (70, 110, 0.0)}] * 30)
+        motion = write_motion(self.tmp, motion_doc([(0, IDENTITY), (15, shift_x(20)), (29, IDENTITY)], 30))
+        code, text = cli("contacts", holds, bio, "-o", self.out, "--ledger", ledger)
+        self.assertEqual(code, 0, text)
+        meta, *frames = grip_common.read_jsonl(self.out)
+        self.assertEqual([f["i"] for f in frames if f["lh"]["status"] == "on"], [])
+        self.assertNotIn("motion", meta["params"])
+        code, text = cli("contacts", holds, bio, "-o", self.out, "--ledger", ledger, "--motion", motion)
+        self.assertEqual(code, 0, text)
+        self.assertIn("camera micro_shift (20.0 px) compensated on 3 sampled frames", text)
+        meta, *frames = grip_common.read_jsonl(self.out)
+        self.assertEqual((meta["source"]["motion"], meta["params"]["motion"]["n_frames"]), (str(motion), 3))
+        self.assertEqual([f["i"] for f in frames if f["lh"]["status"] == "on"], list(range(9, 21)))
+        code, text = self.check_contacts()
+        self.assertEqual(code, 0, text)
+
+    def test_public_reveal_cli_limits_the_analysis_window(self):
+        away, on_a, on_b = {"lh": (20, 20, 0.0)}, {"lh": (110, 110, 0.0)}, {"lh": (210, 310, 0.0)}
+        holds, bio, ledger = self.products([away] * 8 + [on_a] * 5 + [away] * 35 + [on_b] * 5)
+        code, text = cli("contacts", holds, bio, "-o", self.out, "--ledger", ledger)
+        self.assertEqual(code, 0, text)
+        reveal = self.tmp / "reveal.json"
+        code, text = cli("reveal", self.holds_path, self.out, "-o", reveal, "--cluster", "0", "--t0", "3", "--t1", "10")
+        self.assertEqual(code, 0, text)
+        self.assertIn("window 3-10 s", text)
+        doc = json.loads(reveal.read_text(encoding="utf-8"))
+        self.assertEqual((doc["params"]["window"], doc["reveal_hold_ids"]), ([3.0, 10.0], [2]))
+        code, text = cli("check", "reveal", reveal, "--holds", self.holds_path, "--contacts", self.out)
+        self.assertEqual(code, 0, text)
+        code, text = cli("reveal", self.holds_path, self.out, "-o", reveal, "--cluster", "0", "--t0", "10", "--t1", "3")
+        self.assertEqual(code, 2)
+        self.assertIn("0 <= t0 < t1", text)
 
 
 if __name__ == "__main__":

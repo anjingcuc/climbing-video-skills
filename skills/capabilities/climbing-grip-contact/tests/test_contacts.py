@@ -18,8 +18,8 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
-from support import B_FPS, B_HEIGHT, B_TORSO, B_WIDTH, FIXTURES, HOLD_A, HOLD_B, HOLD_TINY, SKILL, \
-    biomech, holds_doc, write_ledger  # noqa: F401  (some names document the arithmetic)
+from support import B_FPS, B_HEIGHT, B_TORSO, B_WIDTH, FIXTURES, HOLD_A, HOLD_B, HOLD_TINY, IDENTITY, SKILL, \
+    biomech, holds_doc, motion_doc, shift_x, write_ledger, write_motion  # noqa: F401  (some names document the arithmetic)
 
 try:
     import jsonschema
@@ -287,6 +287,124 @@ class Contacts(unittest.TestCase):
         import grip_validate
         meta, *frames = grip_common.read_jsonl(self.tmp / "contacts.jsonl")
         self.assertEqual(grip_validate.validate_contacts(meta, frames), [])
+
+
+class Motion(unittest.TestCase):
+    """--motion: climbing-hold-map's camera motion moves every tip onto the holds
+    frame before it is measured.
+
+    The hand sits 30 px left of A in every frame of the ledger; the tripod was
+    nudged 20 px right around frame 15 (30 frames at 10 fps, sampled at 0, 15
+    and 29). In the nudged frames the hand is really 10 px left of A's box -
+    inside a hand's 18 px reach - so without the motion it reads off throughout,
+    with it on while the drift carries it there.
+    """
+    N = 30
+    SPEC = [{"lh": (70, 110, 0.0)}] * N
+    DRIFT = [(0, IDENTITY), (15, shift_x(20)), (29, IDENTITY)]
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.out = self.tmp / "contacts.jsonl"
+
+    def write_inputs(self, frames=N):
+        spec = (self.SPEC * (frames // self.N + 1))[:frames]
+        bio = biomech(spec)
+        (self.tmp / "holds.json").write_text(json.dumps(holds_doc()), encoding="utf-8")
+        (self.tmp / "biomech.json").write_text(json.dumps(bio), encoding="utf-8")
+        return bio
+
+    def run_contacts(self, bio, *flags):
+        """(code, text, meta, frames) of the contacts product written for the inputs."""
+        if self.out.exists():
+            self.out.unlink()
+        code, text = run([self.tmp / "holds.json", self.tmp / "biomech.json", "-o", self.out,
+                          "--ledger", write_ledger(self.tmp, bio), *flags])
+        lines = [json.loads(line) for line in self.out.read_text(encoding="utf-8").splitlines()] if code == 0 else []
+        return code, text, (lines[0] if lines else None), (lines[1:] if lines else None)
+
+    def compute(self, samples=None, n_frames=N, frames=N, motion=True, **doc_kwargs):
+        """The product of the clip and its motion file: `frames` ledger frames,
+        `n_frames` the frame count the motion file declares."""
+        bio = self.write_inputs(frames)
+        flags = ["--motion", write_motion(self.tmp, motion_doc(samples or self.DRIFT, n_frames, **doc_kwargs))] if motion else []
+        return self.run_contacts(bio, *flags)
+
+    def test_tips_are_moved_onto_the_holds_frame_before_measurement(self):
+        code, text, meta, f = self.compute()
+        self.assertEqual(code, 0, text)
+        self.assertEqual(f[0]["lh"], ev("off", "away", None, 1, 30.0))        # reference framing: 30 px left of A
+        self.assertEqual(f[15]["lh"], ev("on", "grip", 1, 1, 10.0))           # full drift: 10 px left of A, in reach
+        self.assertEqual(f[8]["lh"]["edge_d"], 19.3)                          # 8/15 of the drift, interpolated: x' = 80.67
+        self.assertEqual([x["i"] for x in f if x["lh"]["status"] == "on"], list(range(9, 21)))   # on while the drift is >= 12 px
+        self.assertEqual(f[29]["lh"]["status"], "off")                         # back to the reference framing
+        self.assertEqual(meta["source"]["motion"], str(self.tmp / "motion.jsonl"))
+        self.assertEqual(meta["params"]["motion"], {"camera": "micro_shift", "max_shift_px": 20.0, "n_frames": 3})
+        self.assertIn("camera micro_shift (20.0 px) compensated on 3 sampled frames", text)
+        code, text, meta, f = self.compute(motion=False)                      # the default: nothing moves, nothing is recorded
+        self.assertEqual(code, 0, text)
+        self.assertEqual({x["lh"]["status"] for x in f}, {"off"})
+        self.assertNotIn("motion", meta["source"])
+        self.assertNotIn("motion", meta["params"])
+        self.assertNotIn("motion", text)
+
+    def test_beyond_the_sampled_frames_the_first_and_last_transform_hold(self):
+        code, text, _, f = self.compute(samples=[(5, shift_x(20)), (20, IDENTITY)], n_frames=24, frames=24)
+        self.assertEqual(code, 0, text)
+        self.assertEqual(f[0]["lh"], ev("on", "grip", 1, 1, 10.0))            # before the first sample: the drift, clamped
+        self.assertEqual(f[12]["lh"], ev("off", "away", None, 1, 19.3))      # 7/15 of the way back: x' = 80.67
+        self.assertEqual(f[23]["lh"], ev("off", "away", None, 1, 30.0))      # after the last sample: the reference framing
+
+    def test_a_sampled_frame_without_a_transform_is_interpolated_across(self):
+        code, text, meta, f = self.compute(samples=[(0, IDENTITY), (15, None), (20, shift_x(20)), (29, IDENTITY)])
+        self.assertEqual(code, 0, text)
+        self.assertEqual(f[10]["lh"], ev("off", "away", None, 1, 20.0))      # halfway 0 -> 20: x' = 80 (had 15 counted: on)
+        self.assertEqual(f[15]["lh"], ev("on", "grip", 1, 1, 15.0))          # the failed sample takes the blend of its neighbours
+        self.assertEqual(f[20]["lh"], ev("on", "grip", 1, 1, 10.0))
+        self.assertEqual(meta["params"]["motion"]["n_frames"], 3)            # only the usable samples are counted
+
+    def test_a_motion_file_of_another_frame_count_warns_but_still_compensates(self):
+        code, text, _, f = self.compute(samples=[(0, IDENTITY), (15, shift_x(20))], n_frames=60)   # the ledger has 30
+        self.assertEqual(code, 0, text)
+        self.assertIn("warning: the camera motion covers 60 frames, the pose ledger 30", text)
+        self.assertEqual(f[15]["lh"]["status"], "on")
+
+    def test_a_motion_file_that_is_not_the_same_picture_is_an_input_error(self):
+        cases = [  # (how the records are broken, what the message must say)
+            # records: [meta, frame 0, frame 15, frame 29]
+            (lambda r: r[0].update(schema="climbing_camera_motion_v2"), "is not a climbing_camera_motion_v1 product"),
+            (lambda r: r.__setitem__(slice(0, 2), [r[1], r[0]]), "first record must be the meta record, not kind 'frame'"),
+            (lambda r: r.__setitem__(slice(2, 4), [r[3], r[2]]), "must ascend by i, frame 15 follows 29"),
+            (lambda r: r[3].update(i=15), "frame 15 follows 15"),
+            (lambda r: r[3].update(i=30), "frame 30 is outside 0..29"),
+            (lambda r: r[0].update(width=1920, height=1080), "1920x1080 but the holds frame is 400x600"),
+            (lambda r: r[0].update(n_frames="30"), "meta n_frames must be a positive integer"),
+            (lambda r: r[0]["camera"].pop("kind"), "meta camera must name its kind"),
+            (lambda r: r[1].update(ok="yes"), "has ok 'yes', not a boolean"),
+            (lambda r: r[2].update(M=[[1, 0], [0, 1]]), "M is not a 2x3 matrix"),
+            (lambda r: r[2].update(kind="dense"), "line 3 is not a frame record (kind 'dense')"),
+            (lambda r: [f.update(ok=False, M=None) for f in r[1:]], "no sampled frame carries a usable transform"),
+            (lambda r: r.clear(), "the motion file is empty"),
+        ]
+        bio = self.write_inputs()
+        for mutate, snippet in cases:
+            records = motion_doc(self.DRIFT, self.N)
+            mutate(records)
+            code, text, _, _ = self.run_contacts(bio, "--motion", write_motion(self.tmp, records))
+            self.assertEqual(code, 2, (snippet, text))
+            self.assertIn(snippet, text)
+            self.assertFalse(self.out.exists(), snippet)
+
+    def test_the_motion_product_passes_the_contract_and_the_gate(self):
+        if jsonschema is None:
+            self.skipTest("needs jsonschema (base interpreter)")
+        code, text, meta, f = self.compute()
+        schema = json.loads((SKILL / "contracts" / "contacts.schema.json").read_text(encoding="utf-8"))
+        validator = jsonschema.Draft202012Validator(schema)
+        for line in [meta, *f]:
+            self.assertEqual([e.message for e in validator.iter_errors(line)], [])
+        import grip_validate
+        self.assertEqual(grip_validate.validate_contacts(meta, f, json.loads((self.tmp / "holds.json").read_text(encoding="utf-8"))), [])
 
 
 if __name__ == "__main__":

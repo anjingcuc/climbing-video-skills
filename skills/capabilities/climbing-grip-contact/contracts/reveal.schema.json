@@ -32,7 +32,15 @@
     "params": {
       "type": "object",
       "properties": {
-        "min_frames": { "description": "Frames of contact (all limbs added up) a hold needs before it counts as climbed on", "type": "integer", "minimum": 1 }
+        "min_frames": { "description": "Frames of contact (all limbs added up) a hold needs before it counts as climbed on", "type": "integer", "minimum": 1 },
+        "window": {
+          "description": "[t0, t1] in source seconds: only contact frames inside the window count (one attempt of several in a video); null = the whole clip. Event times stay absolute source seconds",
+          "type": [ "array", "null" ],
+          "prefixItems": [ { "type": "number", "minimum": 0 }, { "type": "number", "minimum": 0 } ],
+          "items": false,
+          "minItems": 2,
+          "maxItems": 2
+        }
       },
       "required": [ "min_frames" ],
       "additionalProperties": false

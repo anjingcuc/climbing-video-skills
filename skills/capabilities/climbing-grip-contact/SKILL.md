@@ -21,12 +21,13 @@ GRIP 只负责识点，本技能判接触；叠加渲染归 climbing-explain-ren
 
 1. **识点**：`python scripts/run.py holds <帧> -o <项目>/holds/holds.json --session <项目>/work/grip_session`。
    完成判据：退出 0；岩点数与颜色簇符合整面墙，而非人、地面或特写。
-2. **判接触**：`python scripts/run.py contacts <项目>/holds/holds.json <项目>/pose/biomech.json -o <项目>/holds/contacts.jsonl --ledger <项目>/pose/pose.jsonl`。
+2. **判接触**：`python scripts/run.py contacts <项目>/holds/holds.json <项目>/pose/biomech.json -o <项目>/holds/contacts.jsonl --ledger <项目>/pose/pose.jsonl [--motion <motion.jsonl>]`。
    完成判据：退出 0；缺 ledger 会退出 2。逐肢三态与 meta 统计已写出；unknown 是保守结果，不得当成 off。
    垫子不按固定画面比例：脚低于全部可用岩点、或姿态技能判定不在攀爬时为 ground。
+   机位有微动（三脚架被碰）时加 `--motion`，传 climbing-hold-map 的 motion.jsonl：每帧末端先归到岩点帧再判。
 3. **定线路**（读线段、封面或整线标注才做）：
-   `python scripts/run.py reveal <项目>/holds/holds.json <项目>/holds/contacts.jsonl -o <项目>/holds/reveal.json --color <线路颜色>`。
-   完成判据：退出 0；reveal 是实际接触确认的线路点，没有 `no hold of the line was touched` 警告。spray wall 用 `--color all`。
+   `python scripts/run.py reveal <项目>/holds/holds.json <项目>/holds/contacts.jsonl -o <项目>/holds/reveal.json --color <线路颜色> [--t0 <秒> --t1 <秒>]`。
+   完成判据：退出 0；reveal 是实际接触确认的线路点，没有 `no hold of the line was touched` 警告。spray wall 用 `--color all`；一条视频多次尝试时用 `--t0/--t1` 只算这一次。
 4. **过门禁**：依次跑 `check holds <holds.json>`、`check contacts <contacts.jsonl> --holds <holds.json>`、`check reveal <reveal.json> --holds <holds.json> --contacts <contacts.jsonl>`。
    完成判据：三项都打印 OK，contacts/reveal 引用同一批 holds。
 

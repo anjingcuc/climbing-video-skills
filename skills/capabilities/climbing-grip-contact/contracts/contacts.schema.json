@@ -177,7 +177,8 @@
             "holds": { "type": "string", "minLength": 1 },
             "biomech": { "type": "string", "minLength": 1 },
             "ledger": { "description": "The required pose ledger supplying raw main-track wrist/ankle confidence; frame size and rate are checked against the holds frame", "type": "string", "minLength": 1 },
-            "labels": { "description": "Optional climbing_contact_labels_v1 human truth applied after automatic review", "type": "string", "minLength": 1 }
+            "labels": { "description": "Optional climbing_contact_labels_v1 human truth applied after automatic review", "type": "string", "minLength": 1 },
+            "motion": { "description": "Optional climbing_camera_motion_v1 (climbing-hold-map) whose per-frame 2x3 transforms moved every limb tip onto the holds frame before contact was measured; absent (or null) when the camera was taken as still", "type": [ "string", "null" ], "minLength": 1 }
           },
           "required": [ "holds", "biomech", "ledger" ],
           "additionalProperties": false
@@ -200,7 +201,18 @@
             "pass_frames": { "type": "integer", "minimum": 1 },
             "bridge_frames": { "description": "Off frames between two contacts on the same hold, at most this many, become contacts too", "type": "integer", "minimum": 0 },
             "dwell_window_s": { "description": "A foot off every hold that stays within dwell_range for every window of this length is parked on an inferred foothold", "type": "number", "exclusiveMinimum": 0 },
-            "dwell_range": { "description": "Excursion allowed per axis inside a dwell window, in torso lengths", "type": "number", "exclusiveMinimum": 0 }
+            "dwell_range": { "description": "Excursion allowed per axis inside a dwell window, in torso lengths", "type": "number", "exclusiveMinimum": 0 },
+            "motion": {
+              "description": "What the camera did over the clip and how many sampled frames carried a usable transform; absent (or null) without --motion",
+              "type": [ "object", "null" ],
+              "properties": {
+                "camera": { "description": "The motion file's verdict: static, micro_shift (compensated here) or moving", "enum": [ "static", "micro_shift", "moving" ] },
+                "max_shift_px": { "description": "Median corner displacement of the most displaced sampled frame, display px", "type": "number", "minimum": 0 },
+                "n_frames": { "description": "Sampled frames whose transform was usable (ok) and was interpolated between", "type": "integer", "minimum": 1 }
+              },
+              "required": [ "camera", "max_shift_px", "n_frames" ],
+              "additionalProperties": false
+            }
           },
           "required": [ "enter_hand", "enter_foot", "enter_still", "max_on_speed", "min_conf", "pass_speed", "pass_frames", "bridge_frames", "dwell_window_s", "dwell_range" ],
           "additionalProperties": false

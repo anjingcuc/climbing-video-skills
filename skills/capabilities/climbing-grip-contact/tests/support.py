@@ -241,3 +241,40 @@ def write_ledger(tmp, bio, width=B_WIDTH, height=B_HEIGHT):
     path = Path(tmp) / "pose.jsonl"
     path.write_text("".join(json.dumps(record) + "\n" for record in records), encoding="utf-8")
     return path
+
+
+# ---- synthetic camera motion (climbing-hold-map's climbing_camera_motion_v1) ----
+# M maps a frame's display pixels onto the reference frame: x' = a*x + b*y + tx.
+# The reference frame is the one holds.json was measured on.
+IDENTITY = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]
+
+
+def shift_x(dx):
+    """A pure horizontal translation of dx px: x' = x + dx (the tripod was nudged)."""
+    return [[1.0, 0.0, float(dx)], [0.0, 1.0, 0.0]]
+
+
+def motion_doc(samples, n_frames, width=B_WIDTH, height=B_HEIGHT, fps=B_FPS, camera=("micro_shift", 20.0)):
+    """Records of a motion file: the meta line and one frame record per
+    (frame index, M) sample; M None marks a sampled frame with ok=false (no transform)."""
+    first = samples[0][0]
+    records = [{"schema": "climbing_camera_motion_v1", "kind": "meta", "video": "assets/clip.mp4",
+                "video_sha256": "0" * 64, "width": width, "height": height, "fps": fps, "n_frames": n_frames,
+                "reference": {"i": first, "t": first / fps, "path": "work/frames/ref.png", "sha256": "0" * 64},
+                "model": "similarity",
+                "camera": {"kind": camera[0], "max_shift_px": camera[1], "zoom_range": [1.0, 1.0]},
+                "params": {"method": "ecc", "downscale": 480, "static_px": 3, "micro_shift_px": 40, "zoom_tol": 0.02}}]
+    for i, M in samples:
+        ok = M is not None
+        records.append({"schema": "climbing_camera_motion_v1", "kind": "frame", "i": i, "t": i / fps,
+                        "path": "work/frames/frame_%04d.png" % i, "sha256": "0" * 64, "role": "keyframe",
+                        "ok": ok, "M": M, "shift_px": abs(M[0][2]) if ok else None, "zoom": 1.0 if ok else None,
+                        "person_boxes": []})
+    return records
+
+
+def write_motion(tmp, records, name="motion.jsonl"):
+    """Write motion records (see motion_doc) as JSON Lines, exactly as given."""
+    path = Path(tmp) / name
+    path.write_text("".join(json.dumps(record) + "\n" for record in records), encoding="utf-8")
+    return path

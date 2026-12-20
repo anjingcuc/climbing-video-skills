@@ -124,6 +124,18 @@ class ContactsContract(unittest.TestCase):
             self.assertEqual(self.changed(3, lambda f: f["lf"].update(
                 status="unknown", reason=reason, hold_id=None, nearest_hold_id=None, edge_d=None)), [])
 
+    def test_motion_fields_round_trip(self):
+        """meta.source.motion and meta.params.motion are optional, may say null, and are checked when present."""
+        self.assertEqual(self.changed(0, lambda m: m["source"].pop("motion")), [])          # left out: still a product
+        self.assertEqual(self.changed(0, lambda m: m["params"].pop("motion")), [])
+        self.assertEqual(self.changed(0, lambda m: m["source"].update(motion=None)), [])     # null says it outright
+        self.assertEqual(self.changed(0, lambda m: m["params"].update(motion=None)), [])
+        self.assertTrue(self.changed(0, lambda m: m["source"].update(motion="")))            # an empty path
+        self.assertTrue(self.changed(0, lambda m: m["params"]["motion"].update(camera="pan")))
+        self.assertTrue(self.changed(0, lambda m: m["params"]["motion"].update(n_frames=0)))
+        self.assertTrue(self.changed(0, lambda m: m["params"]["motion"].pop("max_shift_px")))
+        self.assertTrue(self.changed(0, lambda m: m["params"]["motion"].update(zoom_range=[1.0, 1.0])))   # nobody defined it
+
     def test_good_sample_passes_the_gate(self):
         meta, *frames = self.lines
         self.assertEqual(grip_validate.validate_contacts(meta, frames), [])
@@ -183,6 +195,19 @@ class RevealContract(unittest.TestCase):
         self.assertEqual(self.errors(doc), [])
         self.assertTrue(any("order of first contact" in err or "has order" in err
                             for err in grip_validate.validate_reveal(doc)))
+
+
+    def test_the_window_is_optional_and_well_formed(self):
+        self.assertEqual(fixture("reveal.valid.json")["params"], {"min_frames": 4, "window": None})   # whole clip: null
+        self.assertEqual(self.changed(lambda d: d["params"].update(window=[3.0, 10.0])), [])
+        self.assertEqual(self.changed(lambda d: d["params"].pop("window")), [])                       # a producer may leave it out
+        for bad in ("3-10", [3.0], [3.0, 10.0, 12.0], [-1.0, 10.0], [3.0, "10"], 3.0):
+            self.assertTrue(self.changed(lambda d: d["params"].update(window=bad)), bad)
+        doc = fixture("reveal.valid.json")
+        doc["params"]["window"] = [10.0, 3.0]                                           # the schema cannot order the bounds; the gate can
+        self.assertEqual(self.errors(doc), [])
+        self.assertEqual(grip_validate.validate_reveal(doc),
+                         ["reveal: window [10.0, 3.0] must be [t0, t1] with t0 < t1"])
 
 
 if __name__ == "__main__":

@@ -3,6 +3,7 @@
 Behind `run.py contacts`:
 
     python scripts/run.py contacts holds.json biomech.json -o contacts.jsonl --ledger pose.jsonl [--labels labels.json] [--audit audit.json]
+    python scripts/run.py contacts … --motion motion.jsonl     # climbing-hold-map's camera motion
 
 The tip of each limb (frames[].limbs of climbing-pose-tracking's biomech.json:
 wrist for a hand, ankle for a foot) is measured against the usable holds of
@@ -26,11 +27,19 @@ holds.json, frame by frame. The tri-state, the only definition of it:
 The automatic steps that follow only ever remove a false off (bridging a short
 gap, the mat, an inferred foothold) or remove a brief false on (a sweep); none
 of them creates an off from an unknown.
+
+With --motion the tip is first moved onto the holds frame - the reference frame
+of climbing-hold-map's climbing_camera_motion_v1 - with the 2x3 transform of its
+frame (motion_shift), so a nudged tripod does not read as a hand leaving the
+hold. The temporal steps see reference-frame positions too. Without --motion
+nothing changes.
 """
 from __future__ import annotations
 
 import argparse
+import bisect
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -51,6 +60,8 @@ DWELL_RADIUS = 0.12                    # drawn radius of an inferred foothold, t
 MERGE_GAP_S, MERGE_DIST = 1.0, 0.35    # dwells of one foot this close in time and place share an anchor
 
 UNKNOWN = "unknown"
+MOTION_SCHEMA = "climbing_camera_motion_v1"   # climbing-hold-map's product, read by --motion
+MOTION_CAMERAS = ("static", "micro_shift", "moving")
 
 
 def unknown(reason):
@@ -100,8 +111,9 @@ def contour_distance(xy, contours):
                                          (float(xy[0]), float(xy[1])), True)) for contour in contours)
 
 
-def measure(src_frames, usable, enter, floor_y, torso, raw_visible=None, outlines=None):
-    """Frame-by-frame measurement before any temporal step."""
+def measure(src_frames, usable, enter, floor_y, torso, raw_visible=None, outlines=None, motion_frames=None):
+    """Frame-by-frame measurement before any temporal step. With motion_frames
+    every tip is moved onto the reference frame before it is measured."""
     n = len(src_frames)
     evidence, pos, speed, pose, climbing, times = [], {c: [None] * n for c in LIMBS}, {c: [None] * n for c in LIMBS}, [], [], []
     targets = {c: [None] * n for c in LIMBS}
@@ -120,6 +132,10 @@ def measure(src_frames, usable, enter, floor_y, torso, raw_visible=None, outline
             if xy is None:
                 row[limb] = unknown("keypoint")
                 continue
+            if motion_frames is not None:
+                M = motion_shift(motion_frames, i)
+                if M is not None:
+                    xy = to_reference(M, xy)
             near_id, distance = nearest_hold(xy, usable)
             targets[limb][i] = near_id
             if raw_visible is not None and not raw_visible[limb][i]:
@@ -306,7 +322,7 @@ def apply_labels(evidence, labels, targets):
 
 
 def compute(holds_doc, biomech_doc, enter_hand=ENTER_HAND, enter_foot=ENTER_FOOT, raw_visible=None, min_conf=0.30,
-            human_labels=None, use_contours=True, review_unsupported=True):
+            human_labels=None, use_contours=True, review_unsupported=True, motion_frames=None):
     """(meta record, frame records) of the contact product for one clip."""
     width, height = int(holds_doc["width"]), int(holds_doc["height"])
     usable = [(h["id"], h["bbox"]) for h in holds_doc["holds"] if h.get("usable")]
@@ -320,7 +336,8 @@ def compute(holds_doc, biomech_doc, enter_hand=ENTER_HAND, enter_foot=ENTER_FOOT
         raise common.InputError(f"biomech n_frames {biomech_doc.get('n_frames')} != {len(src_frames)} frames")
     floor_y = max((bbox[3] for _, bbox in usable), default=0)   # the lowest a hold reaches: the mat starts there
     enter = {"lh": enter_hand * torso, "rh": enter_hand * torso, "lf": enter_foot * torso, "rf": enter_foot * torso}
-    evidence, pos, speed, pose, climbing, times, targets = measure(src_frames, usable, enter, floor_y, torso, raw_visible, outlines)
+    evidence, pos, speed, pose, climbing, times, targets = measure(src_frames, usable, enter, floor_y, torso, raw_visible,
+                                                                  outlines, motion_frames)
     bridge(evidence, pos, usable)
     remove_pass_throughs(evidence, speed, src_frames, review_unsupported)
     anchors = infer_footholds(evidence, pos, times, fps, torso)
@@ -362,6 +379,91 @@ def check_ledger(ledger, width, height, fps, n_frames):
         raise common.InputError(f"the pose ledger runs at {meta.get('fps')} fps, the summary at {fps}")
     if meta.get("n_frames") != n_frames:
         raise common.InputError(f"the pose ledger has {meta.get('n_frames')} frames, the summary {n_frames}")
+
+
+def _number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def is_matrix(M):
+    """A 2x3 array of finite numbers: [[a, b, tx], [c, d, ty]]."""
+    return (isinstance(M, list) and len(M) == 2
+            and all(isinstance(row, list) and len(row) == 3 and all(_number(v) for v in row) for row in M))
+
+
+def load_motion(path, width, height):
+    """climbing-hold-map's camera motion reduced to what contact measurement
+    needs: (meta record, [(frame index, 2x3 transform)] of the sampled frames
+    with a usable transform, ascending). Checked structurally here, the way
+    check_ledger reads the pose ledger; the schema belongs to the sibling skill."""
+    records = common.read_jsonl(path)
+    if not records:
+        raise common.InputError(f"{path}: the motion file is empty")
+    meta = records[0]
+    if not isinstance(meta, dict) or meta.get("schema") != MOTION_SCHEMA:
+        raise common.InputError(f"{path} is not a {MOTION_SCHEMA} product")
+    if meta.get("kind") != "meta":
+        raise common.InputError(f"{path}: the first record must be the meta record, not kind {meta.get('kind')!r}")
+    if (meta.get("width"), meta.get("height")) != (width, height):
+        raise common.InputError(f"the camera motion is {meta.get('width')}x{meta.get('height')} but the holds frame is "
+                                f"{width}x{height}: the motion and the GRIP frame are not the same picture")
+    n_frames = meta.get("n_frames")
+    if not isinstance(n_frames, int) or isinstance(n_frames, bool) or n_frames < 1:
+        raise common.InputError(f"{path}: meta n_frames must be a positive integer, got {n_frames!r}")
+    camera = meta.get("camera")
+    if (not isinstance(camera, dict) or camera.get("kind") not in MOTION_CAMERAS
+            or not _number(camera.get("max_shift_px")) or camera["max_shift_px"] < 0):
+        raise common.InputError(f"{path}: meta camera must name its kind (one of {', '.join(MOTION_CAMERAS)}) "
+                                "and max_shift_px")
+    frames, seen = [], None
+    for number, record in enumerate(records[1:], 2):
+        if not isinstance(record, dict) or record.get("kind") != "frame":
+            kind = record.get("kind") if isinstance(record, dict) else type(record).__name__
+            raise common.InputError(f"{path}: line {number} is not a frame record (kind {kind!r})")
+        i = record.get("i")
+        if not isinstance(i, int) or isinstance(i, bool):
+            raise common.InputError(f"{path}: line {number}: frame index {i!r} is not an integer")
+        if not 0 <= i < n_frames:
+            raise common.InputError(f"{path}: line {number}: frame {i} is outside 0..{n_frames - 1}")
+        if seen is not None and i <= seen:
+            raise common.InputError(f"{path}: frame records must ascend by i, frame {i} follows {seen}")
+        seen = i
+        ok = record.get("ok")
+        if not isinstance(ok, bool):
+            raise common.InputError(f"{path}: line {number}: frame {i} has ok {ok!r}, not a boolean")
+        if not ok:
+            continue                                   # no transform: the neighbours are interpolated across it
+        if not is_matrix(record.get("M")):
+            raise common.InputError(f"{path}: line {number}: frame {i} is ok but M is not a 2x3 matrix of numbers")
+        frames.append((i, [[float(v) for v in row] for row in record["M"]]))
+    if not frames:
+        raise common.InputError(f"{path}: no sampled frame carries a usable transform (every record is ok=false)")
+    return meta, frames
+
+
+def motion_shift(motion_frames, i):
+    """The 2x3 transform of ledger frame i onto the reference frame: that of the
+    sampled frame with the same index, else a linear blend of the matrix
+    elements of the nearest usable sampled frames on either side; beyond them
+    the first or the last one. None when there is no usable transform at all."""
+    if not motion_frames:
+        return None
+    position = bisect.bisect_left(motion_frames, (i,))        # (i,) sorts right before (i, M)
+    if position < len(motion_frames) and motion_frames[position][0] == i:
+        return [row[:] for row in motion_frames[position][1]]
+    if position == 0:
+        return [row[:] for row in motion_frames[0][1]]
+    if position == len(motion_frames):
+        return [row[:] for row in motion_frames[-1][1]]
+    (i0, m0), (i1, m1) = motion_frames[position - 1], motion_frames[position]
+    w = (i - i0) / (i1 - i0)
+    return [[a + (b - a) * w for a, b in zip(r0, r1)] for r0, r1 in zip(m0, m1)]
+
+
+def to_reference(M, xy):
+    """A tip of one frame moved onto the reference frame: x' = a*x + b*y + tx, y' = c*x + d*y + ty."""
+    (a, b, tx), (c, d, ty) = M
+    return [a * xy[0] + b * xy[1] + tx, c * xy[0] + d * xy[1] + ty]
 
 
 def raw_visibility(ledger, main_track_id, min_conf):
@@ -412,7 +514,7 @@ def audit_counts(baseline, result):
 
 
 def run(holds_path, biomech_path, out, ledger=None, enter_hand=ENTER_HAND, enter_foot=ENTER_FOOT, labels=None,
-        audit=None):
+        audit=None, motion=None):
     """Read the inputs, write contacts.jsonl, return (meta, frames)."""
     holds_doc, biomech_doc = common.read_json(holds_path), common.read_json(biomech_path)
     if holds_doc.get("schema") != common.HOLDS_SCHEMA:
@@ -430,23 +532,38 @@ def run(holds_path, biomech_path, out, ledger=None, enter_hand=ENTER_HAND, enter
                  float(biomech_doc["fps"]), biomech_doc["n_frames"])
     visible = raw_visibility(ledger, (biomech_doc.get("source") or {}).get("main_track_id"), min_conf)
     human_labels = load_labels(labels, biomech_doc["n_frames"], {h["id"] for h in holds_doc["holds"]}) if labels else []
+    motion_meta = motion_frames = None
+    if motion:
+        motion_meta, motion_frames = load_motion(motion, int(holds_doc["width"]), int(holds_doc["height"]))
+        if motion_meta.get("n_frames") != biomech_doc["n_frames"]:
+            print(f"warning: the camera motion covers {motion_meta['n_frames']} frames, the pose ledger "
+                  f"{biomech_doc['n_frames']}: both must come from the same video for the transforms to line up",
+                  file=sys.stderr)
     audit_doc = None
     if audit:
-        meta, automatic_frames = compute(holds_doc, biomech_doc, enter_hand, enter_foot, visible, min_conf, [])
+        meta, automatic_frames = compute(holds_doc, biomech_doc, enter_hand, enter_foot, visible, min_conf, [],
+                                         motion_frames=motion_frames)
         if human_labels:
-            meta, frames = compute(holds_doc, biomech_doc, enter_hand, enter_foot, visible, min_conf, human_labels)
+            meta, frames = compute(holds_doc, biomech_doc, enter_hand, enter_foot, visible, min_conf, human_labels,
+                                   motion_frames=motion_frames)
         else:
             frames = automatic_frames
         _, baseline_frames = compute(holds_doc, biomech_doc, enter_hand, enter_foot, None, min_conf, [],
-                                     use_contours=False, review_unsupported=False)
+                                     use_contours=False, review_unsupported=False, motion_frames=motion_frames)
         audit_doc = {"baseline": "bbox_rules", "automatic": audit_counts(baseline_frames, automatic_frames),
                      "human_label_assisted": audit_counts(baseline_frames, frames)}
     else:
-        meta, frames = compute(holds_doc, biomech_doc, enter_hand, enter_foot, visible, min_conf, human_labels)
+        meta, frames = compute(holds_doc, biomech_doc, enter_hand, enter_foot, visible, min_conf, human_labels,
+                               motion_frames=motion_frames)
     meta["source"] = {"holds": str(holds_path), "biomech": str(biomech_path),
                       "ledger": str(ledger) if ledger else None}
     if labels:
         meta["source"]["labels"] = str(labels)
+    if motion:
+        meta["source"]["motion"] = str(motion)
+        meta["params"]["motion"] = {"camera": motion_meta["camera"]["kind"],
+                                    "max_shift_px": motion_meta["camera"]["max_shift_px"],
+                                    "n_frames": len(motion_frames)}
     common.write_jsonl(out, [meta, *frames])
     if audit_doc is not None:
         common.write_json(audit, audit_doc)
@@ -467,12 +584,15 @@ def main(argv=None):
                         help="pose.jsonl：生产必填；读取主 track 原始腕/踝 conf 并核对画面、帧率")
     parser.add_argument("--labels", default=None, help="可选 climbing_contact_labels_v1 人工真值 JSON")
     parser.add_argument("--audit", default=None, help="可选紧凑 audit.json：自动/人工辅助分别相对 bbox 基线的转换统计")
+    parser.add_argument("--motion", default=None,
+                        help="可选 climbing-hold-map 的 motion.jsonl（climbing_camera_motion_v1）：机位有微动时先把每帧末端"
+                             "归到岩点帧再判接触；不给则行为不变")
     parser.add_argument("--enter-hand", type=float, default=ENTER_HAND, help=f"手腕离岩点框多少身位内算接触（默认 {ENTER_HAND}）")
     parser.add_argument("--enter-foot", type=float, default=ENTER_FOOT, help=f"脚踝离岩点框多少身位内算接触（默认 {ENTER_FOOT}）")
     args = parser.parse_args(argv)
     try:
         meta, _ = run(args.holds, args.biomech, args.out, args.ledger, args.enter_hand, args.enter_foot,
-                      args.labels, args.audit)
+                      args.labels, args.audit, args.motion)
     except common.InputError as exc:
         print(f"run.py contacts: {exc}", file=sys.stderr)
         return 2
@@ -480,9 +600,14 @@ def main(argv=None):
         print(f"run.py contacts: malformed input ({exc!r})", file=sys.stderr)
         return 2
     limbs = meta["stats"]["limbs"]
+    motion_note = ""
+    if "motion" in meta["params"]:
+        moved = meta["params"]["motion"]
+        motion_note = ("; camera %s (%.1f px) compensated on %d sampled frames"
+                       % (moved["camera"], moved["max_shift_px"], moved["n_frames"]))
     print("contacts: %d frames, %d with pose; " % (meta["n_frames"], meta["stats"]["pose_frames"])
           + "; ".join("%s on/off/unknown %d/%d/%d" % (c, limbs[c]["on"], limbs[c]["off"], limbs[c]["unknown"]) for c in LIMBS)
-          + "; %d inferred footholds -> %s" % (len(meta["anchors"]), args.out))
+          + "; %d inferred footholds" % len(meta["anchors"]) + motion_note + " -> %s" % args.out)
     return 0
 
 

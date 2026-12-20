@@ -188,12 +188,15 @@ def validate_reveal(doc, holds_doc=None, meta=None, frames=None):
     """On its own: the set and the events name the same holds, in order, counts
     agree. With holds.json: every revealed hold is a colour candidate and every
     candidate is revealed or listed as unconfirmed. With contacts.jsonl: the
-    set is exactly colour candidates ∩ contact-confirmed holds, and every event
-    time is the contact's."""
+    set is exactly colour candidates ∩ contact-confirmed holds inside the
+    recorded window, and every event time is the contact's."""
     errs = common.schema_errors(common.load_schema("reveal.schema.json"), doc)
     if errs:
         return errs
     ids, events = doc["reveal_hold_ids"], doc["events"]
+    window = doc["params"].get("window")
+    if window is not None and not window[0] < window[1]:
+        errs.append(f"reveal: window {window} must be [t0, t1] with t0 < t1")
     if ids != sorted(set(ids)):
         errs.append("reveal: reveal_hold_ids must ascend without repeats")
     named = [e["hold_id"] for e in events]
@@ -249,7 +252,7 @@ def validate_reveal(doc, holds_doc=None, meta=None, frames=None):
                     errs.append(f"reveal: event {k} for hold {e['hold_id']} carries {field} {e[field]!r}, "
                                 f"holds.json says {hold[field]!r}")
     if meta is not None and frames is not None:
-        hits = grip_reveal.contact_hits(frames)
+        hits = grip_reveal.contact_hits(grip_reveal.in_window(frames, window))   # the window the reveal was computed in
         min_frames = doc["params"]["min_frames"]
         for k, e in enumerate(events, 1):
             hit = hits.get(e["hold_id"])
