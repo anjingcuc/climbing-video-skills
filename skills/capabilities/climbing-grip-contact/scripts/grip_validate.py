@@ -2,7 +2,7 @@
 
     python scripts/run.py check holds    holds.json      [--max-unusable 0.9]
     python scripts/run.py check contacts contacts.jsonl   [--holds holds.json --min-pose 0.5]
-    python scripts/run.py check reveal   reveal.json      [--holds holds.json --contacts contacts.jsonl]
+    python scripts/run.py check reveal   reveal.json      [--holds holds.json --contacts contacts.jsonl --phases phases.json]
 
 Structure is the job of the schemas in contracts/. These checks own what a
 schema cannot express across records - totals that agree with the entries, ids
@@ -40,6 +40,7 @@ def main(argv=None):
     reveal.add_argument("path")
     reveal.add_argument("--holds", help="holds.json：核对 reveal 集正好是颜色候选 ∩ 接触确认")
     reveal.add_argument("--contacts", help="contacts.jsonl：核对每个事件的接触时刻与帧数")
+    reveal.add_argument("--phases", help="climbing_climb_phases_v1：v2 必需，与 contacts 使用同一真实攀爬范围")
     args = parser.parse_args(argv)
     try:
         if args.product == "holds":
@@ -62,7 +63,21 @@ def main(argv=None):
             holds_doc = common.read_json(args.holds) if args.holds else None
             records = common.read_jsonl(args.contacts) if args.contacts else ([], None)
             meta, frames = (records[0], records[1:]) if args.contacts else (None, None)
-            errs = validate_reveal(doc, holds_doc, meta, frames)
+            phases_doc = common.read_json(args.phases) if args.phases else None
+            if doc.get("schema") == common.REVEAL_SCHEMA:
+                missing = [flag for flag, value in (("--holds", args.holds), ("--contacts", args.contacts),
+                                                    ("--phases", args.phases)) if not value]
+                if missing:
+                    raise common.InputError("reveal v2 check needs " + ", ".join(missing) +
+                                            ": recompute every event from the same inputs and reviewed scope")
+            if doc.get("schema") == common.LEGACY_REVEAL_SCHEMA and phases_doc is not None:
+                raise common.InputError("legacy climbing_reveal_v1 has no phase scope; leave --phases off")
+            errs = validate_reveal(doc, holds_doc, meta, frames, phases_doc)
+            if doc.get("schema") == common.REVEAL_SCHEMA:
+                for key, path in (("holds_sha256", args.holds), ("contacts_sha256", args.contacts),
+                                  ("phases_sha256", args.phases)):
+                    if path and doc["identity"][key] != common.sha256_file(path):
+                        errs.append(f"reveal: identity.{key} does not match the current input bytes")
             label = "reveal"
             summary = (f"{doc['counts']['reveal']} of {doc['counts']['candidates']} colour candidates revealed"
                        if isinstance(doc, dict) and "counts" in doc else "?")
@@ -184,7 +199,7 @@ def validate_contacts(meta, frames, holds_doc=None, min_pose=0.5):
     return errs
 
 
-def validate_reveal(doc, holds_doc=None, meta=None, frames=None):
+def validate_reveal(doc, holds_doc=None, meta=None, frames=None, phases_doc=None):
     """On its own: the set and the events name the same holds, in order, counts
     agree. With holds.json: every revealed hold is a colour candidate and every
     candidate is revealed or listed as unconfirmed. With contacts.jsonl: the
@@ -194,6 +209,20 @@ def validate_reveal(doc, holds_doc=None, meta=None, frames=None):
     if errs:
         return errs
     ids, events = doc["reveal_hold_ids"], doc["events"]
+    intervals = None
+    if doc["schema"] == common.REVEAL_SCHEMA:
+        scope_ids = doc["phase_scope"]["interval_ids"]
+        if scope_ids != [item["id"] for item in doc["phase_scope"]["intervals"]]:
+            errs.append("reveal: phase_scope interval_ids do not mirror the reviewed intervals")
+        for k, event in enumerate(events, 1):
+            if event["phase_id"] not in scope_ids:
+                errs.append(f"reveal: event {k} names phase {event['phase_id']}, outside the reviewed scope")
+        if phases_doc is not None:
+            intervals = grip_reveal.reviewed_climbing_intervals(phases_doc)
+            if doc["phase_scope"]["intervals"] != intervals:
+                errs.append("reveal: phase_scope does not match the approved climbing interval in phases.json")
+            if doc["media"] != phases_doc["media"] or doc["identity"]["media_sha256"] != phases_doc["media"]["sha256"]:
+                errs.append("reveal: media identity does not match phases.json")
     if ids != sorted(set(ids)):
         errs.append("reveal: reveal_hold_ids must ascend without repeats")
     named = [e["hold_id"] for e in events]
@@ -249,7 +278,8 @@ def validate_reveal(doc, holds_doc=None, meta=None, frames=None):
                     errs.append(f"reveal: event {k} for hold {e['hold_id']} carries {field} {e[field]!r}, "
                                 f"holds.json says {hold[field]!r}")
     if meta is not None and frames is not None:
-        hits = grip_reveal.contact_hits(frames)
+        eligible = grip_reveal.qualified_frames(frames, intervals) if intervals is not None else frames
+        hits = grip_reveal.contact_hits(eligible)
         min_frames = doc["params"]["min_frames"]
         for k, e in enumerate(events, 1):
             hit = hits.get(e["hold_id"])

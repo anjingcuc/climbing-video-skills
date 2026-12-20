@@ -7,7 +7,7 @@ forwarded to the engine script unchanged, including `--help`:
 
   holds     grip_analyze.py    one frame -> holds.json (calls GRIP)
   contacts  grip_contacts.py   holds + biomech + raw ledger -> contacts.jsonl
-  reveal    grip_reveal.py     colour candidates ∩ contacts -> reveal.json
+  reveal    grip_reveal.py     reviewed climbing contacts -> reveal v2 (v1 without phases)
   check     grip_validate.py   quality gates: check holds|contacts|reveal <path>
 
 The engine runs on the current interpreter and needs numpy, OpenCV and
@@ -33,7 +33,7 @@ HELP = """岩点与接触引擎启动器
 命令：
   holds     一帧岩壁 -> holds.json：GRIP 岩点与颜色候选（--grip-cli 或 CLIMBING_GRIP_CLI）
   contacts  holds.json + biomech.json + pose.jsonl -> contacts.jsonl：遮挡感知逐肢接触三态
-  reveal    holds.json + contacts.jsonl -> reveal.json：颜色候选 ∩ 接触确认线路
+  reveal    holds + contacts + 可选 phases -> reveal v2；无 phases 保留全片 legacy v1
   check     产物质量门禁：check holds|contacts|reveal <路径>
 
 命令后的参数原样转交；`<命令> --help` 看引擎自己的参数。

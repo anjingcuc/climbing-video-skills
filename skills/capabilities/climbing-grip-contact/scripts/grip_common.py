@@ -18,7 +18,9 @@ from pathlib import Path
 LIMBS = ("lh", "rh", "lf", "rf")          # left hand, right hand, left foot, right foot
 HOLDS_SCHEMA = "climbing_holds_v1"
 CONTACTS_SCHEMA = "climbing_contacts_v1"
-REVEAL_SCHEMA = "climbing_reveal_v1"
+LEGACY_REVEAL_SCHEMA = "climbing_reveal_v1"
+REVEAL_SCHEMA = "climbing_reveal_v2"
+PHASES_SCHEMA = "climbing_climb_phases_v1"
 LABELS_SCHEMA = "climbing_contact_labels_v1"
 BIOMECH_SCHEMA = "climbing_biomech_v1"    # climbing-pose-tracking's product this skill reads
 CONTRACTS = Path(__file__).resolve().parent.parent / "contracts"
