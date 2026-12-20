@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -29,6 +30,9 @@ ROUTE = {
     3: ([60.0, 300.0, 110.0, 350.0], 2.5, 3.5),
 }
 OFF_ROUTE = [150.0, 420.0, 200.0, 470.0]           # another colour: stays grey
+# Line numbers of the same holds along the route line (climbing-hold-map numbering):
+# the contact order runs 1, 2, 3 while the line numbers them 2, 1, 3, so the two differ.
+LINES = {1: 2, 2: 1, 3: 3}
 # Badge geometry read from the spec (6 px right of the bbox, or 40 px left of it;
 # top clamped to the reserved band; 34x22), worked out by hand for each hold.
 BADGES = {
@@ -191,6 +195,12 @@ class ReadlineStillCliTests(unittest.TestCase):
         registry = Registry().with_resource(media_schema["$id"], Resource.from_contents(media_schema))
         jsonschema.Draft202012Validator(schema, registry=registry).validate(document)
 
+    def validate_numbering(self, document):
+        """Check a numbering document against the producer's contract, climbing-hold-map's."""
+        schema = json.loads((REPO / "skills" / "capabilities" / "climbing-hold-map" /
+                             "contracts" / "numbering.schema.json").read_text(encoding="utf-8"))
+        jsonschema.Draft202012Validator(schema).validate(document)
+
     def test_route_card_paints_every_reveal_hold_and_badge_once(self):
         # 合集给自己的进度条与章节牌带留 110 px：显式传，不传就不留保留区
         result = self.run_cli("--reserved-top", "110")
@@ -212,9 +222,11 @@ class ReadlineStillCliTests(unittest.TestCase):
             "width": FRAME[0], "height": FRAME[1]})
         self.assertEqual(manifest["media"], self.media_description())
         self.assertEqual(manifest["reserved_top"], 110)
+        self.assertIsNone(manifest["numbering"], "不给 --numbering 就没有编号文件")
         self.assertEqual(manifest["events"], [{
             "order": order, "hold_id": hold_id,
             "bbox": BBOX_CANVAS[hold_id], "badge": list(BADGES[hold_id]),
+            "label": "%02d" % order, "line_no": None,
         } for order, hold_id in enumerate(ROUTE, 1)])
         self.assertEqual(manifest["holds_in_reserved"],
                          [{"hold_id": 1, "order": 1, "parts": ["bbox"]}])
@@ -372,6 +384,7 @@ class ReadlineStillCliTests(unittest.TestCase):
                          manifest)
         self.assertEqual(manifest["media"], self.media_description())
         self.assertEqual(manifest["reserved_top"], 110)
+        self.assertIsNone(manifest["numbering"])
         # window i = [t_i, t_{i+1}); the last one runs to the media duration
         expected = [(1, 1, 0.5, 1.0, [0.5, 1.5], BADGES[1]),
                     (2, 2, 1.5, 2.0, [1.5, 2.5], BADGES[2]),
@@ -379,7 +392,8 @@ class ReadlineStillCliTests(unittest.TestCase):
         self.assertEqual(len(manifest["events"]), 3)
         for row, (order, hold_id, t, t_end, window, rect) in zip(manifest["events"], expected):
             self.assertEqual((row["order"], row["hold_id"], row["t"], row["t_end"], row["window"],
-                              row["badge"]), (order, hold_id, t, t_end, window, list(rect)))
+                              row["badge"], row["label"], row["line_no"]),
+                             (order, hold_id, t, t_end, window, list(rect), "%02d" % order, None))
             image = row["image"]
             path = Path(image["path"])
             self.assertEqual(path, self.out_dir / ("badge_%02d_%s.png" % (order, image["sha256"][:8])))
@@ -405,6 +419,160 @@ class ReadlineStillCliTests(unittest.TestCase):
         again = json.loads(self.run_cli("--reserved-top", "110", command="progress-badges").stdout)
 
         self.assertEqual(again, manifest)
+
+    # ---- --numbering: line numbers from the hold-map numbering -----------------
+
+    def numbering_document(self, lines=None, mutate=None):
+        """climbing_hold_numbering_v1 in the producer's shape: the three route holds
+        numbered along the route line, contact order and contact facts copied from
+        the reveal. ``lines`` maps hold_id to line_no (default LINES)."""
+        lines = dict(LINES) if lines is None else lines
+        entries = []
+        for contact_order, (hold_id, (bbox, t, t_end)) in enumerate(ROUTE.items(), 1):
+            entries.append({
+                "hold_id": hold_id, "line_no": lines[hold_id], "alt": "", "label": str(lines[hold_id]),
+                "s": (contact_order - 1) / 4.0, "lateral": 0.0, "kind": "both",
+                "contact_order": contact_order, "t": t, "limbs": ["lh"],
+                "x": (bbox[0] + bbox[2]) / 2, "y": (bbox[1] + bbox[3]) / 2,
+            })
+        entries.sort(key=lambda entry: (entry["line_no"], entry["alt"]))
+        document = {
+            "schema": "climbing_hold_numbering_v1",
+            "source": {"holds": "holds.json", "hold_map": None, "reveal": "reveal.json"},
+            "image_size": list(FRAME),
+            "selection": {"by": "reveal", "clusters": [], "hold_ids": sorted(ROUTE)},
+            "route_hold_ids": sorted(ROUTE),
+            "params": {"start_hold_ids": [2], "tie": 0.05, "hands_only": False},
+            "axis": {"from": [135.0, 10.0], "to": [135.0, 470.0],
+                     "points": [[135.0, 10.0], [135.0, 470.0]],
+                     "length_px": 460.0, "principal": [0.0, 1.0]},
+            "max_line_no": max(lines.values()), "entries": entries,
+            "untouched_hold_ids": [], "warnings": [],
+        }
+        if mutate is not None:
+            mutate(document)
+        return document
+
+    def write_numbering(self, name="numbering.json", **options):
+        path = self.root / "hold-map" / name
+        write_json(path, self.numbering_document(**options))
+        return path
+
+    _readline = None  # runpy namespace of scripts/readline.py, loaded on first use
+
+    @classmethod
+    def badge_tile(cls, label):
+        """Reference pixels of one badge: readline.draw_badge on a rect-sized tile."""
+        if cls._readline is None:
+            sys.path.insert(0, str(SCRIPT.parent))
+            cls._readline = runpy.run_path(str(SCRIPT.parent / "readline.py"))
+        tile = np.zeros((23, 35, 3), dtype=np.uint8)
+        cls._readline["draw_badge"](tile, (0, 0, 34, 22), label)
+        return tile
+
+    def test_numbering_labels_the_badges_with_line_numbers(self):
+        """给了沿线编号：牌上写线路号而不是接触顺序，外接框与牌的位置不变；
+        图卡与进度牌写同一个 label，进度牌仍按接触顺序出现。"""
+        numbering_path = self.write_numbering()
+        self.validate_numbering(json.loads(numbering_path.read_text(encoding="utf-8")))
+        plain = json.loads(self.run_cli("--reserved-top", "110").stdout)
+        self.out_dir = self.root / "hud" / "图卡-沿线编号"
+
+        result = self.run_cli("--reserved-top", "110", "--numbering", str(numbering_path))
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        numbered = json.loads(result.stdout)
+        self.assertEqual(json.loads((self.out_dir / "route_card.json").read_text(encoding="utf-8")), numbered)
+        self.validate(numbered, "route_card.schema.json")
+        self.assertEqual([(row["hold_id"], row["label"], row["line_no"]) for row in numbered["events"]],
+                         [(hold_id, str(LINES[hold_id]), LINES[hold_id]) for hold_id in ROUTE])
+        self.assertEqual([(row["order"], row["hold_id"], row["bbox"], row["badge"]) for row in numbered["events"]],
+                         [(row["order"], row["hold_id"], row["bbox"], row["badge"]) for row in plain["events"]],
+                         "order、外接框与牌的位置不随编号改变")
+        self.assertEqual(numbered["numbering"], {
+            "path": str(numbering_path.resolve()),
+            "sha256": hashlib.sha256(numbering_path.read_bytes()).hexdigest(), "label": "line"})
+        self.assertIsNone(plain["numbering"])
+        self.assertNotEqual(numbered["card"]["sha256"], plain["card"]["sha256"], "牌上的字变了，图卡字节必须变")
+        card = read_png(numbered["card"]["path"])
+        for hold_id, rect in BADGES.items():
+            x0, y0, x1, y1 = rect
+            np.testing.assert_array_equal(card[y0:y1 + 1, x0:x1 + 1], self.badge_tile(str(LINES[hold_id])),
+                                          "岩点 %d 的牌应写它的线路号" % hold_id)
+
+        badges = json.loads(self.run_cli("--reserved-top", "110", "--numbering", str(numbering_path),
+                                         command="progress-badges").stdout)
+        self.validate(badges, "progress_badges.schema.json")
+        self.assertEqual([(row["order"], row["hold_id"], row["label"], row["line_no"]) for row in badges["events"]],
+                         [(order, hold_id, str(LINES[hold_id]), LINES[hold_id])
+                          for order, hold_id in enumerate(ROUTE, 1)])
+        self.assertEqual(badges["numbering"], numbered["numbering"])
+        for row in badges["events"]:
+            overlay = read_png(row["image"]["path"])
+            self.assertEqual(overlay.shape, (CANVAS[1], CANVAS[0], 4), "图层尺寸不变")
+            x0, y0, x1, y1 = row["badge"]
+            np.testing.assert_array_equal(overlay[y0:y1 + 1, x0:x1 + 1, :3], card[y0:y1 + 1, x0:x1 + 1],
+                                          "进度牌必须与图卡上的同一枚牌逐像素相同")
+
+    def test_label_contact_keeps_the_contact_order_numbers(self):
+        """--label contact：清单仍记编号文件，但牌上写接触顺序两位数，line_no 为 null，
+        图卡与不给编号时逐字节相同。"""
+        numbering_path = self.write_numbering()
+        plain = json.loads(self.run_cli().stdout)
+
+        contact = json.loads(self.run_cli("--numbering", str(numbering_path), "--label", "contact").stdout)
+
+        self.validate(contact, "route_card.schema.json")
+        self.assertEqual([(row["label"], row["line_no"]) for row in contact["events"]],
+                         [("01", None), ("02", None), ("03", None)])
+        self.assertEqual(contact["numbering"], {
+            "path": str(numbering_path.resolve()),
+            "sha256": hashlib.sha256(numbering_path.read_bytes()).hexdigest(), "label": "contact"})
+        self.assertEqual(contact["card"]["sha256"], plain["card"]["sha256"], "contact 写法与不给编号的牌逐字节相同")
+
+        badges = json.loads(self.run_cli("--numbering", str(numbering_path), "--label", "contact",
+                                         command="progress-badges").stdout)
+
+        self.validate(badges, "progress_badges.schema.json")
+        self.assertEqual([(row["label"], row["line_no"]) for row in badges["events"]],
+                         [("01", None), ("02", None), ("03", None)])
+        self.assertEqual(badges["numbering"]["label"], "contact")
+
+    def test_label_without_a_numbering_changes_nothing(self):
+        """--label 只在给了 --numbering 时有意义：单给 --label contact 与不给完全一样。"""
+        plain = json.loads(self.run_cli().stdout)
+
+        self.assertEqual(json.loads(self.run_cli("--label", "contact").stdout), plain)
+        self.assertEqual(json.loads(self.run_cli("--label", "line").stdout), plain)
+        self.assertIsNone(plain["numbering"])
+
+    def test_numbering_that_misses_a_reveal_hold_is_rejected(self):
+        """编号文件少一个 reveal 岩点：退出 2，错误点出缺的 hold id，不留产物。"""
+        def drop_hold_2(document):
+            document["entries"] = [entry for entry in document["entries"] if entry["hold_id"] != 2]
+            document["route_hold_ids"] = [1, 3]
+        numbering_path = self.write_numbering(mutate=drop_hold_2)
+        self.validate_numbering(json.loads(numbering_path.read_text(encoding="utf-8")))  # 本身是合格的编号
+
+        self.assert_rejected(self.run_cli("--numbering", str(numbering_path)),
+                             "沿线编号里没有这些 reveal 岩点: [2]")
+        self.assert_rejected(self.run_cli("--numbering", str(numbering_path), command="progress-badges"),
+                             "沿线编号里没有这些 reveal 岩点: [2]")
+
+    def test_numbering_gates_reject_bad_documents_without_output(self):
+        """编号文件不存在、不符合契约、画幅与媒体不一致，或 --label 不是两种写法之一。"""
+        self.assert_rejected(self.run_cli("--numbering", str(self.root / "nope.json")),
+                             "沿线编号文件不存在", "nope.json")
+        bad_shape = self.root / "hold-map" / "bad.json"
+        write_json(bad_shape, {"schema": "climbing_hold_numbering_v1"})
+        self.assert_rejected(self.run_cli("--numbering", str(bad_shape)),
+                             "沿线编号 不符合", "numbering.schema")
+        other_size = self.write_numbering(
+            "other-size.json", mutate=lambda document: document.update(image_size=[FRAME[0] + 1, FRAME[1]]))
+        self.assert_rejected(self.run_cli("--numbering", str(other_size)),
+                             "沿线编号 image_size %dx%d" % (FRAME[0] + 1, FRAME[1]),
+                             "%dx%d" % FRAME)
+        self.assert_rejected(self.run_cli("--label", "bogus"), "--label")
 
     def test_progress_badges_share_the_route_card_gates(self):
         self.frame_path.write_bytes(png_bytes(self.make_frame((FRAME[0] - 2, FRAME[1]))))

@@ -6,6 +6,9 @@ holds.json was made from and one climbing-media-prep media description. Both
 draw their number badges with ``readline.draw_badge``, the badge of the
 read-line video, and clamp badge tops below the reserved band a caller asks
 for with ``--reserved-top`` (the collection passes its progress-bar band).
+Badges show the reveal's contact order unless ``--numbering`` gives the
+climbing-hold-map numbering, whose line numbers they show instead (``--label``
+picks which); the reveal ``order`` is recorded either way.
 
   route-card       one 1080x1920 PNG (grey wall, every reveal hold in source
                    colour with the read-line outline and badge) + route_card.json
@@ -93,8 +96,9 @@ def publish(out_dir, images, manifest_name, document):
 def load_inputs(args):
     """Gate every input against its contract and against the others before any output.
 
-    Returns (media, hold_map, events, frame BGR, frame bytes); the events are
-    reveal.events, in reveal order, and frame bytes are what was decoded.
+    Returns (media, hold_map, events, frame BGR, frame bytes, numbering); the
+    events are reveal.events, in reveal order, frame bytes are what was decoded
+    and numbering is None or what ``load_numbering`` checked.
     """
     for label, path in (("holds", args.holds), ("reveal", args.reveal), ("媒体描述", args.media)):
         if not path.is_file():
@@ -115,6 +119,7 @@ def load_inputs(args):
     # every event sits in it and order runs 1..n by first contact.
     _, hold_map, events = readline.validate_reveal(
         holds, reveal, media, 0.0, float(media["duration"]), CANVAS[0])
+    numbering = load_numbering(args, media, events)
     frame = read_png(args.frame)
     frame_size = size_of(frame)
     media_size = (int(media["width"]), int(media["height"]))
@@ -134,20 +139,68 @@ def load_inputs(args):
         raise ValueError("空墙帧画幅 %dx%d 按读线宽度 %d 缩放得 %dx%d，不是画布 %dx%d；"
                          "本命令只处理 9:16 竖屏帧"
                          % (frame_size + (CANVAS[0],) + (CANVAS[0], height) + CANVAS))
-    return media, hold_map, events, frame, frame_bytes
+    return media, hold_map, events, frame, frame_bytes, numbering
 
 
-def canvas_rows(hold_map, events, frame_size, reserved_top):
-    """Per reveal event, in reveal order: its hold asset and badge rect in canvas px."""
+def load_numbering(args, media, events):
+    """``--numbering``: the climbing-hold-map numbering, gated before any output.
+
+    None without the option. With it the document passes the producer schema,
+    its image_size is the media display size and every reveal hold has an
+    entry. The result carries the manifest record (path, sha256, label mode)
+    and per hold the label its badge shows and its line number.
+    """
+    if args.numbering is None:
+        return None
+    if not args.numbering.is_file():
+        raise ValueError("沿线编号文件不存在: %s" % args.numbering)
+    numbering = readline.load_json(args.numbering)
+    readline.validate_contract(numbering, "climbing-hold-map", "numbering.schema.json", "沿线编号")
+    size = [int(value) for value in numbering["image_size"]]
+    media_size = [int(media["width"]), int(media["height"])]
+    if size != media_size:
+        raise ValueError("沿线编号 image_size %dx%d 与媒体显示尺寸 %dx%d 不一致"
+                         % (tuple(size) + tuple(media_size)))
+    label_by_hold = {int(entry["hold_id"]): str(entry["label"]) for entry in numbering["entries"]}
+    line_by_hold = {int(entry["hold_id"]): int(entry["line_no"]) for entry in numbering["entries"]}
+    missing = sorted({int(event["hold_id"]) for event in events} - set(label_by_hold))
+    if missing:
+        raise ValueError("沿线编号里没有这些 reveal 岩点: %s" % missing)
+    return {"mode": args.label,
+            "record": {"path": str(args.numbering.resolve()),
+                       "sha256": hashlib.sha256(args.numbering.read_bytes()).hexdigest(),
+                       "label": args.label},
+            "label_by_hold": label_by_hold, "line_by_hold": line_by_hold}
+
+
+def badge_label(event, numbering):
+    """(label the badge shows, line number or None) for one reveal event.
+
+    With a numbering in line mode it is the hold's line number; otherwise the
+    contact order's two digits, which is what the badge shows without a
+    numbering and what ``--label contact`` keeps.
+    """
+    order = int(event["order"])
+    if numbering is None or numbering["mode"] == "contact":
+        return "%02d" % order, None
+    hold_id = int(event["hold_id"])
+    return numbering["label_by_hold"][hold_id], numbering["line_by_hold"][hold_id]
+
+
+def canvas_rows(hold_map, events, frame_size, reserved_top, numbering=None):
+    """Per reveal event, in reveal order: its hold asset, badge rect in canvas px
+    and the contact dict ``highlight`` reads: ``contact_order`` is the reveal's
+    own order, ``label`` is what the badge shows."""
     rows = []
     for event in events:
         asset = readline.hold_asset(hold_map[int(event["hold_id"])], frame_size, CANVAS)
         badge = readline.sequence_label_rect(asset, CANVAS, reserved_top)
-        # The read-line highlight reads contact_order; here it is the reveal's own order.
+        label, line_no = badge_label(event, numbering)
         rows.append({"event": event, "asset": asset, "bbox": list(asset["bbox"]),
                      "badge": list(badge),
                      "contact": {"hold_id": int(event["hold_id"]),
-                                 "contact_order": int(event["order"])}})
+                                  "contact_order": int(event["order"]),
+                                  "label": label, "line_no": line_no}})
     return rows
 
 
@@ -183,9 +236,9 @@ def warn_reserved(manifest, reserved_top):
 
 
 def route_card(args):
-    media, hold_map, events, frame, frame_bytes = load_inputs(args)
+    media, hold_map, events, frame, frame_bytes, numbering = load_inputs(args)
     reserved_top = args.reserved_top
-    rows = canvas_rows(hold_map, events, size_of(frame), reserved_top)
+    rows = canvas_rows(hold_map, events, size_of(frame), reserved_top, numbering)
     data = encode_png(render_route_card(frame, rows, reserved_top))
     name = hashed_name("route_card", data)
     manifest = {
@@ -194,9 +247,12 @@ def route_card(args):
         "source_frame": image_description(args.frame, frame_bytes, size_of(frame)),
         "media": media,
         "events": [{"order": int(row["event"]["order"]), "hold_id": int(row["event"]["hold_id"]),
-                    "bbox": row["bbox"], "badge": row["badge"]} for row in rows],
+                    "bbox": row["bbox"], "badge": row["badge"],
+                    "label": row["contact"]["label"], "line_no": row["contact"]["line_no"]}
+                   for row in rows],
         "reserved_top": reserved_top,
         "holds_in_reserved": holds_in_reserved(rows, reserved_top),
+        "numbering": numbering["record"] if numbering is not None else None,
     }
     readline.validate_contract(manifest, "climbing-explain-render", "route_card.schema.json", "线路图卡")
     publish(args.out_dir, [(name, data)], "route_card.json", manifest)
@@ -208,11 +264,12 @@ def badge_overlay(row):
     """A fully transparent canvas holding only this event's badge where the card has it.
 
     draw_badge changes nothing outside its rect, so the badge is pasted from a
-    rect-sized tile with full alpha; everything else stays at zero.
+    rect-sized tile with full alpha; everything else stays at zero. The badge
+    shows the same label as the card's.
     """
     x0, y0, x1, y1 = row["badge"]
     tile = np.zeros((y1 - y0 + 1, x1 - x0 + 1, 3), dtype=np.uint8)
-    readline.draw_badge(tile, (0, 0, BADGE_WIDTH, BADGE_HEIGHT), row["contact"]["contact_order"])
+    readline.draw_badge(tile, (0, 0, BADGE_WIDTH, BADGE_HEIGHT), row["contact"]["label"])
     overlay = np.zeros((CANVAS[1], CANVAS[0], 4), dtype=np.uint8)
     overlay[y0:y1 + 1, x0:x1 + 1, :3] = tile
     overlay[y0:y1 + 1, x0:x1 + 1, 3] = 255
@@ -221,9 +278,9 @@ def badge_overlay(row):
 
 def progress_badges(args):
     """One transparent badge per reveal event; window i = [t_i, t_{i+1}), the last to the end."""
-    media, hold_map, events, frame, _ = load_inputs(args)
+    media, hold_map, events, frame, _, numbering = load_inputs(args)
     reserved_top = args.reserved_top
-    rows = canvas_rows(hold_map, events, size_of(frame), reserved_top)
+    rows = canvas_rows(hold_map, events, size_of(frame), reserved_top, numbering)
     duration = float(media["duration"])
     images, entries = [], []
     for index, row in enumerate(rows):
@@ -236,11 +293,13 @@ def progress_badges(args):
             "order": int(row["event"]["order"]), "hold_id": int(row["event"]["hold_id"]),
             "t": start, "t_end": float(row["event"]["t_end"]),
             "window": [start, end], "badge": row["badge"],
+            "label": row["contact"]["label"], "line_no": row["contact"]["line_no"],
             "image": image_description(args.out_dir / name, data, CANVAS),
         })
     manifest = {
         "schema": PROGRESS_BADGES_SCHEMA,
         "media": media, "reserved_top": reserved_top, "events": entries,
+        "numbering": numbering["record"] if numbering is not None else None,
     }
     readline.validate_contract(manifest, "climbing-explain-render", "progress_badges.schema.json",
                                "接触进度牌图层集")
@@ -262,6 +321,13 @@ def build_parser():
     shared.add_argument("--reserved-top", type=int, default=DEFAULT_RESERVED_TOP,
                         help="画布顶部保留区高度（像素；默认 %(default)s，不留：牌贴着岩点放。"
                              "合集传 110 给进度条与章节牌带）")
+    shared.add_argument("--numbering", type=Path,
+                        help="climbing-hold-map 的 numbering.json（沿线编号，可选）：给了就按它的 label"
+                             "（线路号）画牌，图卡与进度牌写同一个 label；不给按 reveal 的 order 画两位数")
+    shared.add_argument("--label", choices=("line", "contact"), default="line",
+                        help="给了 --numbering 时牌上写什么：line=沿线编号的线路号（默认）；"
+                             "contact=接触顺序两位数，与不给 --numbering 时相同。"
+                             "不给 --numbering 时本参数没有作用")
     commands.add_parser("route-card", parents=[shared],
                         help="线路图卡：1080×1920 PNG + route_card.json").set_defaults(handler=route_card)
     commands.add_parser("progress-badges", parents=[shared],

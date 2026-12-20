@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "climbing-explain-render/contracts/progress_badges.schema.json",
   "title": "接触进度牌图层集",
-  "description": "读线能力为合集正片出的接触进度牌：每个 reveal 事件一张 1080×1920 全透明 PNG，只含该事件的序号牌——与线路图卡同一绘制函数、同一画布位置、顶边钳到保留区之下，不描轮廓、不盖手。编号只来自 reveal 的 order。window 是这张牌在源片上的显示窗 [起, 止)：第 i 个事件到第 i+1 个事件的首次接触时刻，最后一个到媒体时长；牌只在下一个新岩点被触摸时移走。",
+  "description": "读线能力为合集正片出的接触进度牌：每个 reveal 事件一张 1080×1920 全透明 PNG，只含该事件的序号牌——与线路图卡同一绘制函数、同一画布位置、同一 label、顶边钳到保留区之下，不描轮廓、不盖手。牌按 reveal 的 order（首次有效接触）依次出现；牌上的字默认就是 order 的两位数字，给了 climbing-hold-map 的沿线编号时是线路号 label（numbering 记所用的编号文件与写法），图卡与视频因此对同一枚牌写同一个数。window 是这张牌在源片上的显示窗 [起, 止)：第 i 个事件到第 i+1 个事件的首次接触时刻，最后一个到媒体时长；牌只在下一个新岩点被触摸时移走。",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "media", "reserved_top", "events"],
@@ -22,9 +22,27 @@
       "type": "array",
       "minItems": 1,
       "items": {"$ref": "#/$defs/event"}
+    },
+    "numbering": {
+      "description": "所用的 climbing-hold-map 沿线编号（numbering.json）及其写法；null 表示没有用编号文件，牌上写的是 reveal 的接触顺序",
+      "oneOf": [{"type": "null"}, {"$ref": "#/$defs/numbering"}]
     }
   },
   "$defs": {
+    "numbering": {
+      "description": "一份沿线编号文件的记录：path 与 sha256 认文件字节，label 说牌上写的是线路号还是接触顺序",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256", "label"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1, "description": "numbering.json 的绝对路径"},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "numbering.json 全部字节的 SHA-256"},
+        "label": {
+          "description": "牌上写的数字来自哪里：line=沿线编号的线路号（默认）；contact=接触顺序两位数，与不用编号文件时相同",
+          "enum": ["line", "contact"]
+        }
+      }
+    },
     "image": {
       "type": "object",
       "additionalProperties": false,
@@ -65,12 +83,14 @@
       "additionalProperties": false,
       "required": ["order", "hold_id", "t", "t_end", "window", "badge", "image"],
       "properties": {
-        "order": {"type": "integer", "minimum": 1, "description": "reveal 的首次有效接触顺序，也是牌上的两位数字"},
+        "order": {"type": "integer", "minimum": 1, "description": "reveal 的首次有效接触顺序，也是这张牌的出现次序；牌上写的是 label（没有沿线编号时就是这两位数字）"},
         "hold_id": {"type": "integer", "minimum": 0},
         "t": {"type": "number", "minimum": 0, "description": "reveal 的首次有效接触时刻（接触事实，照抄）"},
         "t_end": {"type": "number", "minimum": 0, "description": "reveal 的末次接触时刻（接触事实，照抄；不决定显示窗）"},
         "window": {"$ref": "#/$defs/window"},
         "badge": {"$ref": "#/$defs/rect", "description": "序号牌矩形（35×23 像素），与线路图卡上的同一枚牌位置相同"},
+        "label": {"type": "string", "minLength": 1, "description": "牌上写的字：沿线编号的线路号（label 为 line 时），否则接触顺序的两位数字；省略时就是 order 的两位数字"},
+        "line_no": {"type": ["integer", "null"], "minimum": 1, "description": "该岩点在沿线编号里的线路号；没有用编号文件或写的是接触顺序时为 null"},
         "image": {
           "description": "全画布透明 PNG：只有序号牌处不透明；文件名带序号与内容哈希前 8 位",
           "$ref": "#/$defs/image"

@@ -281,17 +281,39 @@ def sequence_label_rect(asset, output_size, reserved_top=0):
     return tx, ty, tx + 34, ty + 22
 
 
+BADGE_TEXT_SCALES = {1: 0.43, 2: 0.43, 3: 0.34, 4: 0.28}  # Hershey scale by text length
+BADGE_TEXT_X = 4  # the text's left anchor inside the 35 px badge
+
+
+def badge_text_scale(text):
+    """Hershey simplex scale that keeps ``text`` inside the 34 px badge.
+
+    Up to four characters take the fixed scales; anything longer shrinks by
+    measurement until it fits (getTextSize is an upper bound of the painted
+    width), so the badge never paints outside its rect whatever the label.
+    """
+    scale = BADGE_TEXT_SCALES.get(len(text), 0.28)
+    while BADGE_TEXT_X + cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, scale, 1)[0][0] > 33:
+        scale = round(scale * 0.85, 3)
+    return scale
+
+
 def draw_badge(frame, rect, order):
     """Paint one sequence badge: the one badge shared by the video and stills.
 
+    ``order`` is an int, drawn as two digits ("%02d"), or the str label drawn
+    as is (a line number from the hold-map numbering). Labels longer than two
+    characters use a smaller Hershey scale so the text stays inside the badge,
+    at the same left anchor.
     Only the pixels inside ``rect`` change, so an overlay can paste the badge
     from a rect-sized tile.
     """
     tx, ty, _, _ = rect
     cv2.rectangle(frame, (tx, ty), (tx + 34, ty + 22), (9, 30, 44), -1)
     cv2.rectangle(frame, (tx, ty), (tx + 34, ty + 22), (220, 210, 112), 1)
-    cv2.putText(frame, "%02d" % int(order), (tx + 4, ty + 16), cv2.FONT_HERSHEY_SIMPLEX,
-                0.43, (240, 248, 250), 1, cv2.LINE_AA)
+    text = order if isinstance(order, str) else "%02d" % int(order)
+    cv2.putText(frame, text, (tx + BADGE_TEXT_X, ty + 16), cv2.FONT_HERSHEY_SIMPLEX,
+                badge_text_scale(text), (240, 248, 250), 1, cv2.LINE_AA)
 
 
 def highlight(frame, source, asset, event, dt, output_size, reserved_top=0):
@@ -309,7 +331,7 @@ def highlight(frame, source, asset, event, dt, output_size, reserved_top=0):
         cv2.circle(frame, (cx, cy), int(8 + dt * 60), (240, 225, 140), 1, cv2.LINE_AA)
     if dt >= 0.18:
         draw_badge(frame, sequence_label_rect(asset, output_size, reserved_top),
-                   event["contact_order"])
+                   event["label"] if event.get("label") is not None else event["contact_order"])
 
 
 def audit_encoded_pixels(encoded_path, source_path, start, start_frame, frame_count, fps,

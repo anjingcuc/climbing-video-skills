@@ -46,4 +46,4 @@ frames/fps 重新解码实测，duration_s 不用容器时长代替。难度清�
 
 ## 静态编号产物
 
-线路图卡与接触进度牌图层集由 `scripts/readline_still.py` 产出，与本段共用 `grey_lut`、`hold_asset`、`restore_colour`、`highlight` 与 `draw_badge`，编号只来自 reveal 的 `order`；输入门、两个契约与失败规则读 [readline-still.md](readline-still.md)。
+线路图卡与接触进度牌图层集由 `scripts/readline_still.py` 产出，与本段共用 `grey_lut`、`hold_asset`、`restore_colour`、`highlight` 与 `draw_badge`，牌上默认写 reveal 的 `order`，传 `--numbering` 时写沿线编号的线路号；输入门、两个契约与失败规则读 [readline-still.md](readline-still.md)。

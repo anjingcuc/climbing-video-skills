@@ -38,7 +38,7 @@ description: 为已确认难点或难度读线渲染讲解段：真实影像慢�
 - 抱石标注引擎（annotations、overlay_plan 契约，`annotate.py`）读 `references/annotation-engine.md`。
 - `contracts/occlusion_audit.schema.json` 定义 Guard 审计；真实叠加读 `references/real.md`；追踪、公共 `climber_occlusion.py main|crux`、双层 HUD 与像素审计读 [references/camera-and-occlusion.md](references/camera-and-occlusion.md)；分析用 `scripts/gen_overlay.py`，面板/箭头轨读 [references/analysis.md](references/analysis.md)。
 - 三维入口 `scripts/run.py`，门禁读 [references/3d.md](references/3d.md)；换机位四步 `scripts/run.py gen plan|refs|generate|composite …` 读 [references/gen.md](references/gen.md)。
-- 读线入口 `scripts/readline.py`（读线段）；线路图卡与接触进度牌图层集由 `scripts/readline_still.py` 产出，编号只来自 reveal。灰度保色、激光、像素审计读 [references/readline.md](references/readline.md)，静帧产物读 [references/readline-still.md](references/readline-still.md)。
+- 读线入口 `scripts/readline.py`（读线段）；线路图卡与接触进度牌图层集由 `scripts/readline_still.py` 产出，牌上默认写 reveal 的接触顺序，传 `--numbering`（climbing-hold-map 的沿线编号）时写线路号。灰度保色、激光、像素审计读 [references/readline.md](references/readline.md)，静帧产物读 [references/readline-still.md](references/readline-still.md)。
 
 ## 核对
 - tests 与 `check_skills.py` 全过；安装 `--check` 零漂移；打包成功。无跨技能脚本/资产硬引用；非片尾定格只落在该句 moment。

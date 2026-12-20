@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "climbing-explain-render/contracts/route_card.schema.json",
   "title": "线路图卡",
-  "description": "读线能力的静帧产物：以 reveal 的空墙帧为底，读线段同款灰底保色，reveal 全部事件一次性编号的 1080×1920 PNG 及其清单。编号只来自 reveal 的 order（首次有效接触、手脚同等、一物一号），不另立规则。holds_in_reserved 列出外接框或编号牌落入顶部保留区（合集进度条与章节牌带，reserved_top 像素）的事件：编号牌顶边能放下时钳到保留区之下，岩点本身可能仍在带内。",
+  "description": "读线能力的静帧产物：以 reveal 的空墙帧为底，读线段同款灰底保色，reveal 全部事件一次性编号的 1080×1920 PNG 及其清单。牌上默认写 reveal 的 order（首次有效接触、手脚同等、一物一号）；给了 climbing-hold-map 的沿线编号时改写线路号 label，而 order 仍是接触顺序，两者都记在 events 里，numbering 记所用的编号文件与写法。holds_in_reserved 列出外接框或编号牌落入顶部保留区（合集进度条与章节牌带，reserved_top 像素）的事件：编号牌顶边能放下时钳到保留区之下，岩点本身可能仍在带内。",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "card", "source_frame", "media", "events", "reserved_top", "holds_in_reserved"],
@@ -35,9 +35,27 @@
       "description": "外接框或编号牌与顶部保留区相交的事件；空数组表示全部让开了保留区。只是告知，不是失败",
       "type": "array",
       "items": {"$ref": "#/$defs/inReserved"}
+    },
+    "numbering": {
+      "description": "所用的 climbing-hold-map 沿线编号（numbering.json）及其写法；null 表示没有用编号文件，牌上写的是 reveal 的接触顺序",
+      "oneOf": [{"type": "null"}, {"$ref": "#/$defs/numbering"}]
     }
   },
   "$defs": {
+    "numbering": {
+      "description": "一份沿线编号文件的记录：path 与 sha256 认文件字节，label 说牌上写的是线路号还是接触顺序",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256", "label"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1, "description": "numbering.json 的绝对路径"},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "numbering.json 全部字节的 SHA-256"},
+        "label": {
+          "description": "牌上写的数字来自哪里：line=沿线编号的线路号（默认）；contact=接触顺序两位数，与不用编号文件时相同",
+          "enum": ["line", "contact"]
+        }
+      }
+    },
     "image": {
       "type": "object",
       "additionalProperties": false,
@@ -67,10 +85,12 @@
       "additionalProperties": false,
       "required": ["order", "hold_id", "bbox", "badge"],
       "properties": {
-        "order": {"type": "integer", "minimum": 1, "description": "reveal 的首次有效接触顺序，也是牌上的两位数字"},
+        "order": {"type": "integer", "minimum": 1, "description": "reveal 的首次有效接触顺序；牌上写的是 label（没有沿线编号时就是这两位数字）"},
         "hold_id": {"type": "integer", "minimum": 0},
         "bbox": {"$ref": "#/$defs/rect", "description": "岩点外接框，1080×1920 画布像素"},
-        "badge": {"$ref": "#/$defs/rect", "description": "序号牌矩形（35×23 像素），与接触进度牌图层里的同一枚牌位于同一位置"}
+        "badge": {"$ref": "#/$defs/rect", "description": "序号牌矩形（35×23 像素），与接触进度牌图层里的同一枚牌位于同一位置"},
+        "label": {"type": "string", "minLength": 1, "description": "牌上写的字：沿线编号的线路号（label 为 line 时），否则接触顺序的两位数字；省略时就是 order 的两位数字"},
+        "line_no": {"type": ["integer", "null"], "minimum": 1, "description": "该岩点在沿线编号里的线路号；没有用编号文件或写的是接触顺序时为 null"}
       }
     },
     "inReserved": {

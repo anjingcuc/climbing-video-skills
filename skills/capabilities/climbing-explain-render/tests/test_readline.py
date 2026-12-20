@@ -651,6 +651,58 @@ class ReadlineCliTests(unittest.TestCase):
         self.assertLess(int(frame[40, 0].max()), 20,
                         "局部 mask 坐标不应泄漏到画布左上角")
 
+    def test_draw_badge_keeps_long_labels_inside_the_rect(self):
+        """牌上写三位或更长的 label 时缩小字号：牌外一个像素都不动，图块与画布上同一枚牌逐像素相同；
+        两位数（含 int 的 "%02d"）保持原来的字号。"""
+        sys.path.insert(0, str(SCRIPT.parent))
+        namespace = runpy.run_path(str(SCRIPT))
+        rect = (10, 10, 44, 32)
+        x0, y0, x1, y1 = rect
+        self.assertEqual([namespace["badge_text_scale"](text) for text in ("7", "07", "107", "1007")],
+                         [0.43, 0.43, 0.34, 0.28])
+        self.assertLess(namespace["badge_text_scale"]("1234567890"), 0.28, "更长的 label 继续缩小")
+        for label in ("7", "107", "1007", "1234567890"):
+            with self.subTest(label=label):
+                frame = np.full((60, 80, 3), 77, dtype=np.uint8)
+                namespace["draw_badge"](frame, rect, label)
+                outside = frame.copy()
+                outside[y0:y1 + 1, x0:x1 + 1] = 77
+                self.assertTrue(np.all(outside == 77), "牌外像素不得改动")
+                tile = np.zeros((y1 - y0 + 1, x1 - x0 + 1, 3), dtype=np.uint8)
+                namespace["draw_badge"](tile, (0, 0, 34, 22), label)
+                np.testing.assert_array_equal(tile, frame[y0:y1 + 1, x0:x1 + 1])
+                blank = np.zeros_like(tile)
+                namespace["draw_badge"](blank, (0, 0, 34, 22), "")
+                self.assertGreater(int(np.any(tile != blank, axis=-1).sum()), 3, "label 必须真的画出来")
+        by_int, by_text = np.zeros((23, 35, 3), dtype=np.uint8), np.zeros((23, 35, 3), dtype=np.uint8)
+        namespace["draw_badge"](by_int, (0, 0, 34, 22), 7)
+        namespace["draw_badge"](by_text, (0, 0, 34, 22), "07")
+        np.testing.assert_array_equal(by_int, by_text, "int 7 仍写成 %02d，像素不变")
+
+    def test_highlight_draws_the_event_label_when_it_has_one(self):
+        """highlight 有 label 就画 label（字符串），没有或为 null 才画 contact_order 的两位数。"""
+        sys.path.insert(0, str(SCRIPT.parent))
+        namespace = runpy.run_path(str(SCRIPT))
+        asset = namespace["hold_asset"](
+            {"id": 9, "bbox": [20.0, 50.0, 60.0, 90.0], "outline_source": "bbox"}, (160, 240), (160, 240))
+        x0, y0, x1, y1 = namespace["sequence_label_rect"](asset, (160, 240))
+
+        def badge_pixels(event):
+            frame = np.zeros((240, 160, 3), dtype=np.uint8)
+            namespace["highlight"](frame, np.zeros_like(frame), asset, event, 0.7, (160, 240))
+            return frame[y0:y1 + 1, x0:x1 + 1].copy()
+
+        def reference(label):
+            tile = np.zeros((23, 35, 3), dtype=np.uint8)
+            namespace["draw_badge"](tile, (0, 0, 34, 22), label)
+            return tile
+
+        np.testing.assert_array_equal(badge_pixels({"contact_order": 1, "label": "9"}), reference("9"))
+        np.testing.assert_array_equal(badge_pixels({"contact_order": 1, "label": "12"}), reference("12"))
+        np.testing.assert_array_equal(badge_pixels({"contact_order": 1}), reference(1))
+        np.testing.assert_array_equal(badge_pixels({"contact_order": 1, "label": None}), reference(1))
+        self.assertFalse(np.array_equal(badge_pixels({"contact_order": 1, "label": "9"}), reference(1)))
+
 
 if __name__ == "__main__":
     unittest.main()
