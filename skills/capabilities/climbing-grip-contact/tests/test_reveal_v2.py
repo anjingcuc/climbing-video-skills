@@ -1,6 +1,7 @@
 """Reveal v2 consumes reviewed climbing phases through the public CLI seams."""
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import tempfile
@@ -138,6 +139,151 @@ class RevealV2(unittest.TestCase):
         self.assertIn("media", text)
         self.assertIn("400x600", text)
         self.assertIsNone(produced)
+
+    def test_same_frame_two_limbs_count_as_one_unique_video_frame(self):
+        both_hands = {"lh": (110, 110, 0.0), "rh": (110, 110, 0.0)}
+        holds, contacts = write_climb(self.tmp, spec=[both_hands] * 4, **COLOURED)
+        phase_doc = {"schema": "climbing_climb_phases_v1", "media": media(0.4),
+                     "intervals": [interval("climb", "climbing", 0.0, 0.4)]}
+
+        code, text, document = self.reveal(holds, contacts, phase_doc, "--color", "red")
+
+        self.assertEqual(code, 0, text)
+        self.assertEqual(document["events"][0]["n_frames"], 4)
+        self.assertEqual(document["events"][0]["limbs"], ["lh", "rh"])
+        phase_path = self.tmp / "phases.json"
+        code, text = check(["reveal", self.out, "--holds", holds, "--contacts", contacts, "--phases", phase_path])
+        self.assertEqual(code, 0, text)
+        document["events"][0]["n_frames"] = 8
+        self.out.write_text(json.dumps(document), encoding="utf-8")
+        code, text = check(["reveal", self.out, "--holds", holds, "--contacts", contacts, "--phases", phase_path])
+        self.assertEqual(code, 1, text)
+        self.assertIn("counts 8 frames, contacts have 4", text)
+
+    def test_four_unique_frames_from_alternating_limbs_do_not_auto_confirm(self):
+        spec = [{"lh": (110, 110, 0.0)}, {"rh": (110, 110, 0.0)}] * 2
+        holds, contacts = write_climb(self.tmp, spec=spec, **COLOURED)
+        phase_doc = {"schema": "climbing_climb_phases_v1", "media": media(0.4),
+                     "intervals": [interval("climb", "climbing", 0.0, 0.4)]}
+
+        code, text, document = self.reveal(holds, contacts, phase_doc, "--color", "red")
+
+        self.assertEqual(code, 0, text)
+        self.assertEqual(document["reveal_hold_ids"], [])
+        self.assertEqual(document["unconfirmed_hold_ids"], [1, 4])
+
+    def test_confirmation_time_is_distinct_and_order_uses_first_contact(self):
+        a, b = {"lh": (110, 110, 0.0)}, {"lf": (210, 310, 0.0)}
+        spec = [a, a, a, b,
+                {"lh": (110, 110, 0.0), "lf": (210, 310, 0.0)},
+                {"lh": (110, 110, 0.0), "lf": (210, 310, 0.0)},
+                {"lh": (110, 110, 0.0), "lf": (210, 310, 0.0)}, a]
+        holds, contacts = write_climb(self.tmp, spec=spec, **COLOURED)
+        phase_doc = {"schema": "climbing_climb_phases_v1", "media": media(0.8),
+                     "intervals": [interval("climb", "climbing", 0.0, 0.8)]}
+
+        code, text, document = self.reveal(holds, contacts, phase_doc, "--color", "all")
+
+        self.assertEqual(code, 0, text)
+        self.assertEqual([(event["order"], event["hold_id"], event["t"], event["confirmed_t"])
+                          for event in document["events"]],
+                         [(1, 1, 0.0, 0.7), (2, 2, 0.3, 0.6)])
+
+    def test_short_dyno_contact_becomes_an_explicit_pending_candidate(self):
+        holds, contacts = write_climb(self.tmp, spec=[{"lf": (210, 310, 0.0)}] * 2, **COLOURED)
+        phase_doc = {"schema": "climbing_climb_phases_v1", "media": media(0.2),
+                     "intervals": [interval("climb", "climbing", 0.0, 0.2)]}
+
+        code, text, document = self.reveal(holds, contacts, phase_doc, "--color", "black")
+
+        self.assertEqual(code, 0, text)
+        self.assertEqual(document["reveal_hold_ids"], [])
+        self.assertEqual(document["contact_review_candidates"], [{
+            "candidate_id": "climb:2:lf:0-1", "hold_id": 2, "phase_id": "climb", "limb": "lf",
+            "frame_indices": [0, 1], "t": 0.0, "t_end": 0.1, "n_frames": 2,
+            "review_status": "pending",
+        }])
+
+    def test_discrete_one_frame_contacts_neither_sum_nor_hide_their_separate_runs(self):
+        on, far = {"lh": (110, 110, 0.0)}, {"lh": (20, 20, 0.0)}
+        holds, contacts = write_climb(self.tmp, spec=[on, far, on, far, on, far, on], **COLOURED)
+        phase_doc = {"schema": "climbing_climb_phases_v1", "media": media(0.7),
+                     "intervals": [interval("climb", "climbing", 0.0, 0.7)]}
+
+        code, text, document = self.reveal(holds, contacts, phase_doc, "--color", "red")
+
+        self.assertEqual(code, 0, text)
+        self.assertEqual(document["reveal_hold_ids"], [])
+        self.assertEqual([candidate["candidate_id"] for candidate in document["contact_review_candidates"]
+                          if candidate["hold_id"] == 1],
+                         ["climb:1:lh:0-0", "climb:1:lh:2-2", "climb:1:lh:4-4", "climb:1:lh:6-6"])
+        self.assertTrue(all(candidate["n_frames"] == 1 for candidate in document["contact_review_candidates"]))
+
+    def test_unknown_breaks_continuity_without_becoming_on_or_a_candidate(self):
+        on = {"lh": (110, 110, 0.0)}
+        holds, contacts = write_climb(self.tmp, spec=[on, on, None, None, on, on], **COLOURED)
+        phase_doc = {"schema": "climbing_climb_phases_v1", "media": media(0.6),
+                     "intervals": [interval("climb", "climbing", 0.0, 0.6)]}
+
+        code, text, document = self.reveal(holds, contacts, phase_doc, "--color", "red")
+
+        self.assertEqual(code, 0, text)
+        self.assertEqual(document["reveal_hold_ids"], [])
+        self.assertEqual([candidate["candidate_id"] for candidate in document["contact_review_candidates"]],
+                         ["climb:1:lh:0-1", "climb:1:lh:4-5"])
+        frames = [json.loads(line) for line in contacts.read_text(encoding="utf-8").splitlines()[1:]]
+        self.assertEqual([frames[i]["lh"]["status"] for i in (2, 3)], ["unknown", "unknown"])
+
+    def test_agent_reviewed_short_dyno_enters_reveal_with_separate_confirmation_time(self):
+        holds, contacts = write_climb(self.tmp, spec=[{"lf": (210, 310, 0.0)}] * 2, **COLOURED)
+        phase_doc = {"schema": "climbing_climb_phases_v1", "media": media(0.2),
+                     "intervals": [interval("climb", "climbing", 0.0, 0.2)]}
+        code, text, pending = self.reveal(holds, contacts, phase_doc, "--color", "black")
+        self.assertEqual(code, 0, text)
+        candidate = pending["contact_review_candidates"][0]
+        phase_path = self.tmp / "phases.json"
+        digest = lambda path: hashlib.sha256(Path(path).read_bytes()).hexdigest()
+        review_doc = {
+            "schema": "climbing_contact_reviews_v1", "media": media(0.2),
+            "identity": {"contacts_sha256": digest(contacts), "phases_sha256": digest(phase_path)},
+            "reviews": [{
+                "candidate_id": candidate["candidate_id"],
+                "evidence_frames": [{"i": i, "t": i / 10.0, "path": f"work/review/short-{i}.png",
+                                     "sha256": "c" * 64} for i in candidate["frame_indices"]],
+                "agent_review": {"status": "approved", "reviewer": "agent:test",
+                                 "reviewed_at": "2026-12-20T00:00:00Z", "note": "clear two-frame Dyno contact"},
+            }],
+        }
+        review_path = self.write("contact_reviews.json", review_doc)
+        before = contacts.read_bytes()
+
+        code, text, document = self.reveal(holds, contacts, phase_doc, "--color", "black",
+                                           "--contact-reviews", review_path)
+
+        self.assertEqual(code, 0, text)
+        self.assertEqual(document["reveal_hold_ids"], [2])
+        self.assertEqual([{key: event[key] for key in
+                           ("order", "hold_id", "t", "confirmed_t", "n_frames", "confirmation")}
+                          for event in document["events"]], [{
+            "order": 1, "hold_id": 2, "t": 0.0, "confirmed_t": 0.1, "n_frames": 2,
+            "confirmation": {"method": "agent_review", "candidate_id": candidate["candidate_id"]},
+        }])
+        self.assertEqual(document["contact_review_candidates"][0]["review_status"], "approved")
+        self.assertEqual(document["contact_review_candidates"][0]["agent_review"]["reviewer"], "agent:test")
+        self.assertEqual(contacts.read_bytes(), before)
+        code, text = check(["reveal", self.out, "--holds", holds, "--contacts", contacts,
+                            "--phases", phase_path, "--contact-reviews", review_path])
+        self.assertEqual(code, 0, text)
+        code, text = check(["reveal", self.out, "--holds", holds, "--contacts", contacts,
+                            "--phases", phase_path])
+        self.assertEqual(code, 2, text)
+        self.assertIn("--contact-reviews", text)
+        document["events"][0]["confirmed_t"] = 0.0
+        self.out.write_text(json.dumps(document), encoding="utf-8")
+        code, text = check(["reveal", self.out, "--holds", holds, "--contacts", contacts,
+                            "--phases", phase_path, "--contact-reviews", review_path])
+        self.assertEqual(code, 1, text)
+        self.assertIn("confirmation completes at 0.1", text)
 
 
 if __name__ == "__main__":

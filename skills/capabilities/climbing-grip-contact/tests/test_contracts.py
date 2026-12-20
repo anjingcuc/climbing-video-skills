@@ -118,6 +118,7 @@ class ContactsContract(unittest.TestCase):
 
     def test_review_and_human_reasons_keep_the_tri_state_invariants(self):
         self.assertEqual(self.changed(2, lambda f: f["lh"].update(reason="human_label")), [])
+        self.assertEqual(self.changed(2, lambda f: f["lh"].update(reason="bridge")), [])
         self.assertEqual(self.changed(3, lambda f: f["lh"].update(reason="human_label")), [])
         self.assertEqual(self.changed(3, lambda f: f["rf"].update(reason="human_label")), [])
         for reason in ("contour_gap", "ambiguous_motion"):
@@ -210,6 +211,26 @@ class RevealV2Contract(unittest.TestCase):
 
     def test_v2_without_identity_and_phase_scope_is_rejected(self):
         self.assertTrue(self.errors(fixture("reveal_v2.invalid.json")))
+
+    def test_v2_requires_confirmation_and_candidate_audit(self):
+        for field in ("confirmed_t", "confirmation"):
+            doc = fixture("reveal_v2.valid.json")
+            doc["events"][0].pop(field)
+            self.assertTrue(self.errors(doc), field)
+        doc = fixture("reveal_v2.valid.json")
+        doc.pop("contact_review_candidates")
+        self.assertTrue(self.errors(doc))
+
+
+@unittest.skipUnless(jsonschema, "needs jsonschema (base interpreter)")
+class ContactReviewsContract(unittest.TestCase):
+    def errors(self, doc):
+        validator = jsonschema.Draft202012Validator(schema("contact-reviews.schema.json"))
+        return [error.message for error in validator.iter_errors(doc)]
+
+    def test_agent_review_fixtures_are_not_human_truth(self):
+        self.assertEqual(self.errors(fixture("contact_reviews.valid.json")), [])
+        self.assertTrue(self.errors(fixture("contact_reviews.invalid.json")))
 
 
 if __name__ == "__main__":

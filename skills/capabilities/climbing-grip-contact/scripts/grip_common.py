@@ -3,6 +3,7 @@
 Products and their owners (field-level promises live in ../contracts/):
   holds.json      holds      - GRIP holds and colour candidates of one frame
   contacts.jsonl  contacts   - meta line + one line per video frame (contact tri-state)
+  contact_reviews.json       - agent decisions on reveal v2 short-contact candidates
   reveal.json     reveal     - the holds of a route colour that the climber touched
 
 Exit codes shared by every command behind run.py:
@@ -22,6 +23,7 @@ LEGACY_REVEAL_SCHEMA = "climbing_reveal_v1"
 REVEAL_SCHEMA = "climbing_reveal_v2"
 PHASES_SCHEMA = "climbing_climb_phases_v1"
 LABELS_SCHEMA = "climbing_contact_labels_v1"
+CONTACT_REVIEWS_SCHEMA = "climbing_contact_reviews_v1"
 BIOMECH_SCHEMA = "climbing_biomech_v1"    # climbing-pose-tracking's product this skill reads
 CONTRACTS = Path(__file__).resolve().parent.parent / "contracts"
 

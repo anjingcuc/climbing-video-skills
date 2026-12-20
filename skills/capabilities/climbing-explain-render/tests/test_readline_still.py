@@ -148,11 +148,13 @@ class ReadlineStillCliTests(unittest.TestCase):
             "reveal_hold_ids": sorted(ROUTE),
             "events": [{
                 "order": order, "hold_id": hold_id, "t": t, "t_end": t_end,
+                "confirmed_t": t, "confirmation": {"method": "automatic", "limb": "lh"},
                 "limbs": ["lh"], "n_frames": 1, "x": ROUTE[hold_id][0][0], "y": ROUTE[hold_id][0][1],
                 "bbox": list(ROUTE[hold_id][0]), "color_hex": "#ff0000",
             } for order, (hold_id, (_, t, t_end)) in enumerate(ROUTE.items(), 1)],
             "unconfirmed_hold_ids": [],
             "contacted_other_color": [],
+            "contact_review_candidates": [],
         }
         document["media"] = self.media_description()
         document["identity"] = {

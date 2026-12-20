@@ -248,6 +248,7 @@ def write_reveal(path: Path, events, clusters=None, image_size=(2160, 3840), med
     for order, (hold_id, t, t_end, *colour) in enumerate(events, 1):
         items.append({
             "order": order, "hold_id": hold_id, "t": t, "t_end": t_end,
+            "confirmed_t": min(t + 0.1, t_end), "confirmation": {"method": "automatic", "limb": "lh"},
             "phase_id": "climb", "limbs": ["lh"], "n_frames": 12,
             "x": 100.0 * order, "y": 200.0 * order,
             "bbox": [90.0 * order, 190.0 * order, 110.0 * order, 210.0 * order],
@@ -283,6 +284,7 @@ def write_reveal(path: Path, events, clusters=None, image_size=(2160, 3840), med
         "events": items,
         "unconfirmed_hold_ids": [],
         "contacted_other_color": [],
+        "contact_review_candidates": [],
         "media": media,
         "identity": {"media_sha256": media["sha256"], "holds_sha256": sha256_file(holds_path),
                      "contacts_sha256": "c" * 64, "phases_sha256": "d" * 64},
