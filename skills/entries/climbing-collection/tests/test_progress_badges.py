@@ -316,6 +316,25 @@ class ProgressProductTests(ProgressProject):
         self.assertIn("图卡", result.stdout)
         self.assertIn("顺序", result.stdout)
 
+    def test_card_and_badges_must_mirror_supplement_source_and_geometry(self):
+        image, manifest = "draft/cards/card_black-v3.png", "draft/cards/route_card.json"
+        card = write_route_card_manifest(self.root, self.EVENTS, self.media, self.root / self.REVEAL)
+        collection = self.hud_list(card={"image": image, "manifest": manifest})
+        self.build_ok(collection)
+
+        card["events"][0]["contact_source"] = "agent_review"
+        write_json(self.root / manifest, card)
+        result = self.build(collection)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("来源", result.stdout)
+
+        write_route_card_manifest(self.root, self.EVENTS, self.media, self.root / self.REVEAL)
+        self.badges["events"][0]["hold_source"] = "grip_edit_add"
+        self.rewrite_badges()
+        result = self.build(collection)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("progress_badges 与 reveal 对不上", result.stdout)
+
     def test_changing_the_reveal_set_invalidates_old_badges_then_the_old_card(self):
         image = "draft/cards/card_black-v3.png"
         manifest = "draft/cards/route_card.json"

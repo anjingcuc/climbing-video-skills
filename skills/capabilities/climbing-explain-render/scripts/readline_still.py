@@ -264,6 +264,9 @@ def route_card(args):
         "media": media,
         "events": [{"order": int(row["event"]["order"]), "hold_id": int(row["event"]["hold_id"]),
                     "phase_id": row["event"]["phase_id"],
+                    "contact_source": row["event"]["contact_source"],
+                    "hold_source": row["event"]["hold_source"],
+                    "geometry_type": row["event"]["geometry_type"],
                     "bbox": row["bbox"], "badge": row["badge"],
                     "label": row["contact"]["label"], "line_no": row["contact"]["line_no"]}
                    for row in rows],
@@ -309,6 +312,9 @@ def progress_badges(args):
         entries.append({
             "order": int(row["event"]["order"]), "hold_id": int(row["event"]["hold_id"]),
             "phase_id": row["event"]["phase_id"],
+            "contact_source": row["event"]["contact_source"],
+            "hold_source": row["event"]["hold_source"],
+            "geometry_type": row["event"]["geometry_type"],
             "t": start, "t_end": float(row["event"]["t_end"]),
             "window": [start, end], "badge": row["badge"],
             "label": row["contact"]["label"], "line_no": row["contact"]["line_no"],

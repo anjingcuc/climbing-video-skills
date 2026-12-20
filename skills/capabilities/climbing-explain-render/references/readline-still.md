@@ -4,7 +4,7 @@
 
 ## 产物与共用渲染
 
-两者都是读线能力的静帧产物：同一组输入、同一个序号牌函数（`readline.draw_badge`，与读线视频共用）、同一个顶部保留区钳位；`order` 与 `phase_id` 只来自同一 reveal v2（首次有效接触、手脚同等、一物一号），不为合集另立规则。牌上的数字默认来自 `order`，传了 `--numbering` 时改写沿线编号的线路号（见下）。legacy v1 只能审阅，不能生成这些新产物。
+两者都是读线能力的静帧产物：同一组输入、同一个序号牌函数（`readline.draw_badge`，与读线视频共用）、同一个顶部保留区钳位；`order`、`phase_id`、`contact_source`、`hold_source` 与 `geometry_type` 只来自同一 reveal v2（首次有效接触、手脚同等、一物一号），不为合集另立规则。牌上的数字默认来自 `order`，传了 `--numbering` 时改写沿线编号的线路号（见下）。legacy v1 只能审阅，不能生成这些新产物。
 
 ```bash
 python scripts/readline_still.py route-card \
@@ -23,10 +23,12 @@ python scripts/readline_still.py progress-badges …（同一组参数）--out-d
 
 **沿线编号（`--numbering`）**：可选地给 climbing-hold-map 的 `numbering.json`（契约 `numbering.schema.json`，`climbing_hold_numbering_v1`），图卡与进度牌的牌上就改写它的 `label`——按 IFSC 拓扑规则沿线路线给的线路号（并排的备选点共用一个号），于是图卡与视频对同一枚牌写同一个数。脚本按生产者 schema 校验这份文件，并要求它的 `image_size` 等于媒体的显示尺寸、每个 reveal 岩点都在它的 `entries` 里（缺的 hold id 逐个点名），否则退出 2、不留产物。清单的每条事件多出 `label`（牌上的字）与 `line_no`（线路号；没有编号文件或写的是接触顺序时为 `null`），顶层 `numbering` 记所用文件的路径、sha256 与写法（没有编号文件就是 `null`）。`--label`（默认 `line`）决定牌上写什么：`line` 写线路号；`contact` 写回接触顺序的两位数（与不给编号文件时逐字节相同，`line_no` 为 `null`）。无论哪种，事件的 `order` 始终是 reveal 的接触顺序，进度牌也仍按它依次出现——变的只是牌上的字；不给 `--numbering` 时 `--label` 没有作用。
 
-**线路图卡**：`route_card_<sha8>.png` + `route_card.json`（`climbing_route_card_v1`）。底图是空墙帧过读线同一个 `grey_lut` 的中性灰，每个 reveal 岩点用同一 soft mask 恢复源片本色，再套读线段扩散环结束后的状态（高亮、浅青轮廓、序号牌：默认 `%02d` 的接触顺序，给了编号文件就是线路号；三位以上自动缩小字号，牌外不画），除序号牌外没有文字。`events` 与 reveal 一一对应：`order`、`hold_id`、`phase_id`、画布像素的 `bbox` 与 `badge`、`label` 与 `line_no`；`card` 与 `source_frame` 记路径、sha256 与尺寸，`reveal` 与 `holds` 记输入文件路径和 sha256，`media` 原样照抄。`holds_in_reserved` 列出外接框或序号牌与保留区相交的事件（`parts` 为 `bbox` / `badge`），同时向 stderr 打一行警告；合集据此决定是否调整自己的 HUD。
+**线路图卡**：`route_card_<sha8>.png` + `route_card.json`（`climbing_route_card_v1`）。底图是空墙帧过读线同一个 `grey_lut` 的中性灰，每个 reveal 岩点用同一 soft mask 恢复源片本色，再套读线段扩散环结束后的状态（高亮、浅青轮廓、序号牌：默认 `%02d` 的接触顺序，给了编号文件就是线路号；三位以上自动缩小字号，牌外不画），除序号牌外没有文字。`events` 与 reveal 一一对应：`order`、`hold_id`、`phase_id`、三个来源/几何字段、画布像素的 `bbox` 与 `badge`、`label` 与 `line_no`；`card` 与 `source_frame` 记路径、sha256 与尺寸，`reveal` 与 `holds` 记输入文件路径和 sha256，`media` 原样照抄。`holds_in_reserved` 列出外接框或序号牌与保留区相交的事件（`parts` 为 `bbox` / `badge`），同时向 stderr 打一行警告；合集据此决定是否调整自己的 HUD。
 
-**接触进度牌图层集**：每个 reveal 事件一张 `badge_<order>_<sha8>.png`（1080×1920 全透明，只有该事件的序号牌不透明，位置与图卡上的同一枚牌逐像素相同）+ `progress_badges.json`（`climbing_progress_badges_v1`）。清单记录与图卡相同的 `reveal/holds/source_frame/media` 身份，事件镜像 `order/hold_id/phase_id`。`window=[t_i, t_{i+1})`，最后一个到媒体时长（两事件同帧首次接触时窗口零长，合集按自己的最短子段规则处理）；`t`、`t_end` 照抄 reveal 的接触事实，不决定窗口；确认完成 `confirmed_t` 也不替代首次接触 `t` 来排序或开窗。图层不描轮廓、不画岩点，合集按窗口把牌铺在叠加轨上，只在下一个新岩点被触摸时换牌。
+**接触进度牌图层集**：每个 reveal 事件一张 `badge_<order>_<sha8>.png`（1080×1920 全透明，只有该事件的序号牌不透明，位置与图卡上的同一枚牌逐像素相同）+ `progress_badges.json`（`climbing_progress_badges_v1`）。清单记录与图卡相同的 `reveal/holds/source_frame/media` 身份，事件镜像 `order/hold_id/phase_id/contact_source/hold_source/geometry_type`。`window=[t_i, t_{i+1})`，最后一个到媒体时长（两事件同帧首次接触时窗口零长，合集按自己的最短子段规则处理）；`t`、`t_end` 照抄 reveal 的接触事实，不决定窗口；确认完成 `confirmed_t` 也不替代首次接触 `t` 来排序或开窗。图层不描轮廓、不画岩点，合集按窗口把牌铺在叠加轨上，只在下一个新岩点被触摸时换牌。
 
 ## 拒绝路径
 
 退出 2，不留产物：legacy v1、缺输入文件、空墙帧不可解码、空墙帧与 holds/媒体尺寸不一致、非 9:16、不是 holds 的分析帧、reveal 与当前 holds/媒体身份不一致、reveal 交集为空或没有事件、媒体尺寸与 holds 或 reveal 不一致、`--reserved-top` 放不下一枚牌、沿线编号文件不存在 / 不符合契约 / 画幅与媒体不一致 / 缺 reveal 岩点、任一契约不符。
+
+#46 只传播正式 holds 的 pixels/bbox 几何；`region`、`center` 等 #47 近似级别仍被 schema 拒绝。没有经补点复核取得确认中心和 GRIP 像素轮廓的候选不会出现在 reveal，因而也不会进入图卡或进度牌。

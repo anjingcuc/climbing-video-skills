@@ -1,0 +1,31 @@
+{
+  "schema": "climbing_supplement_candidates_v1",
+  "media": {"path": "assets/route.mp4", "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "duration": 0.4, "width": 400, "height": 600, "fps": 10.0},
+  "source": {"holds": "holds/holds.json", "biomech": "pose/biomech.json", "contacts": "holds/contacts.jsonl", "phases": "holds/phases.json", "evidence": "holds/evidence.json"},
+  "identity": {
+    "holds_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "biomech_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "contacts_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "phases_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "evidence_sha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+  },
+  "phase_scope": {
+    "interval_ids": ["climb"],
+    "intervals": [{"id": "climb", "kind": "climbing", "t0": 0.0, "t1": 0.4, "source": "reviewed-evidence-frames", "evidence_frames": [{"i": 0, "t": 0.0, "path": "work/review/0.png", "sha256": "0000000000000000000000000000000000000000000000000000000000000000"}], "agent_review": {"status": "approved", "reviewer": "agent:test", "reviewed_at": "2026-12-20T00:00:00Z", "note": "参考遍"}}]
+  },
+  "params": {"stable_window_s": 0.3, "stable_range": 0.06},
+  "candidates": [{
+    "candidate_id": "climb:lh:0-3:missing_hold", "kind": "missing_hold", "phase_id": "climb", "limb": "lh",
+    "frame_indices": [0, 1, 2, 3], "t": 0.0, "t_end": 0.3,
+    "observed_tip": [300.0, 200.0], "confirmed_center": null, "matched_hold_id": null,
+    "evidence": [
+      {"i": 0, "t": 0.0, "xy": [300.0, 200.0], "support": false, "contact": {"status": "off", "reason": "away", "hold_id": null, "nearest_hold_id": 2, "edge_d": 122.0}},
+      {"i": 1, "t": 0.1, "xy": [300.0, 200.0], "support": false, "contact": {"status": "off", "reason": "away", "hold_id": null, "nearest_hold_id": 2, "edge_d": 122.0}},
+      {"i": 2, "t": 0.2, "xy": [300.0, 200.0], "support": false, "contact": {"status": "off", "reason": "away", "hold_id": null, "nearest_hold_id": 2, "edge_d": 122.0}},
+      {"i": 3, "t": 0.3, "xy": [300.0, 200.0], "support": false, "contact": {"status": "off", "reason": "away", "hold_id": null, "nearest_hold_id": 2, "edge_d": 122.0}}
+    ],
+    "evidence_frames": [{"i": 0, "t": 0.0, "path": "work/review/0.png", "sha256": "0000000000000000000000000000000000000000000000000000000000000000", "cues": []}],
+    "review_status": "pending"
+  }],
+  "degradation": null
+}

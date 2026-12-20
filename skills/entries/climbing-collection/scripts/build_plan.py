@@ -26,7 +26,7 @@ decode.complete 与 video_sha256；计划里原样内嵌这份描述，不拿源
 与图层集（climbing-explain-render）——只读它们的 contracts/，不 import——再把它的保留区间按
 接触窗切成不短于 0.4 s 的子段（<线路id>_c01_w01…），每枚牌按时间线段铺成一轨 progress-badges；
 线路章不拆，进度条照旧按线路章铺；钩子不切也不铺。图卡与进度牌同用时 card.manifest 指向
-route_card.json，三方核对 reveal/holds/空墙帧/媒体身份与 order/hold_id/phase_id。这条线路的 color 必须等于 reveal 被选中
+route_card.json，三方核对 reveal/holds/空墙帧/媒体身份与顺序/来源/几何。这条线路的 color 必须等于 reveal 被选中
 颜色簇的 hex（events[].color_hex 里出现最多的那个，不区分大小写），不一致按清单不合规退出；
 推导出的 hex 与簇名写进 plan 的 notes（装配不读）。
 
@@ -636,8 +636,9 @@ def mismatch_errors(reveal, badges, where):
         return ["%s: progress_badges 与 reveal 对不上：events 有 %d 个，reveal 有 %d 个%s"
                 % (where, len(shown), len(source), hint)]
     for index, (badge, event) in enumerate(zip(shown, source)):
-        if ((badge["order"], badge["hold_id"], badge["phase_id"]) !=
-                (event["order"], event["hold_id"], event["phase_id"])
+        fields = lambda item: (item["order"], item["hold_id"], item["phase_id"], item["contact_source"],
+                               item["hold_source"], item["geometry_type"])
+        if (fields(badge) != fields(event)
                 or abs(badge["t"] - event["t"]) > 1e-6 or abs(badge["t_end"] - event["t_end"]) > 1e-6):
             return ["%s: progress_badges 与 reveal 对不上：events[%d] 是 order=%s hold_id=%s t=%s，"
                     "reveal 是 order=%s hold_id=%s t=%s%s"
@@ -768,10 +769,11 @@ def card_progress_errors(collection, cards, hud):
             problems.append("%s: 图卡与进度牌的媒体身份不一致——用同一份媒体描述重出两者" % where)
         if manifest["source_frame"] != badges["source_frame"]:
             problems.append("%s: 图卡与进度牌的空墙帧身份不一致——用 holds 的同一分析帧重出两者" % where)
-        fields = lambda event: (event["order"], event["hold_id"], event["phase_id"])
+        fields = lambda event: (event["order"], event["hold_id"], event["phase_id"], event["contact_source"],
+                                event["hold_source"], event["geometry_type"])
         if ([fields(event) for event in manifest["events"]] !=
                 [fields(event) for event in progress["reveal"]["events"]]):
-            problems.append("%s: 图卡与 reveal 的事件顺序不一致——旧图卡已失效" % where)
+            problems.append("%s: 图卡与 reveal 的事件顺序、来源或几何不一致——旧图卡已失效" % where)
     return problems
 
 

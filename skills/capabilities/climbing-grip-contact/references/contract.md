@@ -25,7 +25,7 @@ JSON Lines：首行 meta，之后每帧一行。每帧每肢一个 `{status, rea
 
 ## 线路 reveal.json
 
-颜色候选 ∩ 主攀爬者接触确认的岩点集合，按首次接触排序。只有 on 且整数 hold_id 的记录计入接触帧；off 与 unknown（包括 human_label）都不计。`--color all` 用于多色点 / 胶带分线；没有线路点被确认时给出警告而不是伪造结果。
+Legacy 是颜色候选 ∩ 主攀爬者接触确认；v2 另允许 approved 补点复核覆盖颜色归属。只有 on 且整数 hold_id 的记录计入接触帧；off 与 unknown（包括 human_label unknown）都不计。`--color all` 用于多色点 / 胶带分线；没有线路点被确认时警告，不伪造结果。
 
 `params.window` 是分析窗口 `[t0, t1]`（源片秒）或 null（整段）：只有窗口内的接触帧计入命中与首末时刻，一条视频多次尝试时用 `--t0/--t1` 选一次；事件时刻仍是源片绝对秒。
 
@@ -52,14 +52,30 @@ JSON Lines：首行 meta，之后每帧一行。每帧每肢一个 `{status, rea
 
 ### reveal v2 与 legacy
 
-带 `--phases` 时产出 `climbing_reveal_v2`：先从全片 contacts 选出合格区间帧，再计算颜色候选 ∩ 主攀爬者接触确认。只有直接 on 且整数 hold_id 的记录计入；bridge、off 与 unknown（包括 human_label unknown）都不计。首末时刻、唯一视频帧 `n_frames`、肢体与 order 全部从过滤后的证据重算，不能照抄全片 v1。同帧多肢接触同一点只计一帧。
+带 `--phases` 时产出 `climbing_reveal_v2`：先从全片 contacts 选出合格区间帧，再计算有效接触与线路归属。只有直接 on 且整数 hold_id 的记录计入；bridge、off 与 unknown（包括 human_label unknown）都不计。首末时刻、唯一视频帧 `n_frames`、肢体与 order 全部从过滤后的证据重算，不能照抄全片 v1。同帧多肢接触同一点只计一帧。
 
 - 自动确认默认要求同一肢体连续 `--min-frames=4` 个唯一帧；不同肢体、离散一帧和桥接记录不能相加过门。事件 `t` 是过滤证据中的首次接触，`confirmed_t` 是首个合格run达到门槛的帧时刻，`confirmation.method=automatic` 并记录肢体；`order` 按 `t`，同刻按 hold_id 稳定决胜。
 - 每个不足门的同肢连续run成为一个 `contact_review_candidates` 项，记录稳定 `candidate_id`、hold/phase/limb、frame_indices、首末时刻与唯一帧数，初始 `review_status=pending`。没有 on 的岩点与 unknown 帧不生成候选。
 - 短接触复核使用独立 `climbing_contact_reviews_v1`：`media` 必须等于 phases；`identity` 绑定当前 contacts/phases SHA-256；每条 review 以 candidate_id 引用当前候选，证据帧必须属于该候选，并显式记录 `agent_review`。批准后事件使用 `confirmation.method=agent_review` 与 candidate_id，`confirmed_t` 取该候选末帧；pending/rejected 不纳入。复核不改写 contacts，也不是人工接触真值或自动准确率证据。
-- `source` 增加 phases 与可选 contact_reviews 路径；`media` 原样记录媒体描述；`identity` 记录 media/holds/contacts/phases 及可选 contact_reviews 的 SHA-256；`phase_scope` 嵌入已批准区间与复核证据；事件以 `phase_id` 指向它。
+- `source` 增加 phases 与可选 contact_reviews / supplements 路径；`identity` 记录对应 SHA-256；`phase_scope` 嵌入已批准区间与复核证据。事件以 `phase_id` 指向它，并记录 `contact_source`（contacts / agent_review）、`hold_source`（grip / grip_edit_add）与实际 `geometry_type`（pixels / bbox）；复核纳入时还记录 supplement_candidate_id。
 - 多遍时 `reference` 原样镜像 phases 的参考遍选择；`check reveal` 同时核对 phase_scope 和 reference 快照，阶段或选择变化使旧 reveal 失效。
-- `check reveal <reveal> --holds <holds> --contacts <contacts> --phases <phases>` 是未用短接触复核时 v2 的完整校验形式；用过复核则还必须传 `--contact-reviews <reviews>`。check 重新过滤并重算候选、确认方式、所有事件与集合，同时核对阶段/reference 快照和输入字节。阶段、媒体、holds、contacts 或 reviews 改变后旧 reveal 失效。
+- `check reveal <reveal> --holds <holds> --contacts <contacts> --phases <phases>` 是未用额外复核时 v2 的完整校验形式；用过短接触复核/补点则还必须传 `--contact-reviews` / `--supplements`。check 重新过滤并重算候选、确认方式、所有事件与集合，同时核对阶段/reference 快照和输入字节。任一输入改变后旧 reveal 失效。
 - 不传 `--phases` 仍可读旧 `climbing_reveal_v1`，保留全片旧口径供 legacy 项目与既有真实叠加；它不能生成新图卡或合集进度牌。`--color all` 的用途不变；零合格事件给出警告并降级，不伪造线路。
-- phases 的有效岩点选择指标仍用逐肢累计门；reveal v2 的唯一帧、连续四帧、短接触复核与 `confirmed_t` 按上述 #45 口径独立校验。补充接触点仍归 #46。
+- phases 的有效岩点选择指标仍用逐肢累计门；reveal v2 的唯一帧、连续四帧、短接触复核与 `confirmed_t` 按上述 #45 口径独立校验。
 - `--t0/--t1` 在两条路径都保留：v1 用它选择旧口径的一次尝试；与 `--phases` 同用时，它在参考遍半开区间之上再加闭区间边界。生成与 check 共用这两个过滤器，事件仍用源片绝对秒。
+
+### 补充接触点闭环（#46）
+
+`run.py supplements candidates <holds> <biomech> <contacts> --phases <phases> --evidence <phase_evidence> -o <candidates>` 只读唯一参考遍，输出 `climbing_supplement_candidates_v1`：
+
+- `missing_hold`：稳定 off/away 手腕或脚踝、以及已有 dwell 推断脚点；`suspicious_contact`：contour_gap、ambiguous_motion、pass_through；`neighbor_mismatch`：超出普通进入半径、仅靠支撑锁存到邻点；`route_contact`：普通直接匹配run，供明确 in/out。keypoint/no-pose 不造候选，候选从不改 contacts 或自动变 on。
+- 每项有稳定 candidate_id、phase/limb、帧号与首末时刻、观测末端、逐帧三态/支撑和证据帧。`observed_tip` 不是岩点中心，`confirmed_center` 在候选中永远为 null；证据图缺失只降级，不能 apply。
+- contacts 使用 hold-map `motion.jsonl` 时，复用同一公开契约把候选末端转到参考帧。holds 也可由 hold-map 产出；本技能不复制其检测/建图。hold-map 的瓦片复核没有参考遍逐肢与线路 in/out 语义，本票不直接消费其 review_decision；多帧无遮挡补点仍走 hold-map 自己的公开 review apply。
+
+复核文件 `climbing_supplement_reviews_v1` 以 candidates SHA-256 和媒体绑定当前队列。每项显式 `agent_review`，不是人工真值。approved `route=out` 用于借点、误触、旁线，不带几何；approved `route=in` 可指向既有 hold_id，或给新点确认 center+bbox。pending/rejected 不产生应用效果。
+
+`run.py supplements apply <candidates> --reviews <reviews> --out-holds <holds> -o <apply> [--grip-cli …]` 校验输入身份和证据子集。新点只通过现有 GRIP 会话 `edit --add` 产生，且必须恰好得到一个位于确认区域、可用、带像素轮廓的新 id；否则失败，不用 bbox 伪造。既有 id 不需要新几何。输出 `climbing_supplement_apply_v1` 保存候选快照、稳定 id、来源、复核者、证据帧和几何类型。
+
+补点后以新 holds 重跑受影响 contacts，再 `reveal --supplements <apply>`。approved in 的 id 不受颜色簇否决；out 只排除候选帧/肢/旧 id，不把整条岩点全局删除。邻点改配到新 id 时旧 id 的候选证据同时排除。没有足够直接 on/短接触复核仍不进 reveal。check 必须传同一 apply，并核对 candidates/reviews 文件、decision 内容、当前 holds/phases 和参考遍。
+
+图卡与进度牌用同一 reveal 重出并镜像事件来源/几何。本票不实现 #47 的区域/中心弱显示；新补点无 pixels 或确认中心即拒绝。#48 的媒体 SHA 完整门和 #49 的真实 GPU/批量重算不在此闭环。

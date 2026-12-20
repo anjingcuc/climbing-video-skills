@@ -23,9 +23,9 @@ With --phases, the same existing confirmation rule runs only inside the reviewed
 reference pass (or the minimal loop's single interval) and writes reveal v2.
 Reveal v2 counts unique direct-contact video frames and requires one limb on
 --min-frames consecutive frames, or an approved short-contact review.
-Without --phases the whole-clip climbing_reveal_v1 remains a legacy product; new
+  Without --phases the whole-clip climbing_reveal_v1 remains a legacy product; new
 route cards and collection progress badges reject it. Supplemental holds are
-deliberately not changed.
+accepted only through an approved supplement apply report.
 
 When --t0/--t1 and --phases are both given, the inclusive window further bounds
 the reviewed half-open phase interval; generation and check apply both filters.
@@ -81,13 +81,16 @@ def select_clusters(holds_doc, color=None, cluster=None):
                             f"or select the line in the GRIP session; the clusters are: {listed}")
 
 
-def contact_hits(frames, unique_frames=False):
+def contact_hits(frames, unique_frames=False, excluded=None):
     """Per GRIP hold a limb was on: limbs, frames, first and last time."""
     hits = {}
+    excluded = excluded or set()
     for frame in frames:
         for limb in LIMBS:
             e = frame[limb]
             if e.get("status") == "on" and isinstance(e.get("hold_id"), int):
+                if (frame["i"], limb, e["hold_id"]) in excluded or (frame["i"], limb, None) in excluded:
+                    continue
                 if unique_frames and e.get("reason") == "bridge":
                     continue
                 hit = hits.setdefault(e["hold_id"], {"limbs": set(), "n": 0, "t": frame["t"],
@@ -99,6 +102,74 @@ def contact_hits(frames, unique_frames=False):
                 hit["seen"].add(frame["i"])
                 hit["t_end"] = frame["t"]
     return hits
+
+
+def supplement_effects(supplements_doc):
+    """Approved route-ins and exact old-contact exclusions from an apply report."""
+    route_in, excluded = {}, set()
+    if supplements_doc is None:
+        return route_in, excluded
+    for decision in supplements_doc["decisions"]:
+        candidate = decision["candidate"]
+        old_hold = candidate.get("matched_hold_id")
+        if decision["route"] == "out":
+            for i in candidate["frame_indices"]:
+                excluded.add((i, candidate["limb"], old_hold))
+        elif decision["route"] == "in":
+            route_in.setdefault(decision["hold_id"], decision)
+            if old_hold is not None and old_hold != decision["hold_id"]:
+                for i in candidate["frame_indices"]:
+                    excluded.add((i, candidate["limb"], old_hold))
+    return route_in, excluded
+
+
+def validate_supplement_identity(supplements_doc, holds_path, phases_path):
+    if supplements_doc.get("schema") != common.SUPPLEMENT_APPLY_SCHEMA:
+        raise common.InputError(f"supplements is not a {common.SUPPLEMENT_APPLY_SCHEMA} product")
+    errors = common.schema_errors(common.load_schema("supplement-apply.schema.json"), supplements_doc)
+    if errors:
+        raise common.InputError("invalid supplement apply report: " + "; ".join(errors[:3]))
+    phases = common.read_json(phases_path)
+    if supplements_doc.get("media") != phases.get("media"):
+        raise common.InputError("supplement apply media does not match phases.json")
+    expected = {"holds_sha256": common.sha256_file(holds_path), "phases_sha256": common.sha256_file(phases_path)}
+    if any(supplements_doc["identity"].get(key) != value for key, value in expected.items()):
+        raise common.InputError("supplement apply identity does not match current holds/phases bytes")
+    intervals = reviewed_climbing_intervals(phases)
+    if supplements_doc.get("phase_scope", {}).get("intervals") != intervals:
+        raise common.InputError("supplement apply phase scope does not match the current reference climb")
+    reviewed_sources = {}
+    for name, schema_name in (("candidates", "supplement-candidates.schema.json"),
+                              ("reviews", "supplement-reviews.schema.json")):
+        path = supplements_doc["source"][name]
+        if common.sha256_file(path) != supplements_doc["identity"][name + "_sha256"]:
+            raise common.InputError(f"supplement apply identity does not match current {name} bytes")
+        reviewed_sources[name] = common.read_json(path)
+        errors = common.schema_errors(common.load_schema(schema_name), reviewed_sources[name])
+        if errors:
+            raise common.InputError(f"supplement apply source {name} is invalid: " + "; ".join(errors[:3]))
+    candidates_doc = reviewed_sources["candidates"]
+    reviews_doc = reviewed_sources["reviews"]
+    candidates = {candidate["candidate_id"]: candidate for candidate in candidates_doc["candidates"]}
+    approved = {review["candidate_id"]: review for review in reviews_doc["reviews"]
+                if review["agent_review"]["status"] == "approved"}
+    if {decision["candidate_id"] for decision in supplements_doc["decisions"]} != set(approved):
+        raise common.InputError("supplement apply decisions do not match the approved reviews")
+    holds = {hold["id"]: hold for hold in common.read_json(holds_path)["holds"]}
+    for decision in supplements_doc["decisions"]:
+        candidate_id = decision["candidate_id"]
+        review = approved[candidate_id]
+        same_review = (decision["candidate"] == candidates.get(candidate_id)
+                       and decision["agent_review"] == review["agent_review"]
+                       and decision["route"] == review["route"]
+                       and decision["evidence_frames"] == review["evidence_frames"]
+                       and (review["hold_id"] is None or review["hold_id"] == decision["hold_id"]))
+        if not same_review:
+            raise common.InputError(f"supplement apply {candidate_id} does not match the reviewed decision")
+        if decision["route"] == "in":
+            hold = holds.get(decision["hold_id"])
+            if hold is None or decision["geometry_type"] != hold["outline_source"]:
+                raise common.InputError(f"supplement apply {candidate_id} geometry does not match current holds")
 
 
 def in_window(frames, window):
@@ -221,7 +292,7 @@ def qualified_frames(frames, intervals):
 
 
 def compute(holds_doc, meta, frames, selection, cluster_ids, min_frames=MIN_FRAMES, window=None,
-            phases_doc=None, contact_reviews_doc=None):
+            phases_doc=None, contact_reviews_doc=None, supplements_doc=None):
     """The reveal document for one colour of one climb."""
     width, height = int(holds_doc["width"]), int(holds_doc["height"])
     if (meta.get("width"), meta.get("height")) != (width, height):
@@ -236,11 +307,12 @@ def compute(holds_doc, meta, frames, selection, cluster_ids, min_frames=MIN_FRAM
     stray = sorted(set(contact_hits(frames)) - set(by_id))     # the whole ledger, whatever the window
     if stray:
         raise common.InputError(f"contacts name holds {stray} which holds.json does not list: not the same wall")
-    candidates = {hid for hid, h in by_id.items() if h["cluster"] in cluster_ids}
+    reviewed_route, excluded = supplement_effects(supplements_doc)
+    candidates = {hid for hid, h in by_id.items() if h["cluster"] in cluster_ids} | set(reviewed_route)
     intervals = reviewed_climbing_intervals(phases_doc) if phases_doc is not None else None
     eligible = qualified_frames(frames, intervals) if intervals is not None else frames
     eligible = in_window(eligible, window)
-    hits = contact_hits(eligible, unique_frames=intervals is not None)
+    hits = contact_hits(eligible, unique_frames=intervals is not None, excluded=excluded)
     automatic = {hid: automatic_confirmation(hit, min_frames) for hid, hit in hits.items()} \
         if intervals is not None else {}
     review_candidates, reviewed = ([], {})
@@ -258,6 +330,12 @@ def compute(holds_doc, meta, frames, selection, cluster_ids, min_frames=MIN_FRAM
                  "x": hold["x"], "y": hold["y"], "bbox": hold["bbox"], "color_hex": hold["color_hex"]}
         if intervals is not None:
             event["phase_id"] = intervals[0]["id"]
+            supplement = reviewed_route.get(hid)
+            event["contact_source"] = "agent_review" if supplement is not None else "contacts"
+            event["hold_source"] = supplement["hold_source"] if supplement is not None else "grip"
+            event["geometry_type"] = hold["outline_source"]
+            if supplement is not None:
+                event["supplement_candidate_id"] = supplement["candidate_id"]
             if automatic.get(hid) is not None:
                 event["confirmed_t"] = automatic[hid]["confirmed_t"]
                 event["confirmation"] = {"method": "automatic", "limb": automatic[hid]["limb"]}
@@ -290,7 +368,7 @@ def compute(holds_doc, meta, frames, selection, cluster_ids, min_frames=MIN_FRAM
 
 
 def run(holds_path, contacts_path, out, color=None, cluster=None, min_frames=MIN_FRAMES, window=None,
-        phases=None, contact_reviews=None):
+        phases=None, contact_reviews=None, supplements=None):
     """Read the inputs, write reveal.json, return the document."""
     holds_doc = common.read_json(holds_path)
     if holds_doc.get("schema") != common.HOLDS_SCHEMA:
@@ -310,11 +388,17 @@ def run(holds_path, contacts_path, out, color=None, cluster=None, min_frames=MIN
     phases_doc = common.read_json(phases) if phases is not None else None
     if contact_reviews is not None and phases_doc is None:
         raise common.InputError("--contact-reviews needs --phases; legacy reveal v1 has no short-contact review")
+    if supplements is not None and phases_doc is None:
+        raise common.InputError("--supplements needs --phases; legacy reveal v1 has no supplement review scope")
     reviews_doc = common.read_json(contact_reviews) if contact_reviews is not None else None
+    supplements_doc = common.read_json(supplements) if supplements is not None else None
+    if supplements_doc is not None:
+        validate_supplement_identity(supplements_doc, holds_path, phases)
     if reviews_doc is not None:
         validate_contact_review_identity(reviews_doc, contacts_path, phases)
     doc = compute(holds_doc, records[0], records[1:], selection, cluster_ids, min_frames,
-                  window=window, phases_doc=phases_doc, contact_reviews_doc=reviews_doc)
+                  window=window, phases_doc=phases_doc, contact_reviews_doc=reviews_doc,
+                  supplements_doc=supplements_doc)
     doc["source"] = {"holds": str(holds_path), "contacts": str(contacts_path)}
     if phases_doc is not None:
         doc["source"]["phases"] = str(phases)
@@ -325,6 +409,9 @@ def run(holds_path, contacts_path, out, color=None, cluster=None, min_frames=MIN
         if contact_reviews is not None:
             doc["source"]["contact_reviews"] = str(contact_reviews)
             doc["identity"]["contact_reviews_sha256"] = common.sha256_file(contact_reviews)
+        if supplements is not None:
+            doc["source"]["supplements"] = str(supplements)
+            doc["identity"]["supplements_sha256"] = common.sha256_file(supplements)
     common.write_json(out, doc, indent=1)
     return doc
 
@@ -335,7 +422,7 @@ def main(argv=None):
             stream.reconfigure(errors="replace")
     parser = argparse.ArgumentParser(
         prog="run.py reveal",
-        description="岩点 + 接触 -> reveal.json：颜色候选 ∩ 主攀爬者接触确认线路（供读线段）。")
+        description="岩点 + 接触 + 复核 -> reveal.json：参考遍有效接触与线路归属（供读线段）。")
     parser.add_argument("holds", help="holds.json（本技能的岩点清单）")
     parser.add_argument("contacts", help="contacts.jsonl（本技能的接触三态）")
     parser.add_argument("-o", "--out", required=True, help="reveal.json 的路径")
@@ -351,19 +438,25 @@ def main(argv=None):
                         help="已复核 climbing_climb_phases_v1；多遍时只从 reference.interval_id 生成 reveal v2")
     parser.add_argument("--contact-reviews", default=None,
                         help="climbing_contact_reviews_v1：当前短接触候选的智能体复核；需与 --phases 同用")
+    parser.add_argument("--supplements", default=None,
+                        help="climbing_supplement_apply_v1：补点/归属复核结果；需与 --phases 同用")
     args = parser.parse_args(argv)
     window = (args.t0, args.t1) if args.t0 is not None or args.t1 is not None else None
     try:
         doc = run(args.holds, args.contacts, args.out, args.color, args.cluster, args.min_frames,
-                  window=window, phases=args.phases, contact_reviews=args.contact_reviews)
+                  window=window, phases=args.phases, contact_reviews=args.contact_reviews,
+                  supplements=args.supplements)
     except common.InputError as exc:
         print(f"run.py reveal: {exc}", file=sys.stderr)
+        return 2
+    except OSError as exc:
+        print(f"run.py reveal: cannot read supplement evidence: {exc}", file=sys.stderr)
         return 2
     except (AttributeError, KeyError, TypeError, ValueError) as exc:
         print(f"run.py reveal: malformed input ({exc!r})", file=sys.stderr)
         return 2
     names = " + ".join(c["name"] for c in doc["clusters"])
-    print("reveal: %d of %d colour candidates revealed (%s); %d touched of other colours%s -> %s"
+    print("reveal: %d of %d route candidates revealed (%s); %d touched of other colours%s -> %s"
           % (doc["counts"]["reveal"], doc["counts"]["candidates"], names,
              len(doc["contacted_other_color"]),
              "; window %g-%g s" % tuple(window) if window is not None else "", args.out))

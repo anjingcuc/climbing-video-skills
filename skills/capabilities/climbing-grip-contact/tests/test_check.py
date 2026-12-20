@@ -187,7 +187,7 @@ class CheckReveal(unittest.TestCase):
     def test_good_product_passes_on_its_own_and_against_its_inputs(self):
         code, text = self.gate()
         self.assertEqual(code, 0, text)
-        self.assertIn("OK reveal: 1 of 2 colour candidates revealed", text)
+        self.assertIn("OK reveal: 1 of 2 route candidates revealed", text)
         code, text = self.gate("--holds", self.holds, "--contacts", self.contacts)
         self.assertEqual(code, 0, text)
 
