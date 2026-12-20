@@ -249,6 +249,7 @@ def write_reveal(path: Path, events, clusters=None, image_size=(2160, 3840), med
         items.append({
             "order": order, "hold_id": hold_id, "t": t, "t_end": t_end,
             "confirmed_t": min(t + 0.1, t_end), "confirmation": {"method": "automatic", "limb": "lh"},
+            "contact_source": "contacts", "hold_source": "grip", "geometry_type": "pixels",
             "phase_id": "climb", "limbs": ["lh"], "n_frames": 12,
             "x": 100.0 * order, "y": 200.0 * order,
             "bbox": [90.0 * order, 190.0 * order, 110.0 * order, 210.0 * order],
@@ -314,7 +315,8 @@ def write_badges(root: Path, events, media: dict, reserved_top=110, folder="hud/
         data = buffer.getvalue()
         path = folder / ("badge_%02d_%s.png" % (order, sha256_bytes(data)[:8]))
         path.write_bytes(data)
-        items.append({"order": order, "hold_id": hold_id, "phase_id": "climb", "t": t, "t_end": t_end,
+        items.append({"order": order, "hold_id": hold_id, "phase_id": "climb",
+                      "contact_source": "contacts", "hold_source": "grip", "geometry_type": "pixels", "t": t, "t_end": t_end,
                       "window": [t, end], "badge": badge,
                       "image": {"path": str(path), "sha256": sha256_bytes(data),
                                 "width": 1080, "height": 1920}})
@@ -343,6 +345,7 @@ def write_route_card_manifest(root: Path, events, media: dict, reveal_path: Path
     entries = []
     for order, (hold_id, _t, _t_end, *_colour) in enumerate(events, 1):
         entries.append({"order": order, "hold_id": hold_id, "phase_id": "climb",
+                        "contact_source": "contacts", "hold_source": "grip", "geometry_type": "pixels",
                         "bbox": [100 * order, 200 * order, 140 * order, 240 * order],
                         "badge": [146 * order, 200 * order, 180 * order, 222 * order]})
     doc = {
