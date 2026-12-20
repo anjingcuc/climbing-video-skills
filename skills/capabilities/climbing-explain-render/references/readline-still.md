@@ -22,7 +22,7 @@ python scripts/readline_still.py progress-badges …（同一组参数）--out-d
 
 **线路图卡**：`route_card_<sha8>.png` + `route_card.json`（`climbing_route_card_v1`）。底图是空墙帧过读线同一个 `grey_lut` 的中性灰，每个 reveal 岩点用同一 soft mask 恢复源片本色，再套读线段扩散环结束后的状态（高亮、浅青轮廓、序号牌 `%02d`），除序号牌外没有文字。`events` 与 reveal 一一对应：`order`、`hold_id`、`phase_id`、画布像素的 `bbox` 与 `badge`；`card` 与 `source_frame` 记路径、sha256 与尺寸，`reveal` 与 `holds` 记输入文件路径和 sha256，`media` 原样照抄。`holds_in_reserved` 列出外接框或序号牌与保留区相交的事件（`parts` 为 `bbox` / `badge`），同时向 stderr 打一行警告；合集据此决定是否调整自己的 HUD。
 
-**接触进度牌图层集**：每个 reveal 事件一张 `badge_<order>_<sha8>.png`（1080×1920 全透明，只有该事件的序号牌不透明，位置与图卡上的同一枚牌逐像素相同）+ `progress_badges.json`（`climbing_progress_badges_v1`）。清单记录与图卡相同的 `reveal/holds/source_frame/media` 身份，事件镜像 `order/hold_id/phase_id`。`window=[t_i, t_{i+1})`，最后一个到媒体时长（两事件同帧首次接触时窗口零长，合集按自己的最短子段规则处理）；`t`、`t_end` 照抄 reveal 的接触事实，不决定窗口。图层不描轮廓、不画岩点，合集按窗口把牌铺在叠加轨上，只在下一个新岩点被触摸时换牌。
+**接触进度牌图层集**：每个 reveal 事件一张 `badge_<order>_<sha8>.png`（1080×1920 全透明，只有该事件的序号牌不透明，位置与图卡上的同一枚牌逐像素相同）+ `progress_badges.json`（`climbing_progress_badges_v1`）。清单记录与图卡相同的 `reveal/holds/source_frame/media` 身份，事件镜像 `order/hold_id/phase_id`。`window=[t_i, t_{i+1})`，最后一个到媒体时长（两事件同帧首次接触时窗口零长，合集按自己的最短子段规则处理）；`t`、`t_end` 照抄 reveal 的接触事实，不决定窗口；确认完成 `confirmed_t` 也不替代首次接触 `t` 来排序或开窗。图层不描轮廓、不画岩点，合集按窗口把牌铺在叠加轨上，只在下一个新岩点被触摸时换牌。
 
 ## 拒绝路径
 
