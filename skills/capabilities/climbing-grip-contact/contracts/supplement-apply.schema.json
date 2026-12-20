@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:climbing-grip-contact:supplement-apply",
+  "title": "补充接触点正式应用记录",
+  "description": "Stable hold ids, provenance, reviewed evidence and exact route exclusions produced after agent review. New holds must come from GRIP edit --add with usable pixel outlines.",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema", "media", "source", "identity", "phase_scope", "decisions"],
+  "properties": {
+    "schema": {"const": "climbing_supplement_apply_v1"},
+    "media": {"$ref": "#/$defs/media"},
+    "source": {
+      "type": "object", "additionalProperties": false, "required": ["candidates", "reviews", "holds", "phases"],
+      "properties": {
+        "candidates": {"type": "string", "minLength": 1}, "reviews": {"type": "string", "minLength": 1},
+        "holds": {"type": "string", "minLength": 1}, "phases": {"type": "string", "minLength": 1}
+      }
+    },
+    "identity": {
+      "type": "object", "additionalProperties": false,
+      "required": ["candidates_sha256", "reviews_sha256", "holds_sha256", "phases_sha256", "source_contacts_sha256"],
+      "properties": {
+        "candidates_sha256": {"$ref": "#/$defs/sha256"}, "reviews_sha256": {"$ref": "#/$defs/sha256"},
+        "holds_sha256": {"$ref": "#/$defs/sha256"}, "phases_sha256": {"$ref": "#/$defs/sha256"},
+        "source_contacts_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "phase_scope": {"$ref": "#/$defs/phaseScope"},
+    "decisions": {"type": "array", "items": {"$ref": "#/$defs/decision"}}
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "xy": {"type": "array", "prefixItems": [{"type": "number"}, {"type": "number"}], "items": false, "minItems": 2, "maxItems": 2},
+    "media": {
+      "type": "object", "additionalProperties": false, "required": ["path", "sha256", "duration", "width", "height", "fps"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1}, "sha256": {"$ref": "#/$defs/sha256"},
+        "duration": {"type": "number", "exclusiveMinimum": 0}, "width": {"type": "integer", "minimum": 1},
+        "height": {"type": "integer", "minimum": 1}, "fps": {"type": "number", "exclusiveMinimum": 0}
+      }
+    },
+    "review": {
+      "type": "object", "additionalProperties": false, "required": ["status", "reviewer", "reviewed_at", "note"],
+      "properties": {
+        "status": {"const": "approved"}, "reviewer": {"type": "string", "minLength": 1},
+        "reviewed_at": {"type": "string", "minLength": 1}, "note": {"type": "string", "minLength": 1}
+      }
+    },
+    "frame": {
+      "type": "object", "additionalProperties": false, "required": ["i", "t", "path", "sha256"],
+      "properties": {
+        "i": {"type": "integer", "minimum": 0}, "t": {"type": "number", "minimum": 0},
+        "path": {"type": "string", "minLength": 1}, "sha256": {"$ref": "#/$defs/sha256"},
+        "cues": {"type": "array", "uniqueItems": true, "items": {"type": "string"}}
+      }
+    },
+    "interval": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "kind", "t0", "t1", "source", "evidence_frames", "agent_review"],
+      "properties": {
+        "id": {"type": "string"}, "kind": {"const": "climbing"}, "t0": {"type": "number", "minimum": 0},
+        "t1": {"type": "number", "exclusiveMinimum": 0}, "source": {"type": "string", "minLength": 1},
+        "evidence_frames": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/frame"}},
+        "agent_review": {"$ref": "#/$defs/review"}
+      }
+    },
+    "phaseScope": {
+      "type": "object", "additionalProperties": false, "required": ["interval_ids", "intervals"],
+      "properties": {
+        "interval_ids": {"type": "array", "minItems": 1, "maxItems": 1, "items": {"type": "string"}},
+        "intervals": {"type": "array", "minItems": 1, "maxItems": 1, "items": {"$ref": "#/$defs/interval"}}
+      }
+    },
+    "candidate": {
+      "type": "object", "additionalProperties": false,
+      "required": ["candidate_id", "kind", "phase_id", "limb", "frame_indices", "t", "t_end", "observed_tip", "confirmed_center", "matched_hold_id", "evidence", "evidence_frames", "review_status"],
+      "properties": {
+        "candidate_id": {"type": "string", "minLength": 1},
+        "kind": {"enum": ["missing_hold", "suspicious_contact", "neighbor_mismatch", "route_contact"]},
+        "phase_id": {"type": "string"}, "limb": {"enum": ["lh", "rh", "lf", "rf"]},
+        "frame_indices": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "integer", "minimum": 0}},
+        "t": {"type": "number", "minimum": 0}, "t_end": {"type": "number", "minimum": 0},
+        "observed_tip": {"$ref": "#/$defs/xy"}, "confirmed_center": {"type": "null"},
+        "matched_hold_id": {"type": ["integer", "null"], "minimum": 0},
+        "evidence": {"type": "array", "minItems": 1, "items": {"type": "object"}},
+        "evidence_frames": {"type": "array", "items": {"$ref": "#/$defs/frame"}},
+        "review_status": {"const": "pending"}
+      }
+    },
+    "decision": {
+      "type": "object", "additionalProperties": false,
+      "required": ["candidate_id", "candidate", "route", "hold_id", "hold_source", "contact_source", "geometry_type", "agent_review", "evidence_frames"],
+      "properties": {
+        "candidate_id": {"type": "string", "minLength": 1}, "candidate": {"$ref": "#/$defs/candidate"},
+        "route": {"enum": ["in", "out"]}, "hold_id": {"type": ["integer", "null"], "minimum": 0},
+        "hold_source": {"enum": ["grip", "grip_edit_add", "none"]},
+        "contact_source": {"const": "agent_review"}, "geometry_type": {"enum": ["pixels", "bbox", "none"]},
+        "agent_review": {"$ref": "#/$defs/review"},
+        "evidence_frames": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/frame"}}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"route": {"const": "out"}}, "required": ["route"]},
+          "then": {"properties": {"hold_id": {"type": "null"}, "hold_source": {"const": "none"}, "geometry_type": {"const": "none"}}}
+        },
+        {
+          "if": {"properties": {"route": {"const": "in"}}, "required": ["route"]},
+          "then": {"properties": {"hold_id": {"type": "integer", "minimum": 0}, "hold_source": {"enum": ["grip", "grip_edit_add"]}, "geometry_type": {"enum": ["pixels", "bbox"]}}}
+        },
+        {
+          "if": {"properties": {"hold_source": {"const": "grip_edit_add"}}, "required": ["hold_source"]},
+          "then": {"properties": {"geometry_type": {"const": "pixels"}}}
+        }
+      ]
+    }
+  }
+}

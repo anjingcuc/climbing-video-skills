@@ -283,5 +283,16 @@ class ContactReviewsContract(unittest.TestCase):
         self.assertTrue(self.errors(fixture("contact_reviews.invalid.json")))
 
 
+@unittest.skipUnless(jsonschema, "needs jsonschema (base interpreter)")
+class SupplementContracts(unittest.TestCase):
+    def test_candidate_review_and_apply_fixtures(self):
+        for name in ("supplement-candidates", "supplement-reviews", "supplement-apply"):
+            with self.subTest(name=name):
+                validator = jsonschema.Draft202012Validator(schema(name + ".schema.json"))
+                fixture_stem = name.replace("-", "_")
+                self.assertEqual(list(validator.iter_errors(fixture(fixture_stem + ".valid.json"))), [])
+                self.assertTrue(list(validator.iter_errors(fixture(fixture_stem + ".invalid.json"))))
+
+
 if __name__ == "__main__":
     unittest.main()

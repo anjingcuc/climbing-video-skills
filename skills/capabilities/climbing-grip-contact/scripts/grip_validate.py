@@ -3,7 +3,8 @@
     python scripts/run.py check holds    holds.json      [--max-unusable 0.9]
     python scripts/run.py check contacts contacts.jsonl   [--holds holds.json --min-pose 0.5]
     python scripts/run.py check reveal   reveal.json      [--holds holds.json --contacts contacts.jsonl
-                                                          --phases phases.json --contact-reviews reviews.json]
+                                                          --phases phases.json --contact-reviews reviews.json
+                                                          --supplements supplement_apply.json]
 
 Structure is the job of the schemas in contracts/. These checks own what a
 schema cannot express across records - totals that agree with the entries, ids
@@ -43,6 +44,7 @@ def main(argv=None):
     reveal.add_argument("--contacts", help="contacts.jsonl：核对每个事件的接触时刻与帧数")
     reveal.add_argument("--phases", help="climbing_climb_phases_v1：v2 必需，与 contacts 使用同一真实攀爬范围")
     reveal.add_argument("--contact-reviews", help="climbing_contact_reviews_v1：v2 使用短接触复核时必需")
+    reveal.add_argument("--supplements", help="climbing_supplement_apply_v1：v2 使用补点/归属复核时必需")
     args = parser.parse_args(argv)
     try:
         if args.product == "holds":
@@ -67,12 +69,15 @@ def main(argv=None):
             meta, frames = (records[0], records[1:]) if args.contacts else (None, None)
             phases_doc = common.read_json(args.phases) if args.phases else None
             reviews_doc = common.read_json(args.contact_reviews) if args.contact_reviews else None
+            supplements_doc = common.read_json(args.supplements) if args.supplements else None
             if doc.get("schema") == common.REVEAL_SCHEMA:
                 missing = [flag for flag, value in (("--holds", args.holds), ("--contacts", args.contacts),
                                                      ("--phases", args.phases)) if not value]
                 has_review_source = "contact_reviews" in doc.get("source", {})
                 if has_review_source and not args.contact_reviews:
                     missing.append("--contact-reviews")
+                if "supplements" in doc.get("source", {}) and not args.supplements:
+                    missing.append("--supplements")
                 if missing:
                     raise common.InputError("reveal v2 check needs " + ", ".join(missing) +
                                             ": recompute every event from the same inputs and reviewed scope")
@@ -82,19 +87,29 @@ def main(argv=None):
                 raise common.InputError("legacy climbing_reveal_v1 has no phase scope; leave --phases off")
             if doc.get("schema") == common.LEGACY_REVEAL_SCHEMA and reviews_doc is not None:
                 raise common.InputError("legacy climbing_reveal_v1 has no short-contact review; leave --contact-reviews off")
+            if doc.get("schema") == common.LEGACY_REVEAL_SCHEMA and supplements_doc is not None:
+                raise common.InputError("legacy climbing_reveal_v1 has no supplement review; leave --supplements off")
+            if doc.get("schema") == common.REVEAL_SCHEMA and args.supplements and "supplements" not in doc.get("source", {}):
+                raise common.InputError("reveal v2 does not declare --supplements in source/identity")
             if reviews_doc is not None:
                 grip_reveal.validate_contact_review_identity(reviews_doc, args.contacts, args.phases)
-            errs = validate_reveal(doc, holds_doc, meta, frames, phases_doc, reviews_doc)
+            if supplements_doc is not None:
+                grip_reveal.validate_supplement_identity(supplements_doc, args.holds, args.phases)
+            errs = validate_reveal(doc, holds_doc, meta, frames, phases_doc, reviews_doc, supplements_doc)
             if doc.get("schema") == common.REVEAL_SCHEMA:
                 for key, path in (("holds_sha256", args.holds), ("contacts_sha256", args.contacts),
-                                  ("phases_sha256", args.phases), ("contact_reviews_sha256", args.contact_reviews)):
+                                  ("phases_sha256", args.phases), ("contact_reviews_sha256", args.contact_reviews),
+                                  ("supplements_sha256", args.supplements)):
                     if path and doc["identity"][key] != common.sha256_file(path):
                         errs.append(f"reveal: identity.{key} does not match the current input bytes")
             label = "reveal"
-            summary = (f"{doc['counts']['reveal']} of {doc['counts']['candidates']} colour candidates revealed"
+            summary = (f"{doc['counts']['reveal']} of {doc['counts']['candidates']} route candidates revealed"
                        if isinstance(doc, dict) and "counts" in doc else "?")
     except common.InputError as exc:
         print(f"run.py check: {exc}", file=sys.stderr)
+        return 2
+    except OSError as exc:
+        print(f"run.py check: cannot read supplement evidence: {exc}", file=sys.stderr)
         return 2
     except common.ToolError as exc:
         print(f"run.py check: {exc}", file=sys.stderr)
@@ -211,7 +226,8 @@ def validate_contacts(meta, frames, holds_doc=None, min_pose=0.5):
     return errs
 
 
-def validate_reveal(doc, holds_doc=None, meta=None, frames=None, phases_doc=None, contact_reviews_doc=None):
+def validate_reveal(doc, holds_doc=None, meta=None, frames=None, phases_doc=None, contact_reviews_doc=None,
+                    supplements_doc=None):
     """On its own: the set and the events name the same holds, in order, counts
     agree. With holds.json: every revealed hold is a colour candidate and every
     candidate is revealed or listed as unconfirmed. With contacts.jsonl: the
@@ -263,6 +279,7 @@ def validate_reveal(doc, holds_doc=None, meta=None, frames=None, phases_doc=None
     if overlap:
         errs.append(f"reveal: holds {overlap} are both revealed and unconfirmed")
     cluster_ids = {c["id"] for c in doc["clusters"]}
+    reviewed_route, excluded = grip_reveal.supplement_effects(supplements_doc)
     candidates = None
     if holds_doc is not None:
         by_id = {h["id"]: h for h in holds_doc["holds"]}
@@ -273,7 +290,7 @@ def validate_reveal(doc, holds_doc=None, meta=None, frames=None, phases_doc=None
             elif (c["name"], c["n_holds"]) != (source[c["id"]]["name"], source[c["id"]]["n_holds"]):
                 errs.append(f"reveal: cluster {c['id']} is named {c['name']!r} with {c['n_holds']} holds here, "
                             f"{source[c['id']]['name']!r} with {source[c['id']]['n_holds']} in holds.json")
-        candidates = {hid for hid, h in by_id.items() if h["cluster"] in cluster_ids}
+        candidates = {hid for hid, h in by_id.items() if h["cluster"] in cluster_ids} | set(reviewed_route)
         if counts["candidates"] != len(candidates):
             errs.append(f"reveal: counts.candidates {counts['candidates']} != {len(candidates)} holds of the selected clusters")
         errs += [f"reveal: hold {hid} is revealed but is not a colour candidate"
@@ -294,10 +311,19 @@ def validate_reveal(doc, holds_doc=None, meta=None, frames=None, phases_doc=None
                 if hold and e[field] != hold[field]:
                     errs.append(f"reveal: event {k} for hold {e['hold_id']} carries {field} {e[field]!r}, "
                                 f"holds.json says {hold[field]!r}")
+            if doc["schema"] == common.REVEAL_SCHEMA and hold:
+                supplement = reviewed_route.get(e["hold_id"])
+                expected_source = {"contact_source": "agent_review" if supplement is not None else "contacts",
+                                   "hold_source": supplement["hold_source"] if supplement is not None else "grip",
+                                   "geometry_type": hold["outline_source"]}
+                if any(e.get(key) != value for key, value in expected_source.items()):
+                    errs.append(f"reveal: event {k} source/geometry does not match holds and supplement review")
+                if e.get("supplement_candidate_id") != (supplement["candidate_id"] if supplement is not None else None):
+                    errs.append(f"reveal: event {k} supplement candidate identity does not match the apply report")
     if meta is not None and frames is not None:
         eligible = grip_reveal.qualified_frames(frames, intervals) if intervals is not None else frames
         eligible = grip_reveal.in_window(eligible, window)   # the same optional bound used by generation
-        hits = grip_reveal.contact_hits(eligible, unique_frames=intervals is not None)
+        hits = grip_reveal.contact_hits(eligible, unique_frames=intervals is not None, excluded=excluded)
         min_frames = doc["params"]["min_frames"]
         automatic = {hid: grip_reveal.automatic_confirmation(hit, min_frames) for hid, hit in hits.items()} \
             if intervals is not None else {}

@@ -1,0 +1,125 @@
+{
+  "schema": "climbing_supplement_apply_v1",
+  "media": {
+    "path": "assets/route.mp4",
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "duration": 0.4,
+    "width": 400,
+    "height": 600,
+    "fps": 10.0
+  },
+  "source": {
+    "candidates": "holds/supplement_candidates.json",
+    "reviews": "holds/supplement_reviews.json",
+    "holds": "holds/supplemented.json",
+    "phases": "holds/phases.json"
+  },
+  "identity": {
+    "candidates_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+    "reviews_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+    "holds_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+    "phases_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "source_contacts_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+  },
+  "phase_scope": {
+    "interval_ids": [
+      "climb"
+    ],
+    "intervals": [
+      {
+        "id": "climb",
+        "kind": "climbing",
+        "t0": 0.0,
+        "t1": 0.4,
+        "source": "reviewed-evidence-frames",
+        "evidence_frames": [
+          {
+            "i": 0,
+            "t": 0.0,
+            "path": "work/review/0.png",
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        ],
+        "agent_review": {
+          "status": "approved",
+          "reviewer": "agent:test",
+          "reviewed_at": "2026-12-20T00:00:00Z",
+          "note": "参考遍"
+        }
+      }
+    ]
+  },
+  "decisions": [
+    {
+      "candidate_id": "climb:lh:0-3:missing_hold",
+      "candidate": {
+        "candidate_id": "climb:lh:0-3:missing_hold",
+        "kind": "missing_hold",
+        "phase_id": "climb",
+        "limb": "lh",
+        "frame_indices": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "t": 0.0,
+        "t_end": 0.3,
+        "observed_tip": [
+          300.0,
+          200.0
+        ],
+        "confirmed_center": null,
+        "matched_hold_id": null,
+        "evidence": [
+          {
+            "i": 0,
+            "t": 0.0,
+            "xy": [
+              300.0,
+              200.0
+            ],
+            "support": false,
+            "contact": {
+              "status": "off",
+              "reason": "away",
+              "hold_id": null,
+              "nearest_hold_id": 2,
+              "edge_d": 122.0
+            }
+          }
+        ],
+        "evidence_frames": [
+          {
+            "i": 0,
+            "t": 0.0,
+            "path": "work/review/0.png",
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+            "cues": []
+          }
+        ],
+        "review_status": "pending"
+      },
+      "route": "out",
+      "hold_id": 5,
+      "hold_source": "grip_edit_add",
+      "contact_source": "agent_review",
+      "geometry_type": "pixels",
+      "agent_review": {
+        "status": "approved",
+        "reviewer": "agent:test",
+        "reviewed_at": "2026-12-20T00:00:00Z",
+        "note": "独立确认岩点中心和区域"
+      },
+      "evidence_frames": [
+        {
+          "i": 0,
+          "t": 0.0,
+          "path": "work/review/0.png",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "cues": []
+        }
+      ]
+    }
+  ]
+}

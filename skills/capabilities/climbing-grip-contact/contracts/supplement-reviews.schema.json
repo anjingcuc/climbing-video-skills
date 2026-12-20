@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:climbing-grip-contact:supplement-reviews",
+  "title": "补充接触点智能体复核",
+  "description": "Agent route and geometry decisions bound to exact candidate bytes. This is neither human contact truth nor automatic-accuracy evidence.",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema", "media", "identity", "reviews"],
+  "properties": {
+    "schema": {"const": "climbing_supplement_reviews_v1"},
+    "media": {"$ref": "#/$defs/media"},
+    "identity": {
+      "type": "object", "additionalProperties": false, "required": ["candidates_sha256"],
+      "properties": {"candidates_sha256": {"$ref": "#/$defs/sha256"}}
+    },
+    "reviews": {"type": "array", "items": {"$ref": "#/$defs/review"}}
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "xy": {"type": "array", "prefixItems": [{"type": "number"}, {"type": "number"}], "items": false, "minItems": 2, "maxItems": 2},
+    "bbox": {"type": "array", "prefixItems": [{"type": "number"}, {"type": "number"}, {"type": "number"}, {"type": "number"}], "items": false, "minItems": 4, "maxItems": 4},
+    "media": {
+      "type": "object", "additionalProperties": false, "required": ["path", "sha256", "duration", "width", "height", "fps"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1}, "sha256": {"$ref": "#/$defs/sha256"},
+        "duration": {"type": "number", "exclusiveMinimum": 0},
+        "width": {"type": "integer", "minimum": 1}, "height": {"type": "integer", "minimum": 1},
+        "fps": {"type": "number", "exclusiveMinimum": 0}
+      }
+    },
+    "frame": {
+      "type": "object", "additionalProperties": false, "required": ["i", "t", "path", "sha256"],
+      "properties": {
+        "i": {"type": "integer", "minimum": 0}, "t": {"type": "number", "minimum": 0},
+        "path": {"type": "string", "minLength": 1}, "sha256": {"$ref": "#/$defs/sha256"},
+        "cues": {"type": "array", "uniqueItems": true, "items": {"type": "string"}}
+      }
+    },
+    "agentReview": {
+      "type": "object", "additionalProperties": false, "required": ["status", "reviewer", "reviewed_at", "note"],
+      "properties": {
+        "status": {"enum": ["pending", "approved", "rejected"]},
+        "reviewer": {"type": "string", "minLength": 1}, "reviewed_at": {"type": "string", "minLength": 1},
+        "note": {"type": "string", "minLength": 1}
+      }
+    },
+    "review": {
+      "type": "object", "additionalProperties": false,
+      "required": ["candidate_id", "route", "hold_id", "center", "bbox", "evidence_frames", "agent_review"],
+      "properties": {
+        "candidate_id": {"type": "string", "minLength": 1},
+        "route": {"enum": ["in", "out", null]},
+        "hold_id": {"type": ["integer", "null"], "minimum": 0},
+        "center": {"oneOf": [{"$ref": "#/$defs/xy"}, {"type": "null"}]},
+        "bbox": {"oneOf": [{"$ref": "#/$defs/bbox"}, {"type": "null"}]},
+        "evidence_frames": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/frame"}},
+        "agent_review": {"$ref": "#/$defs/agentReview"}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"agent_review": {"properties": {"status": {"enum": ["pending", "rejected"]}}}}, "required": ["agent_review"]},
+          "then": {"properties": {"route": {"type": "null"}, "hold_id": {"type": "null"}, "center": {"type": "null"}, "bbox": {"type": "null"}}}
+        },
+        {
+          "if": {"properties": {"agent_review": {"properties": {"status": {"const": "approved"}}}}, "required": ["agent_review"]},
+          "then": {"properties": {"route": {"enum": ["in", "out"]}}}
+        },
+        {
+          "if": {"properties": {"route": {"const": "out"}}, "required": ["route"]},
+          "then": {"properties": {"hold_id": {"type": "null"}, "center": {"type": "null"}, "bbox": {"type": "null"}}}
+        },
+        {
+          "if": {"properties": {"route": {"const": "in"}, "hold_id": {"type": "null"}}, "required": ["route", "hold_id"]},
+          "then": {"properties": {"center": {"$ref": "#/$defs/xy"}, "bbox": {"$ref": "#/$defs/bbox"}}}
+        },
+        {
+          "if": {"properties": {"route": {"const": "in"}, "hold_id": {"type": "integer"}}, "required": ["route", "hold_id"]},
+          "then": {"properties": {"center": {"type": "null"}, "bbox": {"type": "null"}}}
+        }
+      ]
+    }
+  }
+}

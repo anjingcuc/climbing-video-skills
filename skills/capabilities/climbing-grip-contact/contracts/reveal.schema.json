@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:climbing-grip-contact:reveal",
   "title": "reveal",
-  "description": "Legacy v1 preserves whole-clip all-limb accumulation. Reveal v2 scopes unique direct-contact frames and same-limb consecutive/approved-short-contact confirmation to the agent-reviewed reference pass (or the minimal loop's single interval). Events carry t/confirmed_t/confirmation; candidate, reference, phase and input-hash audits support route cards and progress badges.",
+  "description": "Legacy v1 preserves whole-clip all-limb accumulation. Reveal v2 scopes unique direct-contact frames and same-limb consecutive/approved-short-contact confirmation to the agent-reviewed reference pass. Approved supplement reviews may override colour membership or exclude exact contact evidence. Events carry t/confirmed_t/confirmation and contact/hold/geometry provenance; input-hash audits support route cards and progress badges.",
   "type": "object",
   "properties": {
     "schema": { "enum": ["climbing_reveal_v1", "climbing_reveal_v2"] },
@@ -22,7 +22,8 @@
         "holds": { "type": "string", "minLength": 1 },
         "contacts": { "type": "string", "minLength": 1 },
         "phases": { "type": "string", "minLength": 1 },
-        "contact_reviews": { "type": "string", "minLength": 1 }
+        "contact_reviews": { "type": "string", "minLength": 1 },
+        "supplements": { "type": "string", "minLength": 1 }
       },
       "required": [ "holds", "contacts" ],
       "additionalProperties": false
@@ -50,7 +51,7 @@
     "counts": {
       "type": "object",
       "properties": {
-        "candidates": { "description": "Holds of the selected colour clusters", "type": "integer", "minimum": 0 },
+        "candidates": { "description": "Holds of selected colour clusters plus approved route=in supplement ids", "type": "integer", "minimum": 0 },
         "contacted": { "description": "Holds of any colour with automatic or approved short-contact confirmation", "type": "integer", "minimum": 0 },
         "reveal": { "description": "Candidates that were contacted: the length of reveal_hold_ids", "type": "integer", "minimum": 0 }
       },
@@ -58,7 +59,7 @@
       "additionalProperties": false
     },
     "reveal_hold_ids": {
-      "description": "Colour candidates ∩ contact-confirmed holds, ascending. The set the read-the-route segment keeps in colour",
+      "description": "Contact-confirmed route holds, ascending: selected colour candidates plus approved route=in supplement ids, after exact route=out evidence exclusions",
       "type": "array",
       "uniqueItems": true,
       "items": { "type": "integer", "minimum": 0 }
@@ -97,7 +98,7 @@
       "properties": {
         "schema": { "const": "climbing_reveal_v2" },
         "source": { "required": ["phases"] },
-        "events": { "items": { "required": ["phase_id", "confirmed_t", "confirmation"] } }
+        "events": { "items": { "required": ["phase_id", "confirmed_t", "confirmation", "contact_source", "hold_source", "geometry_type"] } }
       },
       "required": ["media", "identity", "phase_scope", "contact_review_candidates"]
     }
@@ -110,6 +111,14 @@
     {
       "if": { "required": ["identity"], "properties": { "identity": { "required": ["contact_reviews_sha256"] } } },
       "then": { "properties": { "source": { "required": ["contact_reviews"] } } }
+    },
+    {
+      "if": { "required": ["source"], "properties": { "source": { "required": ["supplements"] } } },
+      "then": { "properties": { "identity": { "required": ["supplements_sha256"] } } }
+    },
+    {
+      "if": { "required": ["identity"], "properties": { "identity": { "required": ["supplements_sha256"] } } },
+      "then": { "properties": { "source": { "required": ["supplements"] } } }
     }
   ],
   "$defs": {
@@ -135,7 +144,8 @@
         "holds_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
         "contacts_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
         "phases_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
-        "contact_reviews_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        "contact_reviews_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "supplements_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
       }
     },
     "phaseScope": {
@@ -298,7 +308,11 @@
         "y": { "type": "number" },
         "bbox": { "description": "Box of the hold in display px (from holds.json)", "$ref": "#/$defs/bbox" },
         "color_hex": { "description": "Mean colour of the hold's cluster", "$ref": "#/$defs/hex" },
-        "phase_id": { "description": "Reviewed climbing interval that supplied every contact fact in this event (v2)", "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$" }
+        "phase_id": { "description": "Reviewed climbing interval that supplied every contact fact in this event (v2)", "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$" },
+        "contact_source": { "description": "contacts = ordinary contact confirmation; agent_review = an approved supplement route decision", "enum": ["contacts", "agent_review"] },
+        "hold_source": { "description": "grip = an existing hold; grip_edit_add = a stable id cut by the formal GRIP session editor", "enum": ["grip", "grip_edit_add"] },
+        "geometry_type": { "description": "The actual geometry in holds.json. #47 may add weaker region/centre display; this ticket adds no such renderer", "enum": ["pixels", "bbox"] },
+        "supplement_candidate_id": { "description": "Approved supplement candidate responsible for route membership, when contact_source is agent_review", "type": "string", "minLength": 1 }
       },
       "required": [ "order", "hold_id", "t", "t_end", "limbs", "n_frames", "x", "y", "bbox", "color_hex" ],
       "additionalProperties": false

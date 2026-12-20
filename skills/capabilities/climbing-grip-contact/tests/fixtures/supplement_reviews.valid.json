@@ -1,0 +1,11 @@
+{
+  "schema": "climbing_supplement_reviews_v1",
+  "media": {"path": "assets/route.mp4", "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "duration": 0.4, "width": 400, "height": 600, "fps": 10.0},
+  "identity": {"candidates_sha256": "1111111111111111111111111111111111111111111111111111111111111111"},
+  "reviews": [{
+    "candidate_id": "climb:lh:0-3:missing_hold", "route": "in", "hold_id": null,
+    "center": [300.0, 200.0], "bbox": [280.0, 180.0, 320.0, 220.0],
+    "evidence_frames": [{"i": 0, "t": 0.0, "path": "work/review/0.png", "sha256": "0000000000000000000000000000000000000000000000000000000000000000", "cues": []}],
+    "agent_review": {"status": "approved", "reviewer": "agent:test", "reviewed_at": "2026-12-20T00:00:00Z", "note": "独立确认岩点中心和区域"}
+  }]
+}
