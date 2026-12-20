@@ -2,7 +2,7 @@
 
 Behind `run.py reveal`:
 
-    python scripts/run.py reveal holds.json contacts.jsonl -o reveal.json --color 黑 [--min-frames 4]
+    python scripts/run.py reveal holds.json contacts.jsonl -o reveal.json --color 黑 --phases phases.json
     python scripts/run.py reveal … --cluster 2,7        # GRIP cluster ids instead of a colour word
     python scripts/run.py reveal … --color all          # spray wall: every colour is a candidate
     python scripts/run.py reveal … --t0 3 --t1 10       # one attempt of several in the video: source seconds
@@ -18,6 +18,17 @@ background and lets its laser light up nothing else.
 With --t0/--t1 only the contact frames inside the window [t0, t1] count; the
 event times stay absolute source seconds. The window is recorded in
 params.window (null = the whole clip).
+
+With --phases, the same existing confirmation rule runs only inside the reviewed
+reference pass (or the minimal loop's single interval) and writes reveal v2.
+Reveal v2 counts unique direct-contact video frames and requires one limb on
+--min-frames consecutive frames, or an approved short-contact review.
+Without --phases the whole-clip climbing_reveal_v1 remains a legacy product; new
+route cards and collection progress badges reject it. Supplemental holds are
+deliberately not changed.
+
+When --t0/--t1 and --phases are both given, the inclusive window further bounds
+the reviewed half-open phase interval; generation and check apply both filters.
 """
 from __future__ import annotations
 
@@ -70,16 +81,22 @@ def select_clusters(holds_doc, color=None, cluster=None):
                             f"or select the line in the GRIP session; the clusters are: {listed}")
 
 
-def contact_hits(frames):
+def contact_hits(frames, unique_frames=False):
     """Per GRIP hold a limb was on: limbs, frames, first and last time."""
     hits = {}
     for frame in frames:
         for limb in LIMBS:
             e = frame[limb]
             if e.get("status") == "on" and isinstance(e.get("hold_id"), int):
-                hit = hits.setdefault(e["hold_id"], {"limbs": set(), "n": 0, "t": frame["t"], "t_end": frame["t"]})
+                if unique_frames and e.get("reason") == "bridge":
+                    continue
+                hit = hits.setdefault(e["hold_id"], {"limbs": set(), "n": 0, "t": frame["t"],
+                                                     "t_end": frame["t"], "seen": set(), "by_limb": {}})
                 hit["limbs"].add(limb)
-                hit["n"] += 1
+                hit["by_limb"].setdefault(limb, {})[frame["i"]] = frame["t"]
+                if not unique_frames or frame["i"] not in hit["seen"]:
+                    hit["n"] += 1
+                hit["seen"].add(frame["i"])
                 hit["t_end"] = frame["t"]
     return hits
 
@@ -91,28 +108,166 @@ def in_window(frames, window):
     return [frame for frame in frames if window[0] <= frame["t"] <= window[1]]
 
 
-def compute(holds_doc, meta, frames, selection, cluster_ids, min_frames=MIN_FRAMES, window=None):
+def automatic_confirmation(hit, min_frames):
+    """The first run reaching the bar, choosing the earliest limb on a tie."""
+    best = None
+    for limb in LIMBS:
+        frames = hit["by_limb"].get(limb, {})
+        run, previous = 0, None
+        for i, t in sorted(frames.items()):
+            run = run + 1 if previous is not None and i == previous + 1 else 1
+            if run >= min_frames:
+                candidate = {"confirmed_t": t, "limb": limb}
+                if best is None or candidate["confirmed_t"] < best["confirmed_t"]:
+                    best = candidate
+                break
+            previous = i
+    return best
+
+
+def short_contact_candidates(hits, automatic, phase_id):
+    """One review candidate per same-limb continuous run that cannot auto-confirm its hold."""
+    candidates = []
+    for hid, hit in hits.items():
+        if automatic.get(hid) is not None:
+            continue
+        for limb in LIMBS:
+            frames = sorted(hit["by_limb"].get(limb, {}).items())
+            start = 0
+            for index in range(1, len(frames) + 1):
+                if index < len(frames) and frames[index][0] == frames[index - 1][0] + 1:
+                    continue
+                run = frames[start:index]
+                indices = [i for i, _ in run]
+                candidates.append({
+                    "candidate_id": f"{phase_id}:{hid}:{limb}:{indices[0]}-{indices[-1]}",
+                    "hold_id": hid, "phase_id": phase_id, "limb": limb,
+                    "frame_indices": indices, "t": run[0][1], "t_end": run[-1][1],
+                    "n_frames": len(indices), "review_status": "pending",
+                })
+                start = index
+    return sorted(candidates, key=lambda c: (c["t"], c["hold_id"], LIMBS.index(c["limb"]), c["candidate_id"]))
+
+
+def apply_contact_reviews(reviews_doc, candidates, phases_doc):
+    """Mirror agent decisions onto current candidates and return approvals by hold."""
+    if reviews_doc is None:
+        return candidates, {}
+    if reviews_doc.get("schema") != common.CONTACT_REVIEWS_SCHEMA:
+        raise common.InputError(f"contact reviews is not a {common.CONTACT_REVIEWS_SCHEMA} product")
+    errors = common.schema_errors(common.load_schema("contact-reviews.schema.json"), reviews_doc)
+    if errors:
+        raise common.InputError("invalid contact reviews: " + "; ".join(errors))
+    if reviews_doc["media"] != phases_doc["media"]:
+        raise common.InputError("contact reviews media does not match phases.json")
+    by_id = {candidate["candidate_id"]: candidate for candidate in candidates}
+    seen, approved = set(), {}
+    for review in reviews_doc["reviews"]:
+        candidate_id = review["candidate_id"]
+        if candidate_id in seen:
+            raise common.InputError(f"duplicate contact review for candidate {candidate_id}")
+        seen.add(candidate_id)
+        candidate = by_id.get(candidate_id)
+        if candidate is None:
+            raise common.InputError(f"contact review names unknown or no longer short candidate {candidate_id}")
+        evidence_ids = [frame["i"] for frame in review["evidence_frames"]]
+        if not set(evidence_ids).issubset(candidate["frame_indices"]):
+            raise common.InputError(f"contact review {candidate_id} uses evidence outside its candidate frames")
+        candidate["review_status"] = review["agent_review"]["status"]
+        candidate["agent_review"] = review["agent_review"]
+        if candidate["review_status"] == "approved":
+            current = approved.get(candidate["hold_id"])
+            if current is None or (candidate["t_end"], candidate_id) < (current["confirmed_t"], current["candidate_id"]):
+                approved[candidate["hold_id"]] = {"confirmed_t": candidate["t_end"], "candidate_id": candidate_id}
+    return candidates, approved
+
+
+def validate_contact_review_identity(reviews_doc, contacts_path, phases_path):
+    """A short-contact decision is valid only for the exact evidence it reviewed."""
+    expected = {"contacts_sha256": common.sha256_file(contacts_path),
+                "phases_sha256": common.sha256_file(phases_path)}
+    if reviews_doc["identity"] != expected:
+        raise common.InputError("contact reviews identity does not match the current contacts/phases bytes")
+
+
+def reviewed_climbing_intervals(phases_doc):
+    """The reviewed reference pass, or the one reviewed interval from #43."""
+    if phases_doc.get("schema") != common.PHASES_SCHEMA:
+        raise common.InputError(f"phases is not a {common.PHASES_SCHEMA} product")
+    errors = common.schema_errors(common.load_schema("phases.schema.json"), phases_doc)
+    if errors:
+        raise common.InputError("invalid phases: " + "; ".join(errors))
+    for item in phases_doc["intervals"]:
+        if item["t1"] <= item["t0"]:
+            raise common.InputError(f"phase {item['id']} has t1 <= t0 ({item['t1']} <= {item['t0']})")
+    intervals = [item for item in phases_doc["intervals"]
+                 if item["kind"] == "climbing" and item["agent_review"]["status"] == "approved"]
+    reference = phases_doc.get("reference")
+    if reference is not None:
+        selected = [item for item in intervals if item["id"] == reference["interval_id"]]
+        if len(selected) != 1 or reference["agent_review"]["status"] != "approved":
+            raise common.InputError("reference.interval_id must name one approved climbing interval with an approved review")
+        return selected
+    if len(intervals) != 1:
+        raise common.InputError("reveal v2 needs exactly one agent-reviewed climbing interval; "
+                                f"got {len(intervals)} (run phases with reviews to select a reference pass)")
+    return intervals
+
+
+def qualified_frames(frames, intervals):
+    """Only frames inside the reviewed real-climbing scope; generation and check share this."""
+    return [frame for frame in frames
+            if any(item["t0"] <= frame["t"] < item["t1"] for item in intervals)]
+
+
+def compute(holds_doc, meta, frames, selection, cluster_ids, min_frames=MIN_FRAMES, window=None,
+            phases_doc=None, contact_reviews_doc=None):
     """The reveal document for one colour of one climb."""
     width, height = int(holds_doc["width"]), int(holds_doc["height"])
     if (meta.get("width"), meta.get("height")) != (width, height):
         raise common.InputError(f"the contacts were measured on a {meta.get('width')}x{meta.get('height')} frame but the "
                                 f"holds frame is {width}x{height}: not the same picture")
+    if phases_doc is not None:
+        media = phases_doc["media"]
+        if (media["width"], media["height"]) != (width, height):
+            raise common.InputError(f"phases media is {media['width']}x{media['height']} but the holds/contacts "
+                                    f"frame is {width}x{height}: not the same media")
     by_id = {h["id"]: h for h in holds_doc["holds"]}
     stray = sorted(set(contact_hits(frames)) - set(by_id))     # the whole ledger, whatever the window
     if stray:
         raise common.InputError(f"contacts name holds {stray} which holds.json does not list: not the same wall")
     candidates = {hid for hid, h in by_id.items() if h["cluster"] in cluster_ids}
-    hits = contact_hits(in_window(frames, window))
-    confirmed = {hid for hid, hit in hits.items() if hit["n"] >= min_frames}
+    intervals = reviewed_climbing_intervals(phases_doc) if phases_doc is not None else None
+    eligible = qualified_frames(frames, intervals) if intervals is not None else frames
+    eligible = in_window(eligible, window)
+    hits = contact_hits(eligible, unique_frames=intervals is not None)
+    automatic = {hid: automatic_confirmation(hit, min_frames) for hid, hit in hits.items()} \
+        if intervals is not None else {}
+    review_candidates, reviewed = ([], {})
+    if intervals is not None:
+        review_candidates = short_contact_candidates(hits, automatic, intervals[0]["id"])
+        review_candidates, reviewed = apply_contact_reviews(contact_reviews_doc, review_candidates, phases_doc)
+    confirmed = ({hid for hid, confirmation in automatic.items() if confirmation is not None} | set(reviewed)
+                 if intervals is not None else {hid for hid, hit in hits.items() if hit["n"] >= min_frames})
     reveal = sorted(candidates & confirmed)
     events = []
     for order, hid in enumerate(sorted(reveal, key=lambda h: (hits[h]["t"], h)), 1):
         hit, hold = hits[hid], by_id[hid]
-        events.append({"order": order, "hold_id": hid, "t": hit["t"], "t_end": hit["t_end"],
-                       "limbs": [c for c in LIMBS if c in hit["limbs"]], "n_frames": hit["n"],
-                       "x": hold["x"], "y": hold["y"], "bbox": hold["bbox"], "color_hex": hold["color_hex"]})
-    return {
-        "schema": common.REVEAL_SCHEMA, "selection": selection,
+        event = {"order": order, "hold_id": hid, "t": hit["t"], "t_end": hit["t_end"],
+                 "limbs": [c for c in LIMBS if c in hit["limbs"]], "n_frames": hit["n"],
+                 "x": hold["x"], "y": hold["y"], "bbox": hold["bbox"], "color_hex": hold["color_hex"]}
+        if intervals is not None:
+            event["phase_id"] = intervals[0]["id"]
+            if automatic.get(hid) is not None:
+                event["confirmed_t"] = automatic[hid]["confirmed_t"]
+                event["confirmation"] = {"method": "automatic", "limb": automatic[hid]["limb"]}
+            else:
+                event["confirmed_t"] = reviewed[hid]["confirmed_t"]
+                event["confirmation"] = {"method": "agent_review", "candidate_id": reviewed[hid]["candidate_id"]}
+        events.append(event)
+    document = {
+        "schema": common.REVEAL_SCHEMA if phases_doc is not None else common.LEGACY_REVEAL_SCHEMA,
+        "selection": selection,
         "clusters": [{"id": c["id"], "name": c["name"], "n_holds": c["n_holds"]}
                      for c in sorted(holds_doc["clusters"], key=lambda c: c["id"]) if c["id"] in cluster_ids],
         "source": None, "image_size": [width, height],
@@ -124,9 +279,18 @@ def compute(holds_doc, meta, frames, selection, cluster_ids, min_frames=MIN_FRAM
                                    "limbs": [c for c in LIMBS if c in hits[hid]["limbs"]], "n_frames": hits[hid]["n"]}
                                   for hid in sorted(confirmed - candidates)],
     }
+    if phases_doc is not None:
+        document["media"] = phases_doc["media"]
+        document["phase_scope"] = {"interval_ids": [item["id"] for item in intervals],
+                                   "intervals": intervals}
+        if phases_doc.get("reference") is not None:
+            document["reference"] = phases_doc["reference"]
+        document["contact_review_candidates"] = review_candidates
+    return document
 
 
-def run(holds_path, contacts_path, out, color=None, cluster=None, min_frames=MIN_FRAMES, window=None):
+def run(holds_path, contacts_path, out, color=None, cluster=None, min_frames=MIN_FRAMES, window=None,
+        phases=None, contact_reviews=None):
     """Read the inputs, write reveal.json, return the document."""
     holds_doc = common.read_json(holds_path)
     if holds_doc.get("schema") != common.HOLDS_SCHEMA:
@@ -143,8 +307,24 @@ def run(holds_path, contacts_path, out, color=None, cluster=None, min_frames=MIN
         if not (t0 >= 0 and t1 > t0):
             raise common.InputError(f"--t0/--t1 must satisfy 0 <= t0 < t1 (source seconds), got {t0} .. {t1}")
     cluster_ids, selection = select_clusters(holds_doc, color, cluster)
-    doc = compute(holds_doc, records[0], records[1:], selection, cluster_ids, min_frames, window)
+    phases_doc = common.read_json(phases) if phases is not None else None
+    if contact_reviews is not None and phases_doc is None:
+        raise common.InputError("--contact-reviews needs --phases; legacy reveal v1 has no short-contact review")
+    reviews_doc = common.read_json(contact_reviews) if contact_reviews is not None else None
+    if reviews_doc is not None:
+        validate_contact_review_identity(reviews_doc, contacts_path, phases)
+    doc = compute(holds_doc, records[0], records[1:], selection, cluster_ids, min_frames,
+                  window=window, phases_doc=phases_doc, contact_reviews_doc=reviews_doc)
     doc["source"] = {"holds": str(holds_path), "contacts": str(contacts_path)}
+    if phases_doc is not None:
+        doc["source"]["phases"] = str(phases)
+        doc["identity"] = {"media_sha256": phases_doc["media"]["sha256"],
+                           "holds_sha256": common.sha256_file(holds_path),
+                           "contacts_sha256": common.sha256_file(contacts_path),
+                           "phases_sha256": common.sha256_file(phases)}
+        if contact_reviews is not None:
+            doc["source"]["contact_reviews"] = str(contact_reviews)
+            doc["identity"]["contact_reviews_sha256"] = common.sha256_file(contact_reviews)
     common.write_json(out, doc, indent=1)
     return doc
 
@@ -163,14 +343,19 @@ def main(argv=None):
                         help="线路颜色，中文或英文（黑 / black / red …；一个颜色被拆成几簇时全取）；all = 每种颜色都是候选")
     parser.add_argument("--cluster", default=None, help="直接给 GRIP 颜色簇 id（多个用逗号分开），优先于 --color")
     parser.add_argument("--min-frames", type=int, default=MIN_FRAMES,
-                        help=f"一只手脚在岩点上累计多少帧才算摸过这个点（默认 {MIN_FRAMES}）")
+                        help=f"v2 同一肢体连续直接接触多少唯一视频帧才自动确认（默认 {MIN_FRAMES}；v1 保留旧累计口径）")
     parser.add_argument("--t0", type=float, default=None,
                         help="可选分析窗口起点（源片秒）：一条视频多次尝试时，只有 --t0 <= t <= --t1 的接触帧算数")
     parser.add_argument("--t1", type=float, default=None, help="可选分析窗口终点（源片秒），与 --t0 一起给")
+    parser.add_argument("--phases", default=None,
+                        help="已复核 climbing_climb_phases_v1；多遍时只从 reference.interval_id 生成 reveal v2")
+    parser.add_argument("--contact-reviews", default=None,
+                        help="climbing_contact_reviews_v1：当前短接触候选的智能体复核；需与 --phases 同用")
     args = parser.parse_args(argv)
     window = (args.t0, args.t1) if args.t0 is not None or args.t1 is not None else None
     try:
-        doc = run(args.holds, args.contacts, args.out, args.color, args.cluster, args.min_frames, window)
+        doc = run(args.holds, args.contacts, args.out, args.color, args.cluster, args.min_frames,
+                  window=window, phases=args.phases, contact_reviews=args.contact_reviews)
     except common.InputError as exc:
         print(f"run.py reveal: {exc}", file=sys.stderr)
         return 2

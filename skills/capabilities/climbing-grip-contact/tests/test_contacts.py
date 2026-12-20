@@ -147,6 +147,8 @@ class Contacts(unittest.TestCase):
         _, f = self.compute(clip)
         self.assertEqual([x["lh"]["status"] for x in f], ["on"] * 8)
         self.assertEqual({x["lh"]["hold_id"] for x in f}, {1})
+        self.assertEqual([x["lh"]["reason"] for x in f],
+                         ["grip", "grip", "grip", "bridge", "bridge", "grip", "grip", "grip"])
         self.assertEqual(f[3]["lh"]["edge_d"], 30.0)                         # the honest distance, bridged anyway
         clip = [{"lh": (110, 110, 0.0)}] * 3 + [{"lh": (150, 110, 0.0)}] * 3 + [{"lh": (110, 110, 0.0)}] * 3
         _, f = self.compute(clip)

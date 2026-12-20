@@ -96,8 +96,8 @@ def validate_reveal(holds, reveal, media, start, end, width):
     """Check identities and every event before allocating a mask or output."""
     if holds.get("schema") != "climbing_holds_v1":
         raise ValueError("holds 不是 climbing_holds_v1")
-    if reveal.get("schema") != "climbing_reveal_v1":
-        raise ValueError("reveal 不是 climbing_reveal_v1")
+    if reveal.get("schema") not in ("climbing_reveal_v1", "climbing_reveal_v2"):
+        raise ValueError("reveal 不是 climbing_reveal_v1 或 climbing_reveal_v2")
     if not math.isfinite(start) or start < 0 or not math.isfinite(end) or end <= start:
         raise ValueError("读线入出点必须是有限数，且 end 大于 start")
     if width < 2 or width % 2:

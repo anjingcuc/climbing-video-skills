@@ -2,10 +2,10 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "climbing-explain-render/contracts/route_card.schema.json",
   "title": "线路图卡",
-  "description": "读线能力的静帧产物：以 reveal 的空墙帧为底，读线段同款灰底保色，reveal 全部事件一次性编号的 1080×1920 PNG 及其清单。牌上默认写 reveal 的 order（首次有效接触、手脚同等、一物一号）；给了 climbing-hold-map 的沿线编号时改写线路号 label，而 order 仍是接触顺序，两者都记在 events 里，numbering 记所用的编号文件与写法。holds_in_reserved 列出外接框或编号牌落入顶部保留区（合集进度条与章节牌带，reserved_top 像素）的事件：编号牌顶边能放下时钳到保留区之下，岩点本身可能仍在带内。",
+  "description": "读线能力的静帧产物：以 reveal v2 的空墙帧为底，读线段同款灰底保色。牌上默认写 reveal 的 order；给了 climbing-hold-map 的沿线编号时改写线路号 label，而 order 与 phase_id 仍镜像 reveal v2。清单记录 reveal/holds/空墙帧/媒体身份与 numbering，holds_in_reserved 列出落入顶部保留区的事件。",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema", "card", "source_frame", "media", "events", "reserved_top", "holds_in_reserved"],
+  "required": ["schema", "card", "source_frame", "reveal", "holds", "media", "events", "reserved_top", "holds_in_reserved"],
   "properties": {
     "schema": {"const": "climbing_route_card_v1"},
     "card": {
@@ -16,6 +16,8 @@
       "description": "画图卡所用的空墙帧：与 holds.json 的 source.image_sha256 是同一份字节，显示尺寸等于媒体尺寸",
       "$ref": "#/$defs/image"
     },
+    "reveal": {"description": "生成图卡的 reveal v2 文件身份", "$ref": "#/$defs/input"},
+    "holds": {"description": "生成图卡的 holds 文件身份", "$ref": "#/$defs/input"},
     "media": {
       "description": "输入的六字段媒体描述，原样记录；图卡坐标系就是它的显示尺寸缩到 1080×1920",
       "$ref": "../../climbing-media-prep/contracts/media_description.schema.json"
@@ -67,6 +69,15 @@
         "height": {"type": "integer", "minimum": 1}
       }
     },
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      }
+    },
     "rect": {
       "description": "[x0, y0, x1, y1] 画布像素，x1/y1 为外接框的排他边界；编号牌的 x1/y1 是含端点的右下角",
       "type": "array",
@@ -83,10 +94,11 @@
     "event": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["order", "hold_id", "bbox", "badge"],
+      "required": ["order", "hold_id", "phase_id", "bbox", "badge"],
       "properties": {
         "order": {"type": "integer", "minimum": 1, "description": "reveal 的首次有效接触顺序；牌上写的是 label（没有沿线编号时就是这两位数字）"},
         "hold_id": {"type": "integer", "minimum": 0},
+        "phase_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$"},
         "bbox": {"$ref": "#/$defs/rect", "description": "岩点外接框，1080×1920 画布像素"},
         "badge": {"$ref": "#/$defs/rect", "description": "序号牌矩形（35×23 像素），与接触进度牌图层里的同一枚牌位于同一位置"},
         "label": {"type": "string", "minLength": 1, "description": "牌上写的字：沿线编号的线路号（label 为 line 时），否则接触顺序的两位数字；省略时就是 order 的两位数字"},

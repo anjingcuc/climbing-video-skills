@@ -12,6 +12,8 @@
     "width": 2160,
     "height": 3840
   },
+  "reveal": {"path": "holds/reveal.json", "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"},
+  "holds": {"path": "holds/holds.json", "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"},
   "media": {
     "path": "assets/boulder-a.mp4",
     "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
@@ -21,8 +23,8 @@
     "fps": 29.97
   },
   "events": [
-    {"order": 1, "hold_id": 12, "bbox": [960, 2960, 1200, 3200], "badge": [1206, 2960, 1240, 2982], "label": "2", "line_no": 2},
-    {"order": 2, "hold_id": 7, "bbox": [880, 60, 1120, 300], "badge": [1126, 110, 1160, 132], "label": "1", "line_no": 1}
+    {"order": 1, "hold_id": 12, "phase_id": "climb", "bbox": [960, 2960, 1200, 3200], "badge": [1206, 2960, 1240, 2982], "label": "2", "line_no": 2},
+    {"order": 2, "hold_id": 7, "phase_id": "climb", "bbox": [880, 60, 1120, 300], "badge": [1126, 110, 1160, 132], "label": "1", "line_no": 1}
   ],
   "reserved_top": 110,
   "holds_in_reserved": [{"hold_id": 7, "order": 2, "parts": ["bbox"]}],

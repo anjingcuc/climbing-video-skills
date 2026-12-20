@@ -266,7 +266,7 @@
       "properties": {
         "reveal": {
           "$ref": "#/$defs/path",
-          "description": "climbing-grip-contact 的 reveal.json（climbing_reveal_v1）的路径：首次接触顺序、时刻与线路岩点的颜色都取自它。相对路径相对项目目录。"
+          "description": "climbing-grip-contact 的 reveal.json（climbing_reveal_v2）的路径：已复核真实攀爬段内的首次接触顺序、时刻与线路岩点颜色都取自它；legacy v1 拒绝。"
         },
         "badges": {
           "$ref": "#/$defs/path",
@@ -319,6 +319,10 @@
         "image": {
           "$ref": "#/$defs/path",
           "description": "图卡 PNG 的路径，必须是全画布 1080×1920；相对路径相对项目目录。"
+        },
+        "manifest": {
+          "$ref": "#/$defs/path",
+          "description": "route_card.json 的路径；与 hud.progress 同用时必填，用来核对图卡、进度牌与 climbing_reveal_v2 的同批身份和事件顺序。"
         },
         "duration": {
           "type": "number",

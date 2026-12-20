@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:climbing-grip-contact:contact-reviews",
+  "title": "短接触智能体复核",
+  "description": "Agent review of short-contact candidates emitted by reveal v2. This is not human contact truth and is not evidence for automatic accuracy claims.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "media", "identity", "reviews"],
+  "properties": {
+    "schema": {"const": "climbing_contact_reviews_v1"},
+    "media": {"$ref": "#/$defs/media"},
+    "identity": {"$ref": "#/$defs/identity"},
+    "reviews": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/review"}
+    }
+  },
+  "$defs": {
+    "media": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256", "duration", "width", "height", "fps"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "duration": {"type": "number", "exclusiveMinimum": 0},
+        "width": {"type": "integer", "minimum": 1},
+        "height": {"type": "integer", "minimum": 1},
+        "fps": {"type": "number", "exclusiveMinimum": 0}
+      }
+    },
+    "identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["contacts_sha256", "phases_sha256"],
+      "properties": {
+        "contacts_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "phases_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      }
+    },
+    "evidenceFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["i", "t", "path", "sha256"],
+      "properties": {
+        "i": {"type": "integer", "minimum": 0},
+        "t": {"type": "number", "minimum": 0},
+        "path": {"type": "string", "minLength": 1},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      }
+    },
+    "agentReview": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "reviewer", "reviewed_at", "note"],
+      "properties": {
+        "status": {"enum": ["pending", "approved", "rejected"]},
+        "reviewer": {"type": "string", "minLength": 1},
+        "reviewed_at": {"type": "string", "minLength": 1},
+        "note": {"type": "string", "minLength": 1}
+      }
+    },
+    "review": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["candidate_id", "evidence_frames", "agent_review"],
+      "properties": {
+        "candidate_id": {"type": "string", "minLength": 1},
+        "evidence_frames": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/evidenceFrame"}},
+        "agent_review": {"$ref": "#/$defs/agentReview"}
+      }
+    }
+  }
+}

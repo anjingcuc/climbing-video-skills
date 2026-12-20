@@ -22,10 +22,11 @@ occlusion_audit.json 按 climbing-explain-render 的契约查形状，再核对 
 decode.complete 与 video_sha256；计划里原样内嵌这份描述，不拿源片身份记录冒充。读不了退出码 2，
 对不上退出码 1。
 
-接触进度牌：清单里声明 hud.progress 的线路，先按生产者的契约核对 reveal（climbing-grip-contact）
+接触进度牌：清单里声明 hud.progress 的线路，先按生产者的契约核对 reveal v2（climbing-grip-contact）
 与图层集（climbing-explain-render）——只读它们的 contracts/，不 import——再把它的保留区间按
 接触窗切成不短于 0.4 s 的子段（<线路id>_c01_w01…），每枚牌按时间线段铺成一轨 progress-badges；
-线路章不拆，进度条照旧按线路章铺；钩子不切也不铺。这条线路的 color 必须等于 reveal 被选中
+线路章不拆，进度条照旧按线路章铺；钩子不切也不铺。图卡与进度牌同用时 card.manifest 指向
+route_card.json，三方核对 reveal/holds/空墙帧/媒体身份与 order/hold_id/phase_id。这条线路的 color 必须等于 reveal 被选中
 颜色簇的 hex（events[].color_hex 里出现最多的那个，不区分大小写），不一致按清单不合规退出；
 推导出的 hex 与簇名写进 plan 的 notes（装配不读）。
 
@@ -500,10 +501,30 @@ def route_cards(collection, project):
             errors += problems
             continue
         path = resolve(written, project)
-        cards[route["id"]] = {
+        card = {
             "media": {"path": str(path), "sha256": sha256_file(path),
                       "width": size[0], "height": size[1]},
             "duration": route["card"].get("duration", CARD_SECONDS)}
+        if "manifest" in route["card"]:
+            manifest_path = resolve(route["card"]["manifest"], project)
+            manifest = load_product(manifest_path, "route_card", route["card"]["manifest"], where,
+                                    "先用 readline_still.py route-card 同批写出 PNG 与清单", errors)
+            if manifest is None:
+                continue
+            contract = ROUTE_CARD_PRODUCT
+            problems = product_errors(manifest, producer_schema(contract[0], contract[1], where),
+                                      where, "route_card", route["card"]["manifest"], contract[2],
+                                      producer_schema(MEDIA_CONTRACT[0], MEDIA_CONTRACT[1], where))
+            recorded = manifest.get("card", {})
+            same_path = (os.path.normcase(os.path.normpath(str(resolve(recorded.get("path", ""), project)))) ==
+                         os.path.normcase(os.path.normpath(str(path))))
+            if not same_path or recorded.get("sha256") != sha256_file(path):
+                problems.append("%s: route_card.json 的 card 与清单引用的图卡 PNG 不是同一份产物" % where)
+            if problems:
+                errors += problems
+                continue
+            card.update(manifest=manifest, manifest_path=str(manifest_path))
+        cards[route["id"]] = card
     if errors:
         raise UpstreamError("\n".join(errors))
     return cards
@@ -516,9 +537,10 @@ def route_cards(collection, project):
 # 核对，不 import；契约目录按顺序找三处——仓库里的 skills/capabilities/（权威源）、安装副本里的
 # 兄弟技能、环境变量指的外部只读契约根（直接含 <生产者>/contracts，只作兜底，免得旧副本盖住权威源）。
 CONTRACTS_ENV = "CLIMBING_SKILLS_ROOT"
-REVEAL_PRODUCT = ("climbing-grip-contact", "reveal.schema.json", "climbing_reveal_v1")
+REVEAL_PRODUCT = ("climbing-grip-contact", "reveal.schema.json", "climbing_reveal_v2")
 BADGES_PRODUCT = ("climbing-explain-render", "progress_badges.schema.json",
                   "climbing_progress_badges_v1")
+ROUTE_CARD_PRODUCT = ("climbing-explain-render", "route_card.schema.json", "climbing_route_card_v1")
 MEDIA_CONTRACT = ("climbing-media-prep", "media_description.schema.json")
 # 派生主片的遮挡审计也归 climbing-explain-render：主片 Guard 的实测证据（ADR 0006）
 OCCLUSION_CONTRACT = ("climbing-explain-render", "occlusion_audit.schema.json",
@@ -614,8 +636,9 @@ def mismatch_errors(reveal, badges, where):
         return ["%s: progress_badges 与 reveal 对不上：events 有 %d 个，reveal 有 %d 个%s"
                 % (where, len(shown), len(source), hint)]
     for index, (badge, event) in enumerate(zip(shown, source)):
-        if ((badge["order"], badge["hold_id"]) != (event["order"], event["hold_id"])
-                or abs(badge["t"] - event["t"]) > 1e-6):
+        if ((badge["order"], badge["hold_id"], badge["phase_id"]) !=
+                (event["order"], event["hold_id"], event["phase_id"])
+                or abs(badge["t"] - event["t"]) > 1e-6 or abs(badge["t_end"] - event["t_end"]) > 1e-6):
             return ["%s: progress_badges 与 reveal 对不上：events[%d] 是 order=%s hold_id=%s t=%s，"
                     "reveal 是 order=%s hold_id=%s t=%s%s"
                     % (where, index, badge["order"], badge["hold_id"], badge["t"],
@@ -631,6 +654,8 @@ def climbing_source(route, badges, reveal, media_of, where, errors):
     """
     media = badges["media"]
     size = (media["width"], media["height"])
+    if media != reveal["media"]:
+        errors.append("%s: progress_badges 的 media 与 reveal 内嵌媒体身份不一致——用同一份媒体描述重出两者" % where)
     used = list(dict.fromkeys(cut["source"] for cut in route["cuts"]))
     sizes = "、".join("%s %d×%d" % (source_id, media_of[source_id]["width"],
                                     media_of[source_id]["height"]) for source_id in used)
@@ -690,6 +715,13 @@ def route_progress(index, route, schemas, media_of, project):
                                progress["badges"], BADGES_PRODUCT[2], media_schema)
     if problems:
         return None, [], problems
+    if reveal.get("schema") == "climbing_reveal_v1":
+        return None, [], ["%s: legacy climbing_reveal_v1 只能作为旧证据保留；请生成 climbing_reveal_v2 与进度牌" % where]
+    if badges["reveal"]["sha256"] != sha256_file(reveal_path):
+        return None, [], ["%s: progress_badges 记录的 reveal sha256 与当前 reveal 文件不一致——旧进度牌已失效，"
+                          "用当前 reveal 重出图卡与进度牌" % where]
+    if badges["holds"]["sha256"] != reveal["identity"]["holds_sha256"]:
+        return None, [], ["%s: progress_badges 的 holds 身份与 reveal 不一致——旧进度牌已失效" % where]
     problems += mismatch_errors(reveal, badges, where)
     if problems:
         return None, [], problems
@@ -710,6 +742,37 @@ def hud_progress(collection, entries, project):
     """
     media_of = {entry[0]["id"]: entry[0]["media"] for entry in entries}
     return check_routes(collection, "progress", route_progress, media_of, project)
+
+
+def card_progress_errors(collection, cards, hud):
+    """A route card and its badges must be two views of the same current reveal v2."""
+    problems = []
+    for index, route in enumerate(collection["routes"]):
+        route_id = route["id"]
+        if route_id not in cards or route_id not in hud:
+            continue
+        where = "routes[%d] (%s).card" % (index, route_id)
+        if "manifest" not in cards[route_id]:
+            problems.append("%s: 与 hud.progress 同用时必须引用 route_card.json（card.manifest），"
+                            "不能只吃一张孤立 PNG" % where)
+            continue
+        manifest = cards[route_id]["manifest"]
+        progress = hud[route_id]
+        badges = progress["badges"]
+        if (manifest["reveal"] != badges["reveal"] or
+                manifest["reveal"]["sha256"] != sha256_file(progress["reveal_path"])):
+            problems.append("%s: 图卡与进度牌的 reveal 身份不一致或已失效——用当前 reveal 重出两者" % where)
+        if manifest["holds"] != badges["holds"]:
+            problems.append("%s: 图卡与进度牌的 holds 身份不一致——旧图卡已失效" % where)
+        if manifest["media"] != badges["media"]:
+            problems.append("%s: 图卡与进度牌的媒体身份不一致——用同一份媒体描述重出两者" % where)
+        if manifest["source_frame"] != badges["source_frame"]:
+            problems.append("%s: 图卡与进度牌的空墙帧身份不一致——用 holds 的同一分析帧重出两者" % where)
+        fields = lambda event: (event["order"], event["hold_id"], event["phase_id"])
+        if ([fields(event) for event in manifest["events"]] !=
+                [fields(event) for event in progress["reveal"]["events"]]):
+            problems.append("%s: 图卡与 reveal 的事件顺序不一致——旧图卡已失效" % where)
+    return problems
 
 
 # ---------------------------------------------------------------- 箭头 / 力量流动标注
@@ -1762,6 +1825,9 @@ def main(argv=None):
         entries, derived = source_plan(collection, records, project)
         cards = route_cards(collection, project)
         hud = hud_progress(collection, entries, project)
+        problems = card_progress_errors(collection, cards, hud)
+        if problems:
+            raise ListError("\n".join(problems))
         colours, colour_notes = route_colours(hud)
         problems = colour_errors(collection, colours)
         if problems:

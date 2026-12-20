@@ -29,3 +29,5 @@ contour 缺失或 `outline_source=bbox` 时回退旧几何。腕/踝只是测量
 - 未超过速度门槛：保留原结果。
 
 先移动后稳定、且超过短段窗口的接触不因前几帧速度被整段切掉。自动阶段的 `unknown` 不被桥接，也不在运动复核中变成 `off`；唯一的人工覆盖例外见 `references/labels.md`。
+
+同点短 off 间隙的桥接写 `on/bridge`，保留原始距离并明确区别于直接 `on/grip`。legacy 仍按原状态消费；reveal v2 的唯一帧计数、连续确认与短接触候选都排除 bridge，不让推断帧暗中补足证据门。

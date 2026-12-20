@@ -13,7 +13,9 @@ holds.json, frame by frame. The tri-state, the only definition of it:
                         and not moving too fast (or latched stationary: support);
                         a latched tip reaches up to enter_still - a hand hanging
                         from a hold has its palm on it, its wrist below the box
-          ground       a foot below every usable hold, or off every hold while the
+  bridge     a short off gap explicitly filled between two contacts on one hold;
+                        retained for legacy but not direct reveal v2 evidence
+  ground       a foot below every usable hold, or off every hold while the
                         pose skill does not count the climber as climbing
           dwell        a foot parked off every hold for a while (inferred foothold)
   off      away         a localised tip out of reach of every usable hold
@@ -69,7 +71,7 @@ def unknown(reason):
 
 
 def is_grip(evidence):
-    return evidence["status"] == "on" and evidence["reason"] == "grip"
+    return evidence["status"] == "on" and evidence["reason"] in ("grip", "bridge")
 
 
 def nearest_hold(xy, usable):
@@ -171,7 +173,7 @@ def bridge(evidence, pos, usable, max_gap=BRIDGE_FRAMES):
                 for m in range(last + 1, i):
                     if evidence[m][limb]["status"] == "off":
                         near_id, distance = nearest_hold(pos[limb][m], usable)
-                        evidence[m][limb] = {"status": "on", "reason": "grip", "hold_id": e["hold_id"],
+                        evidence[m][limb] = {"status": "on", "reason": "bridge", "hold_id": e["hold_id"],
                                              "nearest_hold_id": near_id, "edge_d": round(distance, 1)}
             last = i
 

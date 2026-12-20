@@ -1,0 +1,30 @@
+{
+  "schema": "climbing_contact_reviews_v1",
+  "media": {
+    "path": "assets/s13.mp4",
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "duration": 1.0,
+    "width": 400,
+    "height": 600,
+    "fps": 10.0
+  },
+  "identity": {
+    "contacts_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "phases_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+  },
+  "reviews": [
+    {
+      "candidate_id": "climb:2:lf:0-1",
+      "evidence_frames": [
+        {"i": 0, "t": 0.0, "path": "work/review/short-0.png", "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"},
+        {"i": 1, "t": 0.1, "path": "work/review/short-1.png", "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"}
+      ],
+      "agent_review": {
+        "status": "approved",
+        "reviewer": "agent:test",
+        "reviewed_at": "2026-12-20T00:00:00Z",
+        "note": "清晰的短 Dyno 接触；这是智能体复核，不是人工接触真值"
+      }
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "schema": "climbing_reveal_v2",
+  "selection": {"by": "color", "value": "黑"},
+  "clusters": [{"id": 2, "name": "黑 black", "n_holds": 1}],
+  "source": {"holds": "holds/holds.json", "contacts": "holds/contacts.jsonl"},
+  "image_size": [2160, 3840],
+  "params": {"min_frames": 4},
+  "counts": {"candidates": 1, "contacted": 1, "reveal": 1},
+  "reveal_hold_ids": [16],
+  "events": [],
+  "unconfirmed_hold_ids": [],
+  "contacted_other_color": []
+}

@@ -238,8 +238,8 @@ def write_card(path: Path, size=(1080, 1920), colour=(31, 31, 31)) -> Path:
 BLACK_HEX = "#2e2e34"
 
 
-def write_reveal(path: Path, events, clusters=None, image_size=(2160, 3840)) -> dict:
-    """climbing-grip-contact 的 reveal.json（climbing_reveal_v1）。
+def write_reveal(path: Path, events, clusters=None, image_size=(2160, 3840), media=None) -> dict:
+    """climbing-grip-contact 的 reveal.json（climbing_reveal_v2）。
 
     events 是 (hold_id, t, t_end[, color_hex])，按首次接触给、order 从 1 起；
     clusters 默认一个黑簇。坐标随意给（合集不读坐标，只读 order、hold_id、t、color_hex）。
@@ -248,15 +248,34 @@ def write_reveal(path: Path, events, clusters=None, image_size=(2160, 3840)) -> 
     for order, (hold_id, t, t_end, *colour) in enumerate(events, 1):
         items.append({
             "order": order, "hold_id": hold_id, "t": t, "t_end": t_end,
-            "limbs": ["lh"], "n_frames": 12, "x": 100.0 * order, "y": 200.0 * order,
+            "confirmed_t": min(t + 0.1, t_end), "confirmation": {"method": "automatic", "limb": "lh"},
+            "phase_id": "climb", "limbs": ["lh"], "n_frames": 12,
+            "x": 100.0 * order, "y": 200.0 * order,
             "bbox": [90.0 * order, 190.0 * order, 110.0 * order, 210.0 * order],
             "color_hex": colour[0] if colour else BLACK_HEX})
+    path = Path(path)
+    root = path.parent.parent
+    holds_path = path.parent / "holds.json"
+    if not holds_path.exists():
+        write_json(holds_path, {"source": {"image_sha256": "0" * 64}})
+    if media is None:
+        media_path = root / "assets" / "route-boulder.mp4"
+        media = dict(BOULDER_MEDIA, path=str(media_path), sha256=sha256_file(media_path))
+    else:
+        media = dict(media)
+    interval = {"id": "climb", "kind": "climbing", "t0": 0.0, "t1": media["duration"],
+                "source": "reviewed-evidence-frames",
+                "evidence_frames": [{"i": 0, "t": 0.0, "path": "work/review/climb.png",
+                                     "sha256": "e" * 64}],
+                "agent_review": {"status": "approved", "reviewer": "agent:test",
+                                 "reviewed_at": "2026-12-20T00:00:00Z", "note": "reviewed interval"}}
     doc = {
-        "schema": "climbing_reveal_v1",
+        "schema": "climbing_reveal_v2",
         "selection": {"by": "color", "value": "黑"},
         "clusters": clusters if clusters is not None else [
             {"id": 2, "name": "黑 black", "n_holds": len(events)}],
-        "source": {"holds": "holds/holds.json", "contacts": "holds/contacts.jsonl"},
+        "source": {"holds": "holds/holds.json", "contacts": "holds/contacts.jsonl",
+                   "phases": "holds/phases.json"},
         "image_size": list(image_size),
         "params": {"min_frames": 4},
         "counts": {"candidates": len(events), "contacted": len(events),
@@ -264,12 +283,18 @@ def write_reveal(path: Path, events, clusters=None, image_size=(2160, 3840)) -> 
         "reveal_hold_ids": sorted(hold_id for hold_id, *_ in events),
         "events": items,
         "unconfirmed_hold_ids": [],
-        "contacted_other_color": []}
-    write_json(Path(path), doc)
+        "contacted_other_color": [],
+        "contact_review_candidates": [],
+        "media": media,
+        "identity": {"media_sha256": media["sha256"], "holds_sha256": sha256_file(holds_path),
+                     "contacts_sha256": "c" * 64, "phases_sha256": "d" * 64},
+        "phase_scope": {"interval_ids": ["climb"], "intervals": [interval]}}
+    write_json(path, doc)
     return doc
 
 
-def write_badges(root: Path, events, media: dict, reserved_top=110, folder="hud/badges") -> dict:
+def write_badges(root: Path, events, media: dict, reserved_top=110, folder="hud/badges",
+                 reveal_path=None) -> dict:
     """climbing-explain-render 的 progress_badges.json（climbing_progress_badges_v1）。
 
     events 是 (hold_id, t, t_end[, color_hex])，与 reveal 同序同长（多出来的颜色元素不看）；window = [t_i, t_{i+1})，
@@ -289,14 +314,46 @@ def write_badges(root: Path, events, media: dict, reserved_top=110, folder="hud/
         data = buffer.getvalue()
         path = folder / ("badge_%02d_%s.png" % (order, sha256_bytes(data)[:8]))
         path.write_bytes(data)
-        items.append({"order": order, "hold_id": hold_id, "t": t, "t_end": t_end,
+        items.append({"order": order, "hold_id": hold_id, "phase_id": "climb", "t": t, "t_end": t_end,
                       "window": [t, end], "badge": badge,
                       "image": {"path": str(path), "sha256": sha256_bytes(data),
                                 "width": 1080, "height": 1920}})
+    reveal_path = Path(reveal_path) if reveal_path is not None else Path(root) / "holds" / "reveal.json"
+    holds_path = Path(root) / "holds" / "holds.json"
     doc = {
-        "schema": "climbing_progress_badges_v1", "media": dict(media),
+        "schema": "climbing_progress_badges_v1",
+        "source_frame": {"path": str(Path(root) / "work" / "frames" / "frame.png"),
+                         "sha256": "0" * 64, "width": media["width"], "height": media["height"]},
+        "reveal": {"path": str(reveal_path), "sha256": sha256_file(reveal_path)},
+        "holds": {"path": str(holds_path), "sha256": sha256_file(holds_path)},
+        "media": dict(media),
         "reserved_top": reserved_top, "events": items}
     write_json(folder / "progress_badges.json", doc)
+    return doc
+
+
+def write_route_card_manifest(root: Path, events, media: dict, reveal_path: Path,
+                              image="draft/cards/card_black-v3.png",
+                              manifest="draft/cards/route_card.json") -> dict:
+    """A route_card.json matching write_reveal/write_badges, plus its full-canvas PNG."""
+    root = Path(root)
+    reveal_path = Path(reveal_path)
+    card_path = write_card(root / image)
+    holds_path = reveal_path.parent / "holds.json"
+    entries = []
+    for order, (hold_id, _t, _t_end, *_colour) in enumerate(events, 1):
+        entries.append({"order": order, "hold_id": hold_id, "phase_id": "climb",
+                        "bbox": [100 * order, 200 * order, 140 * order, 240 * order],
+                        "badge": [146 * order, 200 * order, 180 * order, 222 * order]})
+    doc = {
+        "schema": "climbing_route_card_v1",
+        "card": {"path": str(card_path), "sha256": sha256_file(card_path), "width": 1080, "height": 1920},
+        "source_frame": {"path": str(root / "work" / "frames" / "frame.png"),
+                         "sha256": "0" * 64, "width": media["width"], "height": media["height"]},
+        "reveal": {"path": str(reveal_path), "sha256": sha256_file(reveal_path)},
+        "holds": {"path": str(holds_path), "sha256": sha256_file(holds_path)},
+        "media": dict(media), "events": entries, "reserved_top": 110, "holds_in_reserved": []}
+    write_json(root / manifest, doc)
     return doc
 
 

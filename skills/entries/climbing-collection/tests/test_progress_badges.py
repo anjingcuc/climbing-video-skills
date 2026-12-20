@@ -15,7 +15,8 @@ from PIL import Image
 
 from support import (BLACK_HEX, DIFFICULTY_MEDIA, FIXTURES, GOLDEN_SINGLE, bar_mid_row, make_project,
                      normalized_plan_text, read_json, run_cli, schema, sha256_file, single_route_list,
-                     validate, write_badges, write_card, write_json, write_reveal, write_words)
+                     validate, write_badges, write_card, write_json, write_reveal,
+                     write_route_card_manifest, write_words)
 
 
 GOLDEN_FIXTURE = r"""{
@@ -260,9 +261,9 @@ class ProgressProductTests(ProgressProject):
                           "climbing-explain-render", "progress-badges")
 
     def test_products_are_checked_against_their_producer_contracts(self):
-        write_json(self.root / self.REVEAL, {"schema": "climbing_reveal_v1", "events": []})
+        write_json(self.root / self.REVEAL, {"schema": "climbing_reveal_v2", "events": []})
         self.assert_refused(
-            "routes[0] (black-v3).hud.progress: reveal holds/reveal.json 不符合 climbing_reveal_v1",
+            "routes[0] (black-v3).hud.progress: reveal holds/reveal.json 不符合 climbing_reveal_v2",
             "schema: $：'clusters' is a required property")
         write_reveal(self.root / self.REVEAL, self.EVENTS)
         del self.badges["events"][0]["window"]
@@ -271,6 +272,16 @@ class ProgressProductTests(ProgressProject):
             "routes[0] (black-v3).hud.progress: progress_badges hud/badges/progress_badges.json"
             " 不符合 climbing_progress_badges_v1",
             "schema: $.events[0]：'window' is a required property")
+
+    def test_legacy_reveal_cannot_supply_new_progress_badges(self):
+        self.reveal["schema"] = "climbing_reveal_v1"
+        self.reveal["source"].pop("phases")
+        for key in ("media", "identity", "phase_scope"):
+            self.reveal.pop(key)
+        for event in self.reveal["events"]:
+            event.pop("phase_id")
+        write_json(self.root / self.REVEAL, self.reveal)
+        self.assert_refused("legacy climbing_reveal_v1", "climbing_reveal_v2")
 
     def test_badges_must_match_the_reveal_event_by_event(self):
         self.badges["events"][1]["hold_id"] = 7
@@ -282,6 +293,47 @@ class ProgressProductTests(ProgressProject):
         self.rewrite_badges()
         self.assert_refused("progress_badges 与 reveal 对不上", "events 有 2 个，reveal 有 3 个")
 
+    def test_card_manifest_shares_the_reveal_identity_and_sequence_or_is_stale(self):
+        image = "draft/cards/card_black-v3.png"
+        manifest = "draft/cards/route_card.json"
+        self.card = write_route_card_manifest(self.root, self.EVENTS, self.media, self.root / self.REVEAL)
+        collection = self.hud_list(card={"image": image, "manifest": manifest})
+        self.build_ok(collection)
+
+        self.card["reveal"]["sha256"] = "0" * 64
+        write_json(self.root / manifest, self.card)
+        result = self.build(collection)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("图卡", result.stdout)
+        self.assertIn("reveal", result.stdout)
+        self.assertIn("失效", result.stdout)
+
+        self.card = write_route_card_manifest(self.root, self.EVENTS, self.media, self.root / self.REVEAL)
+        self.card["events"][0]["order"] = 9
+        write_json(self.root / manifest, self.card)
+        result = self.build(collection)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("图卡", result.stdout)
+        self.assertIn("顺序", result.stdout)
+
+    def test_changing_the_reveal_set_invalidates_old_badges_then_the_old_card(self):
+        image = "draft/cards/card_black-v3.png"
+        manifest = "draft/cards/route_card.json"
+        write_route_card_manifest(self.root, self.EVENTS, self.media, self.root / self.REVEAL)
+        collection = self.hud_list(card={"image": image, "manifest": manifest})
+        self.build_ok(collection)
+
+        write_reveal(self.root / self.REVEAL, self.EVENTS[:2])
+        result = self.build(collection)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("旧进度牌已失效", result.stdout)
+
+        self.badges = write_badges(self.root, self.EVENTS[:2], self.media)
+        result = self.build(collection)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("图卡", result.stdout)
+        self.assertIn("失效", result.stdout)
+
     def test_badges_media_must_match_the_route_source_size(self):
         self.badges = write_badges(self.root, self.EVENTS, dict(self.media, width=1080, height=1920))
         self.assert_refused("routes[0] (black-v3).hud.progress: progress_badges 的 media 是 1080×1920",
@@ -289,6 +341,8 @@ class ProgressProductTests(ProgressProject):
         # 尺寸对、但 reveal 的 image_size 是别的画幅：坐标系不一致，也不收
         self.badges = write_badges(self.root, self.EVENTS, self.media)
         write_reveal(self.root / self.REVEAL, self.EVENTS, image_size=(3840, 2160))
+        self.badges["reveal"]["sha256"] = sha256_file(self.root / self.REVEAL)
+        self.rewrite_badges()
         self.assert_refused("reveal 的 image_size 是 3840×2160", "2160×3840")
 
     def test_badge_images_must_be_full_canvas_pngs_matching_their_record(self):
@@ -326,7 +380,8 @@ class ProgressProductTests(ProgressProject):
         # 白 5.10c 的图层集补齐后只剩对不上的：清单不合规，退出码 1
         write_badges(self.root, [(5, 4.0, 5.0)],
                      dict(DIFFICULTY_MEDIA, path=str(self.root / "assets" / "route-difficulty.mp4"),
-                          sha256="b" * 64, width=1080, height=1920), folder="hud/white")
+                          sha256="b" * 64, width=1080, height=1920), folder="hud/white",
+                     reveal_path=self.root / "holds" / "reveal-white.json")
         result = self.build(collection)
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("routes[0] (black-v3).hud.progress: progress_badges 的 media 是 1080×1920", result.stdout)
@@ -496,7 +551,9 @@ class ProgressSegmentTests(ProgressProject):
         """--cards：图卡仍是章首一段，子段跟在后面；进度条四层照旧按线路章铺设、分宽与没有子段时
         一字不差（子段不改变分宽口径），进度牌一轨排在最底下。"""
         write_card(self.root / "draft" / "cards" / "card_black-v3.png")
-        with_hud = self.add_white_route(self.hud_list(card={"image": "draft/cards/card_black-v3.png"}))
+        write_route_card_manifest(self.root, self.EVENTS, self.media, self.root / self.REVEAL)
+        with_hud = self.add_white_route(self.hud_list(card={
+            "image": "draft/cards/card_black-v3.png", "manifest": "draft/cards/route_card.json"}))
         without = copy.deepcopy(with_hud)
         del without["routes"][0]["hud"]
         _, plain = self.build_ok(without, "--cards")
