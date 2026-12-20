@@ -60,6 +60,11 @@ def image_description(path, data, size):
             "width": int(size[0]), "height": int(size[1])}
 
 
+def input_description(path):
+    path = Path(path)
+    return {"path": str(path.resolve()), "sha256": readline.sha256_file(path)}
+
+
 def size_of(image):
     """(width, height) of a decoded frame."""
     return (int(image.shape[1]), int(image.shape[0]))
@@ -107,6 +112,11 @@ def load_inputs(args):
     media = readline.load_json(args.media)
     holds = readline.load_json(args.holds)
     reveal = readline.load_json(args.reveal)
+    if reveal.get("schema") == "climbing_reveal_v1":
+        raise ValueError("legacy climbing_reveal_v1 只能作为旧证据保留，不能生成新图卡或进度牌；"
+                         "请用已复核真实攀爬区间生成 climbing_reveal_v2")
+    if reveal.get("schema") != "climbing_reveal_v2":
+        raise ValueError("reveal 不是 climbing_reveal_v2")
     readline.validate_contract(media, "climbing-media-prep", "media_description.schema.json", "媒体描述")
     readline.validate_contract(holds, "climbing-grip-contact", "holds.schema.json", "holds")
     readline.validate_contract(reveal, "climbing-grip-contact", "reveal.schema.json", "reveal")
@@ -115,6 +125,10 @@ def load_inputs(args):
     # every event sits in it and order runs 1..n by first contact.
     _, hold_map, events = readline.validate_reveal(
         holds, reveal, media, 0.0, float(media["duration"]), CANVAS[0])
+    if reveal["media"] != media or reveal["identity"]["media_sha256"] != media["sha256"]:
+        raise ValueError("reveal 的媒体身份与输入媒体描述不一致：用同一份媒体描述重出 reveal、图卡与进度牌")
+    if reveal["identity"]["holds_sha256"] != readline.sha256_file(args.holds):
+        raise ValueError("reveal 的 holds_sha256 与当前 holds.json 不一致：旧 reveal 已失效")
     frame = read_png(args.frame)
     frame_size = size_of(frame)
     media_size = (int(media["width"]), int(media["height"]))
@@ -192,8 +206,11 @@ def route_card(args):
         "schema": ROUTE_CARD_SCHEMA,
         "card": image_description(args.out_dir / name, data, CANVAS),
         "source_frame": image_description(args.frame, frame_bytes, size_of(frame)),
+        "reveal": input_description(args.reveal),
+        "holds": input_description(args.holds),
         "media": media,
         "events": [{"order": int(row["event"]["order"]), "hold_id": int(row["event"]["hold_id"]),
+                    "phase_id": row["event"]["phase_id"],
                     "bbox": row["bbox"], "badge": row["badge"]} for row in rows],
         "reserved_top": reserved_top,
         "holds_in_reserved": holds_in_reserved(rows, reserved_top),
@@ -221,7 +238,7 @@ def badge_overlay(row):
 
 def progress_badges(args):
     """One transparent badge per reveal event; window i = [t_i, t_{i+1}), the last to the end."""
-    media, hold_map, events, frame, _ = load_inputs(args)
+    media, hold_map, events, frame, frame_bytes = load_inputs(args)
     reserved_top = args.reserved_top
     rows = canvas_rows(hold_map, events, size_of(frame), reserved_top)
     duration = float(media["duration"])
@@ -234,12 +251,16 @@ def progress_badges(args):
         images.append((name, data))
         entries.append({
             "order": int(row["event"]["order"]), "hold_id": int(row["event"]["hold_id"]),
+            "phase_id": row["event"]["phase_id"],
             "t": start, "t_end": float(row["event"]["t_end"]),
             "window": [start, end], "badge": row["badge"],
             "image": image_description(args.out_dir / name, data, CANVAS),
         })
     manifest = {
         "schema": PROGRESS_BADGES_SCHEMA,
+        "source_frame": image_description(args.frame, frame_bytes, size_of(frame)),
+        "reveal": input_description(args.reveal),
+        "holds": input_description(args.holds),
         "media": media, "reserved_top": reserved_top, "events": entries,
     }
     readline.validate_contract(manifest, "climbing-explain-render", "progress_badges.schema.json",
@@ -254,7 +275,7 @@ def build_parser():
     commands = parser.add_subparsers(dest="command", required=True)
     shared = argparse.ArgumentParser(add_help=False)
     shared.add_argument("--holds", required=True, type=Path, help="climbing_holds_v1")
-    shared.add_argument("--reveal", required=True, type=Path, help="climbing_reveal_v1")
+    shared.add_argument("--reveal", required=True, type=Path, help="climbing_reveal_v2")
     shared.add_argument("--frame", required=True, type=Path,
                         help="holds.json 的空墙帧 PNG（media-prep frames 不带 --max-side）")
     shared.add_argument("--media", required=True, type=Path, help="climbing-media-prep 六字段媒体描述")
