@@ -1,6 +1,6 @@
 # 已复核真实攀爬段驱动 reveal v2
 
-**状态：初稿（#43 最小闭环；#44 多遍候选与参考遍；#45 有效接触确认）。**
+**状态：初稿（#43 最小闭环；#44 多遍候选与参考遍；#45 有效接触确认；#46 补点与归属复核）。**
 
 全片 contacts 同时记录读线、真实攀爬、终端下降与离墙证据。旧 reveal 直接累计全片 `on`，使读线遮挡和终端下降接触进入线路图卡与接触进度牌。若只在渲染器里删牌，图卡、HUD 与后续复核仍会各说一套。
 
@@ -17,10 +17,13 @@
 - **身份随产物传播**：v2 记录媒体描述、阶段快照以及 media/holds/contacts/phases 的 SHA-256；使用短接触复核时同时记录 contact_reviews 路径与哈希。事件记录 `phase_id`。任一输入变化后必须重算，旧结果不得借原路径继续消费。生成与 check 共用唯一帧、连续run、候选复核和排序口径。
 - **图卡与进度牌是同一 reveal 的两个视图**：两类清单都记录 reveal、holds、空墙帧与媒体身份，并逐事件镜像 `order/hold_id/phase_id`。合集在图卡与进度牌同用时引用 `route_card.json`，三方同序同身份才可装配。
 - **legacy 只能审阅**：无 `--phases` 的 v1 行为保留给旧项目与既有真实叠加路径；v1 不得生成新线路图卡、接触进度牌或合集 HUD。证据不足时该线路降级，不回退到全片 v1。
+- **#46 候选不改三态**：参考遍内稳定无匹配腕踝、contour/motion/pass-through 可疑接触、支撑锁存到可疑邻点及普通匹配run都进入带逐帧证据的队列；keypoint/no-pose unknown 不升级，终端下降不产候选。
+- **正式补点仍由 GRIP 完成**：approved `route=in` 的新点必须有独立确认 center+bbox，经 `edit --add` 得到唯一可用像素轮廓和稳定 id；复核框或观测腕踝不能冒充掩码。随后重跑 contacts 与 reveal。既有 id 可经复核归属本线，approved `route=out` 只排除该候选的帧/肢/旧 id 证据。
+- **补点身份进入同批校验**：apply report 绑定 candidates/reviews/holds/phases 和原 contacts；reveal 记录 report 哈希，事件与图卡/进度牌共同镜像 contact_source、hold_source、geometry_type。合集同时核对这些字段，篡改或输入变化即失效。
 
-## 明确不在 #43–#45 内
+## 仍归后续票据
 
-- 补充接触点、几何来源等级与颜色簇之外的复核归属归 #46；本版不创建岩点，也不扩大 R/E 权限。
+- #47 的确认区域/确认中心弱显示与完整几何分级未实现；本票只接受既有 pixels/bbox 路径，新补点必须有 pixels。无确认中心拒绝正式高亮。#48 的合集媒体 SHA 完整门与 #49 的真实 GPU/批量重算也不在本票。
 
 ## 后果
 
@@ -29,3 +32,4 @@
 - 同帧多肢、交错肢体、离散/桥接误触、短 Dyno 复核、unknown 断run、`t/confirmed_t/order` 和篡改 check 都有公开 CLI 回归；这些是合成契约证据，不是实片准确率结果。
 - 旧图卡或进度牌不能仅因 PNG 仍存在就视为有效；当前 reveal 的文件哈希、事件集合或顺序变化都会使合集校验失败。
 - 读线展示事件继续只描述展示时刻，不回写首次有效接触（ADR 0006）；R/E 权限边界不变（ADR 0004）。
+- hold-map 的检测、配准、建图与瓦片复核实现没有复制或修改；本闭环只消费其既有 holds/motion 公开契约。多帧无遮挡补点仍走 hold-map 自己的 review apply，不能把其旧式 reveal --t0/--t1 说明覆盖为 phases/reference v2。
