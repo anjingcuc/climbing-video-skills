@@ -2,7 +2,8 @@
 
     python scripts/run.py check holds    holds.json      [--max-unusable 0.9]
     python scripts/run.py check contacts contacts.jsonl   [--holds holds.json --min-pose 0.5]
-    python scripts/run.py check reveal   reveal.json      [--holds holds.json --contacts contacts.jsonl --phases phases.json]
+    python scripts/run.py check reveal   reveal.json      [--holds holds.json --contacts contacts.jsonl
+                                                          --phases phases.json --contact-reviews reviews.json]
 
 Structure is the job of the schemas in contracts/. These checks own what a
 schema cannot express across records - totals that agree with the entries, ids
@@ -41,6 +42,7 @@ def main(argv=None):
     reveal.add_argument("--holds", help="holds.json：核对 reveal 集正好是颜色候选 ∩ 接触确认")
     reveal.add_argument("--contacts", help="contacts.jsonl：核对每个事件的接触时刻与帧数")
     reveal.add_argument("--phases", help="climbing_climb_phases_v1：v2 必需，与 contacts 使用同一真实攀爬范围")
+    reveal.add_argument("--contact-reviews", help="climbing_contact_reviews_v1：v2 使用短接触复核时必需")
     args = parser.parse_args(argv)
     try:
         if args.product == "holds":
@@ -64,18 +66,28 @@ def main(argv=None):
             records = common.read_jsonl(args.contacts) if args.contacts else ([], None)
             meta, frames = (records[0], records[1:]) if args.contacts else (None, None)
             phases_doc = common.read_json(args.phases) if args.phases else None
+            reviews_doc = common.read_json(args.contact_reviews) if args.contact_reviews else None
             if doc.get("schema") == common.REVEAL_SCHEMA:
                 missing = [flag for flag, value in (("--holds", args.holds), ("--contacts", args.contacts),
-                                                    ("--phases", args.phases)) if not value]
+                                                     ("--phases", args.phases)) if not value]
+                has_review_source = "contact_reviews" in doc.get("source", {})
+                if has_review_source and not args.contact_reviews:
+                    missing.append("--contact-reviews")
                 if missing:
                     raise common.InputError("reveal v2 check needs " + ", ".join(missing) +
                                             ": recompute every event from the same inputs and reviewed scope")
+                if args.contact_reviews and not has_review_source:
+                    raise common.InputError("reveal v2 does not declare --contact-reviews in source/identity")
             if doc.get("schema") == common.LEGACY_REVEAL_SCHEMA and phases_doc is not None:
                 raise common.InputError("legacy climbing_reveal_v1 has no phase scope; leave --phases off")
-            errs = validate_reveal(doc, holds_doc, meta, frames, phases_doc)
+            if doc.get("schema") == common.LEGACY_REVEAL_SCHEMA and reviews_doc is not None:
+                raise common.InputError("legacy climbing_reveal_v1 has no short-contact review; leave --contact-reviews off")
+            if reviews_doc is not None:
+                grip_reveal.validate_contact_review_identity(reviews_doc, args.contacts, args.phases)
+            errs = validate_reveal(doc, holds_doc, meta, frames, phases_doc, reviews_doc)
             if doc.get("schema") == common.REVEAL_SCHEMA:
                 for key, path in (("holds_sha256", args.holds), ("contacts_sha256", args.contacts),
-                                  ("phases_sha256", args.phases)):
+                                  ("phases_sha256", args.phases), ("contact_reviews_sha256", args.contact_reviews)):
                     if path and doc["identity"][key] != common.sha256_file(path):
                         errs.append(f"reveal: identity.{key} does not match the current input bytes")
             label = "reveal"
@@ -199,7 +211,7 @@ def validate_contacts(meta, frames, holds_doc=None, min_pose=0.5):
     return errs
 
 
-def validate_reveal(doc, holds_doc=None, meta=None, frames=None, phases_doc=None):
+def validate_reveal(doc, holds_doc=None, meta=None, frames=None, phases_doc=None, contact_reviews_doc=None):
     """On its own: the set and the events name the same holds, in order, counts
     agree. With holds.json: every revealed hold is a colour candidate and every
     candidate is revealed or listed as unconfirmed. With contacts.jsonl: the
@@ -281,8 +293,16 @@ def validate_reveal(doc, holds_doc=None, meta=None, frames=None, phases_doc=None
                                 f"holds.json says {hold[field]!r}")
     if meta is not None and frames is not None:
         eligible = grip_reveal.qualified_frames(frames, intervals) if intervals is not None else frames
-        hits = grip_reveal.contact_hits(eligible)
+        hits = grip_reveal.contact_hits(eligible, unique_frames=intervals is not None)
         min_frames = doc["params"]["min_frames"]
+        automatic = {hid: grip_reveal.automatic_confirmation(hit, min_frames) for hid, hit in hits.items()} \
+            if intervals is not None else {}
+        review_candidates, reviewed = ([], {})
+        if intervals is not None:
+            review_candidates = grip_reveal.short_contact_candidates(hits, automatic, intervals[0]["id"])
+            review_candidates, reviewed = grip_reveal.apply_contact_reviews(contact_reviews_doc, review_candidates, phases_doc)
+            if doc.get("contact_review_candidates") != review_candidates:
+                errs.append("reveal: contact_review_candidates do not match the current contacts and agent reviews")
         for k, e in enumerate(events, 1):
             hit = hits.get(e["hold_id"])
             if hit is None:
@@ -296,10 +316,31 @@ def validate_reveal(doc, holds_doc=None, meta=None, frames=None, phases_doc=None
                 errs.append(f"reveal: event for hold {e['hold_id']} counts {e['n_frames']} frames, contacts have {hit['n']}")
             if [c for c in common.LIMBS if c in hit["limbs"]] != e["limbs"]:
                 errs.append(f"reveal: event for hold {e['hold_id']} names limbs {e['limbs']}, contacts say {sorted(hit['limbs'])}")
-        confirmed = {hid for hid, hit in hits.items() if hit["n"] >= min_frames}
+            if intervals is not None:
+                confirmation = automatic.get(e["hold_id"])
+                if confirmation is not None:
+                    expected_time = confirmation["confirmed_t"]
+                    expected_method = {"method": "automatic", "limb": confirmation["limb"]}
+                elif e["hold_id"] in reviewed:
+                    expected_time = reviewed[e["hold_id"]]["confirmed_t"]
+                    expected_method = {"method": "agent_review",
+                                       "candidate_id": reviewed[e["hold_id"]]["candidate_id"]}
+                else:
+                    errs.append(f"reveal: event for hold {e['hold_id']} has no automatic or approved short-contact confirmation")
+                    continue
+                if "confirmed_t" not in e:
+                    errs.append(f"reveal: event for hold {e['hold_id']} has no confirmed_t")
+                elif abs(expected_time - e["confirmed_t"]) > 1e-6:
+                    errs.append(f"reveal: event for hold {e['hold_id']} confirms at {e['confirmed_t']}, "
+                                f"but its confirmation completes at {expected_time}")
+                if e.get("confirmation") != expected_method:
+                    errs.append(f"reveal: event for hold {e['hold_id']} has confirmation {e.get('confirmation')}, "
+                                f"expected {expected_method}")
+        confirmed = (({hid for hid, confirmation in automatic.items() if confirmation is not None} | set(reviewed))
+                     if intervals is not None else {hid for hid, hit in hits.items() if hit["n"] >= min_frames})
         for hid in doc["unconfirmed_hold_ids"]:
             if hid in confirmed:
-                errs.append(f"reveal: unconfirmed hold {hid} has {hits[hid]['n']} contact frames >= min_frames {min_frames}: "
+                errs.append(f"reveal: unconfirmed hold {hid} has automatic or approved short-contact confirmation: "
                             "it should be revealed")
         if candidates is not None:
             expected = sorted(candidates & confirmed)
@@ -307,5 +348,5 @@ def validate_reveal(doc, holds_doc=None, meta=None, frames=None, phases_doc=None
                 errs.append(f"reveal: reveal_hold_ids {ids} are not colour candidates ∩ contact-confirmed holds ({expected})")
         for touch in doc["contacted_other_color"]:
             if touch["hold_id"] not in confirmed:
-                errs.append(f"reveal: touched hold {touch['hold_id']} has fewer than {min_frames} contact frames in contacts.jsonl")
+                errs.append(f"reveal: touched hold {touch['hold_id']} has no automatic or approved short-contact confirmation")
     return errs

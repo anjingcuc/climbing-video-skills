@@ -29,8 +29,10 @@ GRIP 只负责识点，本技能判接触；叠加渲染归 climbing-explain-ren
    候选区间以 pending 输出，不选择参考遍；智能体看证据后准备 `phase_reviews.json`（逐区间 review + `reference.interval_id/agent_review`），加 `--reviews <项目>/holds/phase_reviews.json` 重跑。低髋但已承重的起步用 weight_start 帧和该肢支撑共同确认，不要求双脚离垫；下降、横移、降重心、无支撑本身都不切段。再跑：
    `python scripts/run.py reveal <项目>/holds/holds.json <项目>/holds/contacts.jsonl -o <项目>/holds/reveal.json --color <线路颜色> --phases <项目>/holds/phases.json`。
    完成判据：phases 只有唯一 `reference.interval_id`，review 与规则排序一致；reveal 退出 0，只重算参考遍内的接触，其它 approved 真实段仅留作复核。没有 `no hold of the line was touched` 警告；全片 contacts 字节与三态不变。未知或证据不足只降级本条，不伪造 reference。spray wall 用 `--color all`。
+   reveal 的 `n_frames` 按唯一视频帧去重，自动确认默认要求同一肢体连续四个直接 `on` 帧；桥接与 unknown 不凑门。事件分开记录 `t`、`confirmed_t`、`confirmation`，order 按 `t`。
+   不足门的连续段写入 `contact_review_candidates`，不会自动纳入。智能体按候选帧复核后写 `climbing_contact_reviews_v1`（绑定 media、contacts/phases 哈希与证据帧），带 `--contact-reviews <项目>/holds/contact_reviews.json` 重跑；批准的短接触以候选末帧为 `confirmed_t`，拒绝或 pending 保持未确认。这不是人工接触真值，不用于自动准确率宣称。
 4. **过门禁**：依次跑 `check holds <holds.json>`、`check contacts <contacts.jsonl> --holds <holds.json>`、`check reveal <reveal.json> --holds <holds.json> --contacts <contacts.jsonl> --phases <phases.json>`。
-   完成判据：三项都打印 OK，contacts/reveal 引用同一批 holds；v2 的 check 与生成使用同一阶段范围和输入身份。
+   完成判据：三项都打印 OK，contacts/reveal 引用同一批 holds；v2 的 check 与生成使用同一阶段范围、确认规则和输入身份。生成时用过 contact reviews，check 也必须传 `--contact-reviews`，并重算候选与确认方式。
 
 ## 契约
 
@@ -41,7 +43,8 @@ GRIP 只负责识点，本技能判接触；叠加渲染归 climbing-explain-ren
 - `contracts/labels.schema.json`：可选 frame × limb × hold 人工真值。
 - `contracts/phase_evidence.schema.json`：阶段候选的媒体、真实证据帧与观察 cues。
 - `contracts/phases.schema.json`：阶段候选/正式区间、逐区间复核、唯一参考遍、稳定排序证据与单条降级。
-- `contracts/reveal.schema.json`：v2 为参考攀爬遍内的颜色候选 ∩ 接触确认，带阶段/参考遍快照与输入身份；v1 只作 legacy。
+- `contracts/contact-reviews.schema.json`：短接触候选的智能体复核；与人工真值 labels 分开。
+- `contracts/reveal.schema.json`：v2 为参考攀爬遍内的颜色候选 ∩ 有效接触确认，带阶段/参考遍快照、确认证据与输入身份；v1 只作 legacy。
 
 退出码：0 成功；1 门禁不过；2 输入错误；3 GRIP 工具失败。
 
@@ -52,13 +55,13 @@ GRIP 只负责识点，本技能判接触；叠加渲染归 climbing-explain-ren
 - 人工排除误检或补区域：在会话跑 `grip edit --session <目录> --remove <id> / --add …`，再重跑识点；`--reanalyse` 才重调 GRIP。
 - 只要接触、不要读线：完成第 2、4 步即交接。
 - 旧 `climbing_reveal_v1` 只供旧项目审阅与既有真实叠加路径；不得生成新图卡或合集进度牌。无 `--phases` 的 reveal 命令保留这一 legacy 兼容，新合集必须显式传 phases。
-- 唯一视频帧、连续四帧、短接触复核与 `confirmed_t` 归后续接触确认票据；phases 的 `--min-frames` 只沿用现有逐肢累计门计算选择指标，不改变 reveal 口径。补点不在 phases 中创建。
+- phases 的 `--min-frames` 只用逐肢累计门计算参考遍选择指标；reveal 的唯一帧、连续确认与短接触复核按上文独立执行，两种口径不混用。补点不在 phases 中创建。
 - GRIP 漏点、调试图导出、颜色簇对应：读 `references/grip-pitfalls.md`。
 
 ## 核对与排错
 
 - 抽看叠加帧：on 的末端确实在点上，off 确实悬空；unknown 可能来自低 conf、contour gap、混合运动或人工保留，不等于离开。
-- reveal v2 连点应符合线路，首末时刻、计数、肢体和 order 只能来自参考遍，不得包含读线、其它尝试或终端下降；多色点或胶带分线用 `--color all`。
+- reveal v2 连点应符合线路，首末时刻、唯一帧数、确认时刻、肢体和 order 只能来自参考遍，不得包含读线、其它尝试或终端下降；多色点或胶带分线用 `--color all`。
 - `GRIP analyze exited …`：看括号内 stderr；`--max-dim 1600` 的旧会话加 `--reanalyse`。
 - 岩点数为 0 或个位数：换岩壁完整且无人的帧。
 - 画面尺寸/帧率不一致：检查姿态与 GRIP 是否来自同一源片。

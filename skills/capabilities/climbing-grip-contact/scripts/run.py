@@ -36,7 +36,7 @@ HELP = """岩点与接触引擎启动器
   holds     一帧岩壁 -> holds.json：GRIP 岩点与颜色候选（--grip-cli 或 CLIMBING_GRIP_CLI）
   contacts  holds.json + biomech.json + pose.jsonl -> contacts.jsonl：遮挡感知逐肢接触三态
   phases    biomech + contacts + 证据帧 -> 阶段候选；经 reviews 选择唯一参考攀爬遍
-  reveal    holds + contacts + 可选 phases -> reveal v2；无 phases 保留全片 legacy v1
+  reveal    holds + contacts + phases + 可选 contact reviews -> reveal v2；无 phases 保留 legacy v1
   check     产物质量门禁：check holds|contacts|reveal <路径>
 
 命令后的参数原样转交；`<命令> --help` 看引擎自己的参数。

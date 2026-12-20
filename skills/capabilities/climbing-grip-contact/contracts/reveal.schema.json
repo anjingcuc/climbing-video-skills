@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:climbing-grip-contact:reveal",
   "title": "reveal",
-  "description": "Legacy v1 preserves the whole-clip contact intersection. Reveal v2 applies the same existing confirmation rule only inside the agent-reviewed reference pass (or the single reviewed interval from the minimal loop), and carries media/input hashes plus phase/reference evidence for route cards and progress badges.",
+  "description": "Legacy v1 preserves whole-clip all-limb accumulation. Reveal v2 scopes unique direct-contact frames and same-limb consecutive/approved-short-contact confirmation to the agent-reviewed reference pass (or the minimal loop's single interval). Events carry t/confirmed_t/confirmation; candidate, reference, phase and input-hash audits support route cards and progress badges.",
   "type": "object",
   "properties": {
     "schema": { "enum": ["climbing_reveal_v1", "climbing_reveal_v2"] },
@@ -21,7 +21,8 @@
       "properties": {
         "holds": { "type": "string", "minLength": 1 },
         "contacts": { "type": "string", "minLength": 1 },
-        "phases": { "type": "string", "minLength": 1 }
+        "phases": { "type": "string", "minLength": 1 },
+        "contact_reviews": { "type": "string", "minLength": 1 }
       },
       "required": [ "holds", "contacts" ],
       "additionalProperties": false
@@ -33,7 +34,7 @@
     "params": {
       "type": "object",
       "properties": {
-        "min_frames": { "description": "Frames of contact (all limbs added up) a hold needs before it counts as climbed on", "type": "integer", "minimum": 1 }
+        "min_frames": { "description": "Legacy v1: all-limb accumulated frames. Reveal v2: consecutive unique direct-contact frames required from one limb for automatic confirmation", "type": "integer", "minimum": 1 }
       },
       "required": [ "min_frames" ],
       "additionalProperties": false
@@ -42,7 +43,7 @@
       "type": "object",
       "properties": {
         "candidates": { "description": "Holds of the selected colour clusters", "type": "integer", "minimum": 0 },
-        "contacted": { "description": "Holds of any colour with at least min_frames contact frames", "type": "integer", "minimum": 0 },
+        "contacted": { "description": "Holds of any colour with automatic or approved short-contact confirmation", "type": "integer", "minimum": 0 },
         "reveal": { "description": "Candidates that were contacted: the length of reveal_hold_ids", "type": "integer", "minimum": 0 }
       },
       "required": [ "candidates", "contacted", "reveal" ],
@@ -73,22 +74,34 @@
     "media": { "$ref": "#/$defs/media" },
     "identity": { "$ref": "#/$defs/identity" },
     "phase_scope": { "$ref": "#/$defs/phaseScope" },
-    "reference": { "$ref": "#/$defs/reference" }
+    "reference": { "$ref": "#/$defs/reference" },
+    "contact_review_candidates": { "type": "array", "items": { "$ref": "#/$defs/contactReviewCandidate" } }
   },
   "required": [ "schema", "selection", "clusters", "source", "image_size", "params", "counts", "reveal_hold_ids", "events", "unconfirmed_hold_ids", "contacted_other_color" ],
   "additionalProperties": false,
   "oneOf": [
     {
       "properties": { "schema": { "const": "climbing_reveal_v1" } },
-      "not": { "anyOf": [ { "required": ["media"] }, { "required": ["identity"] }, { "required": ["phase_scope"] }, { "required": ["reference"] } ] }
+      "source": { "not": { "required": ["contact_reviews"] } },
+      "not": { "anyOf": [ { "required": ["media"] }, { "required": ["identity"] }, { "required": ["phase_scope"] }, { "required": ["reference"] }, { "required": ["contact_review_candidates"] } ] }
     },
     {
       "properties": {
         "schema": { "const": "climbing_reveal_v2" },
         "source": { "required": ["phases"] },
-        "events": { "items": { "required": ["phase_id"] } }
+        "events": { "items": { "required": ["phase_id", "confirmed_t", "confirmation"] } }
       },
-      "required": ["media", "identity", "phase_scope"]
+      "required": ["media", "identity", "phase_scope", "contact_review_candidates"]
+    }
+  ],
+  "allOf": [
+    {
+      "if": { "required": ["source"], "properties": { "source": { "required": ["contact_reviews"] } } },
+      "then": { "properties": { "identity": { "required": ["contact_reviews_sha256"] } } }
+    },
+    {
+      "if": { "required": ["identity"], "properties": { "identity": { "required": ["contact_reviews_sha256"] } } },
+      "then": { "properties": { "source": { "required": ["contact_reviews"] } } }
     }
   ],
   "$defs": {
@@ -113,7 +126,8 @@
         "media_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
         "holds_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
         "contacts_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
-        "phases_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        "phases_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "contact_reviews_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
       }
     },
     "phaseScope": {
@@ -267,9 +281,11 @@
         "order": { "description": "1..n by the time of first contact", "type": "integer", "minimum": 1 },
         "hold_id": { "description": "The GRIP hold id (holds.json)", "type": "integer", "minimum": 0 },
         "t": { "description": "Time in seconds of the first frame in which a limb was on the hold", "type": "number", "minimum": 0 },
+        "confirmed_t": { "description": "Time in seconds when the confirming evidence was complete (v2)", "type": "number", "minimum": 0 },
+        "confirmation": { "description": "Automatic same-limb run or the agent-reviewed short candidate (v2)", "$ref": "#/$defs/confirmation" },
         "t_end": { "description": "Time of the last such frame (the hold may have been left and regained in between)", "type": "number", "minimum": 0 },
         "limbs": { "description": "Every limb that was on the hold at some point", "$ref": "#/$defs/limbs" },
-        "n_frames": { "description": "Frames of contact, all limbs added up", "type": "integer", "minimum": 1 },
+        "n_frames": { "description": "Legacy v1: all limb records added up. Reveal v2: unique direct-contact video frames, counting same-frame limbs once", "type": "integer", "minimum": 1 },
         "x": { "description": "Centroid of the hold in display px (from holds.json)", "type": "number" },
         "y": { "type": "number" },
         "bbox": { "description": "Box of the hold in display px (from holds.json)", "$ref": "#/$defs/bbox" },
@@ -279,6 +295,60 @@
       "required": [ "order", "hold_id", "t", "t_end", "limbs", "n_frames", "x", "y", "bbox", "color_hex" ],
       "additionalProperties": false
     },
+    "contactReviewCandidate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["candidate_id", "hold_id", "phase_id", "limb", "frame_indices", "t", "t_end", "n_frames", "review_status"],
+      "properties": {
+        "candidate_id": { "type": "string", "minLength": 1 },
+        "hold_id": { "type": "integer", "minimum": 0 },
+        "phase_id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$" },
+        "limb": { "enum": ["lh", "rh", "lf", "rf"] },
+        "frame_indices": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "integer", "minimum": 0 } },
+        "t": { "type": "number", "minimum": 0 },
+        "t_end": { "type": "number", "minimum": 0 },
+        "n_frames": { "type": "integer", "minimum": 1 },
+        "review_status": { "enum": ["pending", "approved", "rejected"] },
+        "agent_review": { "$ref": "#/$defs/contactAgentReview" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "review_status": { "enum": ["approved", "rejected"] } }, "required": ["review_status"] },
+          "then": { "required": ["agent_review"] }
+        }
+      ]
+    },
+    "contactAgentReview": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "reviewer", "reviewed_at", "note"],
+      "properties": {
+        "status": { "enum": ["pending", "approved", "rejected"] },
+        "reviewer": { "type": "string", "minLength": 1 },
+        "reviewed_at": { "type": "string", "minLength": 1 },
+        "note": { "type": "string", "minLength": 1 }
+      }
+    },
+    "confirmation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["method"],
+      "properties": {
+        "method": { "enum": ["automatic", "agent_review"] },
+        "limb": { "enum": ["lh", "rh", "lf", "rf"] },
+        "candidate_id": { "type": "string", "minLength": 1 }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "method": { "const": "automatic" } }, "required": ["method"] },
+          "then": { "required": ["limb"], "not": { "required": ["candidate_id"] } }
+        },
+        {
+          "if": { "properties": { "method": { "const": "agent_review" } }, "required": ["method"] },
+          "then": { "required": ["candidate_id"], "not": { "required": ["limb"] } }
+        }
+      ]
+    },
     "touch": {
       "description": "A hold of another colour that was really touched",
       "type": "object",
@@ -286,7 +356,7 @@
         "hold_id": { "type": "integer", "minimum": 0 },
         "cluster": { "description": "The colour cluster the hold belongs to", "type": "integer", "minimum": 0 },
         "limbs": { "$ref": "#/$defs/limbs" },
-        "n_frames": { "description": "Frames of contact, all limbs added up", "type": "integer", "minimum": 1 }
+        "n_frames": { "description": "Legacy v1: all limb records added up. Reveal v2: unique direct-contact video frames", "type": "integer", "minimum": 1 }
       },
       "required": [ "hold_id", "cluster", "limbs", "n_frames" ],
       "additionalProperties": false

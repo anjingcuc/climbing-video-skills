@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:climbing-grip-contact:contacts",
   "title": "contacts",
-  "description": "The contact tri-state of each limb in every frame, as JSON Lines (meta then one frame per line). on = grip/ground/dwell or explicit human_label; off = away/pass_through or human_label; unknown = no_pose/keypoint/no_holds/contour_gap/ambiguous_motion or human_label. Automatic unknown is never bridged or converted to on/off; only an explicit human label may override it. Unknown never confirms a reveal contact.",
+  "description": "The contact tri-state of each limb in every frame, as JSON Lines (meta then one frame per line). on = grip/ground/dwell, an explicitly marked bridge, or human_label; off = away/pass_through or human_label; unknown = no_pose/keypoint/no_holds/contour_gap/ambiguous_motion or human_label. Automatic unknown is never bridged or converted to on/off; only an explicit human label may override it. Unknown and bridged frames never confirm reveal v2 contact.",
   "oneOf": [ { "$ref": "#/$defs/meta" }, { "$ref": "#/$defs/frame" } ],
   "$defs": {
     "size": { "type": "integer", "minimum": 1 },
@@ -27,8 +27,8 @@
       "properties": {
         "status": { "enum": [ "on", "off", "unknown" ] },
         "reason": {
-          "description": "on: grip/ground/dwell or human_label. off: away/pass_through or human_label. unknown: no_pose; keypoint (raw main-track wrist/ankle missing or below min_conf); no_holds; contour_gap; ambiguous_motion; or human_label. Human label is the only automatic-unknown override.",
-          "enum": [ "grip", "ground", "dwell", "away", "pass_through", "no_pose", "keypoint", "no_holds", "contour_gap", "ambiguous_motion", "human_label" ]
+            "description": "on: grip/ground/dwell, bridge (an inferred short off gap, not direct v2 confirmation evidence), or human_label. off: away/pass_through or human_label. unknown: no_pose; keypoint (raw main-track wrist/ankle missing or below min_conf); no_holds; contour_gap; ambiguous_motion; or human_label. Human label is the only automatic-unknown override.",
+            "enum": [ "grip", "bridge", "ground", "dwell", "away", "pass_through", "no_pose", "keypoint", "no_holds", "contour_gap", "ambiguous_motion", "human_label" ]
         },
         "hold_id": {
           "description": "What the limb is on when status is on; null otherwise. An integer is a GRIP hold id (holds.json); \"ground\" is the mat; inf_<limb>_<frame> is an inferred foothold listed in the meta record's anchors",
@@ -55,7 +55,7 @@
       "allOf": [
         {
           "if": { "properties": { "status": { "const": "on" } }, "required": [ "status" ] },
-          "then": { "properties": { "hold_id": { "not": { "type": "null" } }, "reason": { "enum": [ "grip", "ground", "dwell", "human_label" ] } } },
+          "then": { "properties": { "hold_id": { "not": { "type": "null" } }, "reason": { "enum": [ "grip", "bridge", "ground", "dwell", "human_label" ] } } },
           "else": { "properties": { "hold_id": { "type": "null" } } }
         },
         {
@@ -68,7 +68,7 @@
         },
         {
           "if": { "properties": { "hold_id": { "type": "integer" } }, "required": [ "hold_id" ] },
-          "then": { "properties": { "reason": { "enum": [ "grip", "human_label" ] } } }
+          "then": { "properties": { "reason": { "enum": [ "grip", "bridge", "human_label" ] } } }
         },
         {
           "if": { "properties": { "hold_id": { "const": "ground" } }, "required": [ "hold_id" ] },
