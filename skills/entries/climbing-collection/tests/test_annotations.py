@@ -461,7 +461,7 @@ class BadgeAndAnnotationUnionTests(AnnotationProject):
         write_overlay_plan(self.root, "black-v3", "boulder", self.WINDOWS)
         write_declaration(self.root / DECLARATION, "black-v3", "boulder",
                           arrows=[("pull", 7.5, 9.0)], tension=[("oppose", 20.0, 22.0)])
-        write_reveal(self.root / self.REVEAL, self.EVENTS)
+        write_reveal(self.root / self.REVEAL, self.EVENTS, media=self.derived["descriptor"])
         self.badges = write_badges(self.root, self.EVENTS, self.derived["descriptor"])
 
     def both_list(self):
@@ -518,7 +518,7 @@ class BadgeAndAnnotationUnionTests(AnnotationProject):
         """并集切出的子段仍守 0.4 s：标注窗 9.0 s 结束、牌 9.1 s 才换，中间 0.1 s 的零头并入前一段——
         前一张牌与那张 HUD 铺到 9.1 s，后一张牌从 9.1 s 铺起。"""
         events = [(103, 8.0, 9.0), (16, 9.1, 10.0), (23, 15.0, 16.0)]
-        write_reveal(self.root / self.REVEAL, events)
+        write_reveal(self.root / self.REVEAL, events, media=self.derived["descriptor"])
         self.badges = write_badges(self.root, events, self.derived["descriptor"])
         result, plan = self.build_ok(self.both_list())
         self.assertEqual(self.segments(plan), [
