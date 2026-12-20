@@ -2,11 +2,12 @@
 
     python scripts/run.py <command> [arguments ...]
 
-`command` is one of: holds, contacts, reveal, check. Everything after it is
+`command` is one of: holds, contacts, phases, reveal, check. Everything after it is
 forwarded to the engine script unchanged, including `--help`:
 
   holds     grip_analyze.py    one frame -> holds.json (calls GRIP)
   contacts  grip_contacts.py   holds + biomech + raw ledger -> contacts.jsonl
+  phases    grip_phases.py     biomech + contacts + evidence -> reviewed phases/reference pass
   reveal    grip_reveal.py     reviewed climbing contacts -> reveal v2 (v1 without phases)
   check     grip_validate.py   quality gates: check holds|contacts|reveal <path>
 
@@ -23,6 +24,7 @@ import sys
 COMMANDS = {
     "holds": "grip_analyze",
     "contacts": "grip_contacts",
+    "phases": "grip_phases",
     "reveal": "grip_reveal",
     "check": "grip_validate",
 }
@@ -33,6 +35,7 @@ HELP = """岩点与接触引擎启动器
 命令：
   holds     一帧岩壁 -> holds.json：GRIP 岩点与颜色候选（--grip-cli 或 CLIMBING_GRIP_CLI）
   contacts  holds.json + biomech.json + pose.jsonl -> contacts.jsonl：遮挡感知逐肢接触三态
+  phases    biomech + contacts + 证据帧 -> 阶段候选；经 reviews 选择唯一参考攀爬遍
   reveal    holds + contacts + phases + 可选 contact reviews -> reveal v2；无 phases 保留 legacy v1
   check     产物质量门禁：check holds|contacts|reveal <路径>
 

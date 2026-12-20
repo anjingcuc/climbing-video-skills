@@ -11,11 +11,13 @@ colour cluster of the route colour (a colour candidate) AND the main climber
 had a limb on it for at least --min-frames frames (contact-confirmed). Neither
 half alone is the line: a colour that was never touched is a candidate on the
 wall, a hold of another colour that was touched is a real touch off the line.
-With --phases, reveal v2 counts unique direct-contact video frames and requires
-one limb on --min-frames consecutive frames, or an approved short-contact review.
+With --phases, the same existing confirmation rule runs only inside the reviewed
+reference pass (or the minimal loop's single interval) and writes reveal v2.
+Reveal v2 counts unique direct-contact video frames and requires one limb on
+--min-frames consecutive frames, or an approved short-contact review.
 Without --phases the whole-clip climbing_reveal_v1 remains a legacy product; new
-route cards and collection progress badges reject it. Multi-pass selection and
-supplemental holds are deliberately not changed.
+route cards and collection progress badges reject it. Supplemental holds are
+deliberately not changed.
 """
 from __future__ import annotations
 
@@ -171,7 +173,7 @@ def validate_contact_review_identity(reviews_doc, contacts_path, phases_path):
 
 
 def reviewed_climbing_intervals(phases_doc):
-    """The one reviewed real-climbing interval supported by the v2 minimal loop."""
+    """The reviewed reference pass, or the one reviewed interval from #43."""
     if phases_doc.get("schema") != common.PHASES_SCHEMA:
         raise common.InputError(f"phases is not a {common.PHASES_SCHEMA} product")
     errors = common.schema_errors(common.load_schema("phases.schema.json"), phases_doc)
@@ -182,9 +184,15 @@ def reviewed_climbing_intervals(phases_doc):
             raise common.InputError(f"phase {item['id']} has t1 <= t0 ({item['t1']} <= {item['t0']})")
     intervals = [item for item in phases_doc["intervals"]
                  if item["kind"] == "climbing" and item["agent_review"]["status"] == "approved"]
+    reference = phases_doc.get("reference")
+    if reference is not None:
+        selected = [item for item in intervals if item["id"] == reference["interval_id"]]
+        if len(selected) != 1 or reference["agent_review"]["status"] != "approved":
+            raise common.InputError("reference.interval_id must name one approved climbing interval with an approved review")
+        return selected
     if len(intervals) != 1:
         raise common.InputError("reveal v2 needs exactly one agent-reviewed climbing interval; "
-                                f"got {len(intervals)} (reference-pass selection is a later step)")
+                                f"got {len(intervals)} (run phases with reviews to select a reference pass)")
     return intervals
 
 
@@ -255,6 +263,8 @@ def compute(holds_doc, meta, frames, selection, cluster_ids, min_frames=MIN_FRAM
         document["media"] = phases_doc["media"]
         document["phase_scope"] = {"interval_ids": [item["id"] for item in intervals],
                                    "intervals": intervals}
+        if phases_doc.get("reference") is not None:
+            document["reference"] = phases_doc["reference"]
         document["contact_review_candidates"] = review_candidates
     return document
 
@@ -308,7 +318,7 @@ def main(argv=None):
     parser.add_argument("--min-frames", type=int, default=MIN_FRAMES,
                         help=f"v2 同一肢体连续直接接触多少唯一视频帧才自动确认（默认 {MIN_FRAMES}；v1 保留旧累计口径）")
     parser.add_argument("--phases", default=None,
-                        help="已复核 climbing_climb_phases_v1；给出后只从唯一真实攀爬区间生成 reveal v2")
+                        help="已复核 climbing_climb_phases_v1；多遍时只从 reference.interval_id 生成 reveal v2")
     parser.add_argument("--contact-reviews", default=None,
                         help="climbing_contact_reviews_v1：当前短接触候选的智能体复核；需与 --phases 同用")
     args = parser.parse_args(argv)

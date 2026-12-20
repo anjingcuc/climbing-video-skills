@@ -232,9 +232,11 @@ def validate_reveal(doc, holds_doc=None, meta=None, frames=None, phases_doc=None
         if phases_doc is not None:
             intervals = grip_reveal.reviewed_climbing_intervals(phases_doc)
             if doc["phase_scope"]["intervals"] != intervals:
-                errs.append("reveal: phase_scope does not match the approved climbing interval in phases.json")
+                errs.append("reveal: phase_scope does not match the reference/approved climbing interval in phases.json")
             if doc["media"] != phases_doc["media"] or doc["identity"]["media_sha256"] != phases_doc["media"]["sha256"]:
                 errs.append("reveal: media identity does not match phases.json")
+            if doc.get("reference") != phases_doc.get("reference"):
+                errs.append("reveal: reference snapshot does not match phases.json")
     if ids != sorted(set(ids)):
         errs.append("reveal: reveal_hold_ids must ascend without repeats")
     named = [e["hold_id"] for e in events]

@@ -1,0 +1,22 @@
+{
+  "schema": "climbing_climb_phases_v1",
+  "media": {"path": "assets/s03.mp4", "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "duration": 15.0, "width": 2160, "height": 3840, "fps": 30.0},
+  "intervals": [
+    {
+      "id": "climb_002", "kind": "climbing", "t0": 3.4, "t1": 12.0,
+      "source": "biomech+contacts+phase-evidence",
+      "evidence_frames": [{"i": 184, "t": 6.133, "path": "work/review/s03-climb.png", "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"}],
+      "agent_review": {"status": "approved", "reviewer": "agent:test", "reviewed_at": "2026-12-20T00:00:00Z", "note": "真实攀爬区间"}
+    }
+  ],
+  "reference": {
+    "interval_id": "climb_002",
+    "rule_order": ["valid_hold_count", "upward_coverage", "top_then_landing", "earlier_t0"],
+    "reason": "尚未完成参考遍复核",
+    "ranking": [
+      {"interval_id": "climb_002", "eligible": true, "reasons": [], "valid_hold_count": 2, "upward_coverage": 1.2, "top_evidence": null, "landing_evidence": null, "outcome_score": 0, "t0": 3.4}
+    ],
+    "evidence_frames": [{"i": 184, "t": 6.133, "path": "work/review/s03-climb.png", "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"}],
+    "agent_review": {"status": "pending", "note": "pending 不得成为正式参考遍"}
+  }
+}

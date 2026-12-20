@@ -8,9 +8,12 @@
   "properties": {
     "schema": {"const": "climbing_climb_phases_v1"},
     "media": {"$ref": "#/$defs/media"},
+    "inputs": {"$ref": "#/$defs/inputs"},
+    "reference": {"$ref": "#/$defs/reference"},
+    "degradation": {"$ref": "#/$defs/degradation"},
+    "candidate_audit": {"$ref": "#/$defs/candidateAudit"},
     "intervals": {
       "type": "array",
-      "minItems": 1,
       "items": {"$ref": "#/$defs/interval"}
     }
   },
@@ -36,18 +39,117 @@
         "i": {"type": "integer", "minimum": 0},
         "t": {"type": "number", "minimum": 0},
         "path": {"type": "string", "minLength": 1},
-        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "cues": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"enum": ["readline", "weight_start", "dyno", "off_wall", "terminal_descent", "top", "fall", "give_up", "landing", "unknown"]}
+        }
       }
     },
     "agentReview": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["status", "reviewer", "reviewed_at", "note"],
+      "required": ["status", "note"],
       "properties": {
         "status": {"enum": ["pending", "approved", "rejected"]},
         "reviewer": {"type": "string", "minLength": 1},
         "reviewed_at": {"type": "string", "minLength": 1},
         "note": {"type": "string", "minLength": 1}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"status": {"enum": ["approved", "rejected"]}}, "required": ["status"]},
+          "then": {"required": ["reviewer", "reviewed_at", "note"]}
+        },
+        {
+          "if": {"properties": {"status": {"const": "pending"}}, "required": ["status"]},
+          "then": {"required": ["note"], "not": {"anyOf": [{"required": ["reviewer"]}, {"required": ["reviewed_at"]}]}}
+        }
+      ]
+    },
+    "approvedAgentReview": {
+      "allOf": [{"$ref": "#/$defs/agentReview"}],
+      "properties": {"status": {"const": "approved"}},
+      "required": ["status", "reviewer", "reviewed_at", "note"]
+    },
+    "inputFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      }
+    },
+    "inputs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["biomech", "contacts", "evidence"],
+      "properties": {
+        "biomech": {"$ref": "#/$defs/inputFile"},
+        "contacts": {"$ref": "#/$defs/inputFile"},
+        "evidence": {"$ref": "#/$defs/inputFile"}
+      }
+    },
+    "ranking": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["interval_id", "eligible", "reasons", "valid_hold_count", "upward_coverage",
+                   "top_evidence", "landing_evidence", "outcome_score", "t0"],
+      "properties": {
+        "interval_id": {"type": "string", "pattern": "^climb_[0-9]{3}$"},
+        "eligible": {"type": "boolean"},
+        "reasons": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "valid_hold_count": {"type": "integer", "minimum": 0},
+        "upward_coverage": {"type": ["number", "null"], "minimum": 0},
+        "top_evidence": {"oneOf": [{"$ref": "#/$defs/evidenceFrame"}, {"type": "null"}]},
+        "landing_evidence": {"oneOf": [{"$ref": "#/$defs/evidenceFrame"}, {"type": "null"}]},
+        "outcome_score": {"type": "integer", "minimum": 0, "maximum": 3},
+        "t0": {"type": "number", "minimum": 0}
+      }
+    },
+    "reference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["interval_id", "rule_order", "reason", "ranking", "evidence_frames", "agent_review"],
+      "properties": {
+        "interval_id": {"type": "string", "pattern": "^climb_[0-9]{3}$"},
+        "rule_order": {
+          "type": "array", "prefixItems": [
+            {"const": "valid_hold_count"}, {"const": "upward_coverage"},
+            {"const": "top_then_landing"}, {"const": "earlier_t0"}
+          ], "items": false, "minItems": 4, "maxItems": 4
+        },
+        "reason": {"type": "string", "minLength": 1},
+        "ranking": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/ranking"}},
+        "evidence_frames": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/evidenceFrame"}},
+        "agent_review": {"$ref": "#/$defs/approvedAgentReview"}
+      }
+    },
+    "degradation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reason", "note"],
+      "properties": {
+        "reason": {"type": "string", "minLength": 1},
+        "note": {"type": "string", "minLength": 1}
+      }
+    },
+    "candidateAudit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ranking", "missing_evidence_spans"],
+      "properties": {
+        "ranking": {"type": "array", "items": {"$ref": "#/$defs/ranking"}},
+        "missing_evidence_spans": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [{"type": "number", "minimum": 0}, {"type": "number", "exclusiveMinimum": 0}],
+            "items": false, "minItems": 2, "maxItems": 2
+          }
+        }
       }
     },
     "interval": {

@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:climbing-grip-contact:phase-evidence",
+  "title": "攀爬阶段证据帧",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "media", "frames"],
+  "properties": {
+    "schema": {"const": "climbing_phase_evidence_v1"},
+    "media": {"$ref": "#/$defs/media"},
+    "frames": {"type": "array", "items": {"$ref": "#/$defs/frame"}}
+  },
+  "$defs": {
+    "media": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256", "duration", "width", "height", "fps"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "duration": {"type": "number", "exclusiveMinimum": 0},
+        "width": {"type": "integer", "minimum": 1},
+        "height": {"type": "integer", "minimum": 1},
+        "fps": {"type": "number", "exclusiveMinimum": 0}
+      }
+    },
+    "frame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["i", "t", "path", "sha256", "cues"],
+      "properties": {
+        "i": {"type": "integer", "minimum": 0},
+        "t": {"type": "number", "minimum": 0},
+        "path": {"type": "string", "minLength": 1},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "cues": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"enum": ["readline", "weight_start", "dyno", "off_wall", "terminal_descent", "top", "fall", "give_up", "landing", "unknown"]}
+        }
+      }
+    }
+  }
+}

@@ -196,6 +196,18 @@ class PhasesContract(unittest.TestCase):
         self.assertEqual(self.errors(fixture("phases.valid.json")), [])
         self.assertTrue(self.errors(fixture("phases.invalid.json")))
 
+    def test_reference_pass_fixtures_require_a_complete_approved_review(self):
+        self.assertEqual(self.errors(fixture("phases_reference.valid.json")), [])
+        self.assertTrue(self.errors(fixture("phases_reference.invalid.json")))
+
+
+@unittest.skipUnless(jsonschema, "needs jsonschema (base interpreter)")
+class PhaseEvidenceContract(unittest.TestCase):
+    def test_phase_evidence_fixtures(self):
+        validator = jsonschema.Draft202012Validator(schema("phase_evidence.schema.json"))
+        self.assertEqual(list(validator.iter_errors(fixture("phase_evidence.valid.json"))), [])
+        self.assertTrue(list(validator.iter_errors(fixture("phase_evidence.invalid.json"))))
+
 
 @unittest.skipUnless(jsonschema, "needs jsonschema (base interpreter)")
 class RevealV2Contract(unittest.TestCase):
@@ -211,6 +223,19 @@ class RevealV2Contract(unittest.TestCase):
 
     def test_v2_without_identity_and_phase_scope_is_rejected(self):
         self.assertTrue(self.errors(fixture("reveal_v2.invalid.json")))
+
+    def test_v2_reference_snapshot_mirrors_the_selected_phase(self):
+        phases = fixture("phases_reference.valid.json")
+        doc = fixture("reveal_v2.valid.json")
+        doc["phase_scope"] = {"interval_ids": ["climb_002"], "intervals": [phases["intervals"][1]]}
+        for event in doc["events"]:
+            event["phase_id"] = "climb_002"
+        doc["reference"] = phases["reference"]
+        self.assertEqual(self.errors(doc), [])
+        self.assertEqual(grip_validate.validate_reveal(doc, phases_doc=phases), [])
+        doc["reference"] = dict(doc["reference"], interval_id="climb_001")
+        self.assertTrue(any("reference snapshot" in error
+                            for error in grip_validate.validate_reveal(doc, phases_doc=phases)))
 
     def test_v2_requires_confirmation_and_candidate_audit(self):
         for field in ("confirmed_t", "confirmation"):

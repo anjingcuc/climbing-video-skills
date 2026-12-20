@@ -28,7 +28,22 @@ JSON Lines：首行 meta，之后每帧一行。每帧每肢一个 `{status, rea
 
 `climbing_climb_phases_v1` 的 `media` 是与 holds/contacts 同一份媒体的六字段描述；`intervals[]` 的 `kind` 为 `readline/climbing/terminal_descent/off_wall/unknown`，`t0/t1` 是源片秒的半开区间。每段必须记录 `source`、`evidence_frames`（帧号、时刻、路径与 SHA-256）和 `agent_review`。智能体复核不是人工接触真值。
 
-#43/#45 的 reveal v2 只接受恰好一个 `kind=climbing` 且 `agent_review.status=approved` 的区间；零个、多个、非正时长或媒体画幅不符都退出 2。多遍候选、参考遍选择与补点不在本契约版本内。
+`climbing_phase_evidence_v1` 是 `run.py phases` 的证据输入：`media` 加 `frames[]`；每帧除身份外有 `cues`。`readline/off_wall/terminal_descent` 描述观察边界，`weight_start` 支持低髋起步，`dyno` 允许桥接腾空窗口，`top/fall/give_up/landing` 是结局证据，`unknown` 不升级成接触或攀爬。容器 fps 与名义分析 fps 允许 1% 以内的计时差异，biomech/contacts 的帧号和时刻必须逐帧对齐。
+
+不传 `--reviews` 时输出 pending 候选、`candidate_audit` 和 `degradation=agent_review_required`，不写 reference。reviews JSON 的形状为：
+
+```json
+{
+  "intervals": {"climb_001": {"status": "approved", "reviewer": "agent:…", "reviewed_at": "…", "note": "…"}},
+  "reference": {"interval_id": "climb_002", "agent_review": {"status": "approved", "reviewer": "agent:…", "reviewed_at": "…", "note": "…"}}
+}
+```
+
+- 所有候选都要完成逐区间复核；pending 会降级。真实攀爬候选可 rejected，因而不参与选择；非攀爬边界被 rejected 时需修正证据重生成。
+- 选择严格依次比较 `valid_hold_count`、`upward_coverage`、登顶/落地证据、更早 `t0`。有效岩点沿用 reveal 的逐肢累计 `--min-frames` 门，只计整数 GRIP id，不是 #45 的唯一帧口径。向上覆盖为 `(首个 COM.y - 区间最低 COM.y) / torso_px`；登顶与落地分别给结局分 2、1。仍相同取更早一遍。
+- `reference` 记录完整排序、规则、理由、证据帧和完整 approved `agent_review`；复核指定必须等于稳定排序赢家，不能借 review 绕过规则。`inputs` 固定 biomech/contacts/evidence 路径与 SHA-256，`candidate_audit` 保留全部候选和缺证据区间。
+- 零合格候选、缺证据、COM 不足或复核未完成都只写 `degradation`，不伪造区间/reference；其它线路可继续。正式 reference 与 degradation 不会同时存在。
+- 带 reference 的多遍产物只把 `reference.interval_id` 对应的 approved climbing 区间交给 reveal；其它 approved climbing 区间仍留在 phases 供复核，不抢编号。无 reference 的 #43 单 approved climbing 输入继续兼容；零个或多个且无 reference 仍退出 2。
 
 ### reveal v2 与 legacy
 
@@ -38,5 +53,7 @@ JSON Lines：首行 meta，之后每帧一行。每帧每肢一个 `{status, rea
 - 每个不足门的同肢连续run成为一个 `contact_review_candidates` 项，记录稳定 `candidate_id`、hold/phase/limb、frame_indices、首末时刻与唯一帧数，初始 `review_status=pending`。没有 on 的岩点与 unknown 帧不生成候选。
 - 短接触复核使用独立 `climbing_contact_reviews_v1`：`media` 必须等于 phases；`identity` 绑定当前 contacts/phases SHA-256；每条 review 以 candidate_id 引用当前候选，证据帧必须属于该候选，并显式记录 `agent_review`。批准后事件使用 `confirmation.method=agent_review` 与 candidate_id，`confirmed_t` 取该候选末帧；pending/rejected 不纳入。复核不改写 contacts，也不是人工接触真值或自动准确率证据。
 - `source` 增加 phases 与可选 contact_reviews 路径；`media` 原样记录媒体描述；`identity` 记录 media/holds/contacts/phases 及可选 contact_reviews 的 SHA-256；`phase_scope` 嵌入已批准区间与复核证据；事件以 `phase_id` 指向它。
-- `check reveal <reveal> --holds <holds> --contacts <contacts> --phases <phases>` 是未用短接触复核时 v2 的完整校验形式；用过复核则还必须传 `--contact-reviews <reviews>`。check 重新过滤并重算候选、确认方式、所有事件与集合，同时核对阶段快照和输入字节。阶段、媒体、holds、contacts 或 reviews 改变后旧 reveal 失效。
+- 多遍时 `reference` 原样镜像 phases 的参考遍选择；`check reveal` 同时核对 phase_scope 和 reference 快照，阶段或选择变化使旧 reveal 失效。
+- `check reveal <reveal> --holds <holds> --contacts <contacts> --phases <phases>` 是未用短接触复核时 v2 的完整校验形式；用过复核则还必须传 `--contact-reviews <reviews>`。check 重新过滤并重算候选、确认方式、所有事件与集合，同时核对阶段/reference 快照和输入字节。阶段、媒体、holds、contacts 或 reviews 改变后旧 reveal 失效。
 - 不传 `--phases` 仍可读旧 `climbing_reveal_v1`，保留全片旧口径供 legacy 项目与既有真实叠加；它不能生成新图卡或合集进度牌。`--color all` 的用途不变；零合格事件给出警告并降级，不伪造线路。
+- phases 的有效岩点选择指标仍用逐肢累计门；reveal v2 的唯一帧、连续四帧、短接触复核与 `confirmed_t` 按上述 #45 口径独立校验。补充接触点仍归 #46。
