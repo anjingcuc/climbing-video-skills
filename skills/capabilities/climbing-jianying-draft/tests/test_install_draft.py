@@ -4,12 +4,18 @@
 草稿库在本测试里是一个临时目录，带一份首页索引 root_meta_info.json；
 剪映一旦打开过草稿（目录里出现它自己的文件），那份草稿就归用户，永不覆盖。
 """
+import contextlib
+import io
 import json
+import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import _support
+import install_draft
 
 THREE = ("draft_content.json", "draft_info.json", "draft_meta_info.json")
 NAME = "冒烟草稿"
@@ -244,6 +250,78 @@ class InstallDraftCliTest(unittest.TestCase):
         self.assertIn("sha256", result.stdout)
         self.assertFalse(self.installed("冒烟草稿-2").exists())
         self.assertTrue(self.installed(NAME).is_dir())
+
+
+class CloseJianyingTest(unittest.TestCase):
+    """安装前剪映在运行：默认自己关掉它；dry-run、--no-close 与环境变量都不关。"""
+
+    def test_nothing_running_returns_none(self):
+        with mock.patch.object(install_draft, "running_jianying", return_value=[]):
+            self.assertIsNone(install_draft.settle_jianying(False, False))
+
+    def test_no_close_flag_or_env_skips_closing(self):
+        with mock.patch.object(install_draft, "close_jianying") as close:
+            self.assertIsNone(install_draft.settle_jianying(True, False))
+            with mock.patch.dict(os.environ, {install_draft.NO_CLOSE_ENV: "1"}):
+                self.assertIsNone(install_draft.settle_jianying(False, False))
+            close.assert_not_called()
+
+    def test_dry_run_reports_but_never_closes(self):
+        out = io.StringIO()
+        with mock.patch.object(install_draft, "running_jianying", return_value=[1, 2]), \
+                mock.patch.object(install_draft, "close_jianying") as close, \
+                contextlib.redirect_stdout(out):
+            self.assertIsNone(install_draft.settle_jianying(False, True))
+            close.assert_not_called()
+        self.assertIn("2 个进程", out.getvalue())
+
+    def test_running_jianying_is_closed_and_the_report_returned(self):
+        report = {"found": 3, "closed": 3, "forced": True, "remaining": 0}
+        out = io.StringIO()
+        with mock.patch.object(install_draft, "close_jianying", return_value=report), \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(install_draft.settle_jianying(False, False), report)
+        self.assertIn("3 个进程", out.getvalue())
+        self.assertIn("强制结束", out.getvalue())
+
+    def test_close_asks_nicely_then_forces_after_the_grace_period(self):
+        """先 taskkill 不带 /F，宽限期过了还在就 /F /T 强制结束；报告写清关了几个。"""
+        running = iter([[7], [7], []])
+        commands = []
+
+        def fake_run(command, **_):
+            commands.append(command)
+            return subprocess.CompletedProcess(command, 0, "", "")
+
+        with mock.patch.object(install_draft.os, "name", "nt"), \
+                mock.patch.object(install_draft, "running_jianying",
+                                  side_effect=lambda: next(running)), \
+                mock.patch.object(install_draft.subprocess, "run", side_effect=fake_run), \
+                mock.patch.object(install_draft.time, "sleep"):
+            report = install_draft.close_jianying(grace_seconds=0)
+        self.assertEqual(commands[0][:3], ["taskkill", "/PID", "7"])
+        self.assertIn("/F", commands[-1])
+        self.assertEqual(report, {"found": 1, "closed": 0, "forced": True, "remaining": 0})
+
+    def test_install_record_notes_that_jianying_was_closed(self):
+        """关过剪映的安装把报告写进 install.json；没关过就没有这个键。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root, plan = _support.make_project(Path(tmp) / "project")
+            library = Path(tmp) / "drafts"
+            staging = root / "draft" / "staging"
+            _support.run_cli("build_draft.py", "--plan", root / "draft" / "plan.json")
+            report = {"found": 2, "closed": 2, "forced": False, "remaining": 0}
+            with mock.patch.object(install_draft, "settle_jianying", return_value=report):
+                code = install_draft.main([str(staging), "--name", "关过剪映",
+                                           "--drafts-root", str(library)])
+            self.assertEqual(code, 0)
+            self.assertEqual(_support.read_json(root / "draft" / "install.json")["jianying"],
+                             report)
+            with mock.patch.object(install_draft, "settle_jianying", return_value=None):
+                code = install_draft.main([str(staging), "--name", "没关过",
+                                           "--drafts-root", str(library)])
+            self.assertEqual(code, 0)
+            self.assertNotIn("jianying", _support.read_json(root / "draft" / "install.json"))
 
 
 if __name__ == "__main__":

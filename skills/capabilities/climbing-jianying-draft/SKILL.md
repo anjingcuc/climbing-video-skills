@@ -13,7 +13,7 @@ description: 把章节计划装配成零转码剪映草稿：原生文本轨字�
 - 横屏源要在竖屏画布上填满而不留黑边，由入口在源上加 `fit`（缩放与位移写进片段，零转码，剪映里可改）；竖屏源不写。算式与锚点见 `references/plan-contract.md`。
 - Python 3.8+、`jsonschema` 与 `jieba`。有 Pillow 且新青年体文件可读时按真实字体测宽，否则保守估算；脚本只读 JSON，不开打媒体。
 - 草稿库由 `--drafts-root` 或 `CLIMBING_JIANYING_DRAFTS` 给出。可选 `CLIMBING_SUBTITLE_FONT` 让字体声明与测量共用新青年体；本机位置见运行工作区依赖表。
-- 只写项目 `draft/staging/` 与 `draft/install.json`。安装前退出剪映（含托盘），草稿名必须未被使用。
+- 只写项目 `draft/staging/` 与 `draft/install.json`。草稿名必须未被使用；剪映在运行时安装器自己关掉它（先正常关闭，3 s 没退再强制结束，装完不重开），不要为此问用户——`--no-close-jianying` 可关掉这一步。
 
 ## 步骤
 
@@ -30,7 +30,7 @@ description: 把章节计划装配成零转码剪映草稿：原生文本轨字�
    完成判据：退出码 0。除轨道、关键帧、媒体和底框外，每条字幕至多 2 行、文本保真、保护原子不跨行；完整口径见 `references/draft-gates.md`。
 4. **安装到新草稿名**：
    `python scripts/install_draft.py <项目>/draft/staging --name <草稿名> --drafts-root <草稿库> --plan <项目>/draft/plan.json`
-   完成判据：退出码 0，草稿库三份 JSON 与首页索引均更新，`draft/install.json` 记录位置。预演加 `--dry-run`；安装前审计不过就不写入。
+   完成判据：退出码 0，草稿库三份 JSON 与首页索引均更新，`draft/install.json` 记录位置（关过剪映的话另有 `jianying` 报告）。预演加 `--dry-run`（只报告剪映在不在运行，不关）；安装前审计不过就不写入。
 5. **交给人核验**：用户在剪映打开草稿，拖查切点与气口、字幕缺句/语义、讲解段位置和关键帧，再由用户导出。完成判据：用户确认可打开、可编辑且内容正确；自动审计不替代人工审看，也不证明 ASR 语义或长静音准确率。
 
 修订或重装换一个新草稿名再走 2–4。剪映打开过的草稿归用户，不覆盖。

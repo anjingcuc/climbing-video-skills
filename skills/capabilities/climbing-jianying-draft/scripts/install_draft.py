@@ -22,7 +22,10 @@ CLIMBING_JIANYING_DRAFTS（剪映「草稿位置」那个目录：下面是一�
 移除：
     python install_draft.py --remove <草稿名> [--drafts-root 草稿库] [--dry-run]
 
-装之前先退出剪映（含托盘）：它运行时会盖写首页索引。
+剪映运行时会盖写首页索引，所以正式安装或移除前安装器自己把它关掉：先正常关闭
+（taskkill 不带 /F），CLOSE_GRACE_SECONDS 内没退再强制结束；dry-run 只报告不关。
+--no-close-jianying 或环境变量 CLIMBING_JIANYING_NO_CLOSE 关掉这一步（测试与
+想自己管剪映的调用方用）。装完不替用户重新打开剪映。
 
 退出码：0 完成；1 草稿没过审计（没有写进草稿库）；2 输入不对；
 3 被拒绝（剪映已接管的草稿，不覆盖也不移除）。
@@ -30,6 +33,7 @@ CLIMBING_JIANYING_DRAFTS（剪映「草稿位置」那个目录：下面是一�
 import argparse
 import json
 import os
+import subprocess
 import shutil
 import sys
 import tempfile
@@ -41,8 +45,13 @@ import audit_draft
 
 DRAFT_FILES = audit_draft.DRAFT_FILES
 DRAFTS_ROOT_ENV = "CLIMBING_JIANYING_DRAFTS"
+NO_CLOSE_ENV = "CLIMBING_JIANYING_NO_CLOSE"
+NO_CLOSE_FLAG = "--no-close-jianying"
 INDEX_NAME = "root_meta_info.json"
 RECORD_NAME = "install.json"
+JIANYING_IMAGE = "JianyingPro.exe"
+JIANYING_UNIX = "JianyingPro"
+CLOSE_GRACE_SECONDS = 3.0
 # 剪映打开过草稿后会在目录里留下自己的文件：内容重写成它的富格式，出现
 # draft_content.json.bak、subdraft/、Timelines/。
 ADOPTED_MARKERS = ("draft_content.json.bak", "subdraft", "Timelines")
@@ -89,6 +98,89 @@ def is_adopted(draft_dir):
     """目录里有剪映自己的文件 = 剪映打开过这份草稿。"""
     draft_dir = Path(draft_dir)
     return any((draft_dir / marker).exists() for marker in ADOPTED_MARKERS)
+
+
+def running_jianying():
+    """运行中的剪映进程 pid 列表（含托盘）；查不到或不在 Windows/macOS 上返回空。"""
+    try:
+        if os.name == "nt":
+            out = subprocess.run(
+                ["tasklist", "/FI", "IMAGENAME eq %s" % JIANYING_IMAGE,
+                 "/FO", "CSV", "/NH"],
+                capture_output=True, text=True, errors="replace",
+                timeout=15).stdout
+            pids = []
+            for line in out.splitlines():
+                cells = [cell.strip('"') for cell in line.split('","')]
+                if len(cells) >= 2 and cells[0] == JIANYING_IMAGE:
+                    pids.append(int(cells[1]))
+            return pids
+        out = subprocess.run(["pgrep", "-x", JIANYING_UNIX], capture_output=True,
+                             text=True, errors="replace", timeout=15).stdout
+        return [int(token) for token in out.split() if token.isdigit()]
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return []
+
+
+def close_jianying(grace_seconds=CLOSE_GRACE_SECONDS):
+    """关掉运行中的剪映：先正常关闭，等 grace_seconds 没退再强制结束。
+
+    剪映自己会随时保存草稿，关掉它比装一个首页看不见的草稿便宜。返回报告
+    {found, closed, forced, remaining}；不在运行返回 None。"""
+    pids = running_jianying()
+    if not pids:
+        return None
+    report = {"found": len(pids), "closed": 0, "forced": False, "remaining": 0}
+    if os.name == "nt":
+        for pid in pids:
+            subprocess.run(["taskkill", "/PID", str(pid)], capture_output=True,
+                           text=True, errors="replace", timeout=15)
+    else:
+        for pid in pids:
+            try:
+                os.kill(pid, 15)
+            except OSError:
+                pass
+    deadline = time.monotonic() + grace_seconds
+    while time.monotonic() < deadline:
+        if not running_jianying():
+            report["closed"] = len(pids)
+            return report
+        time.sleep(0.5)
+    left = len(running_jianying())
+    report["closed"] = len(pids) - left
+    report["forced"] = True
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/F", "/T", "/IM", JIANYING_IMAGE],
+                       capture_output=True, text=True, errors="replace", timeout=15)
+    else:
+        for pid in running_jianying():
+            try:
+                os.kill(pid, 9)
+            except OSError:
+                pass
+    time.sleep(0.5)
+    report["remaining"] = len(running_jianying())
+    return report
+
+
+def settle_jianying(no_close, dry_run):
+    """安装/移除前的剪映处置：默认关掉它；--no-close 或环境变量只提示。
+    dry-run 不关只报告。返回写进安装记录的报告或 None。"""
+    if no_close or (os.environ.get(NO_CLOSE_ENV) or "").strip():
+        return None
+    if dry_run:
+        count = len(running_jianying())
+        if count:
+            print("dry-run：剪映正在运行（%d 个进程），正式安装时会先把它关掉" % count)
+        return None
+    report = close_jianying()
+    if report:
+        print("jianying: 已关闭运行中的剪映（%d 个进程%s）" % (
+            report["found"], "，正常关闭未退后强制结束" if report["forced"] else ""))
+        if report["remaining"]:
+            print("jianying: 仍有 %d 个进程没退，首页索引可能被它盖写" % report["remaining"])
+    return report
 
 
 def read_staging(staging):
@@ -207,7 +299,7 @@ def drop_index_entry(library, target, name):
     return False
 
 
-def install(args, library):
+def install(args, library, settled=None):
     documents = read_staging(args.staging)
     name = (documents["draft_content.json"].get("name")
             if args.name is None else args.name)
@@ -266,6 +358,8 @@ def install(args, library):
                   "protected_atoms": summary.get(
                       "protected_atoms", "not_verified")},
     }
+    if settled is not None:
+        record["jianying"] = settled
     record_path.parent.mkdir(parents=True, exist_ok=True)
     record_path.write_text(json.dumps(record, ensure_ascii=False, indent=1) + "\n",
                            encoding="utf-8")
@@ -312,6 +406,8 @@ def main(argv=None):
                         % RECORD_NAME)
     parser.add_argument("--dry-run", action="store_true", help="只检查和说明，不动任何文件")
     parser.add_argument("--remove", help="移除这个草稿名的草稿（没在剪映里打开过的）")
+    parser.add_argument(NO_CLOSE_FLAG, action="store_true",
+                        help="不关运行中的剪映（默认先关再装；%s=1 同效）" % NO_CLOSE_ENV)
     args = parser.parse_args(argv)
 
     library = drafts_root(args.drafts_root)
@@ -320,11 +416,12 @@ def main(argv=None):
               "或设环境变量 %s" % DRAFTS_ROOT_ENV)
         return 2
     try:
+        settled = settle_jianying(args.no_close_jianying, args.dry_run)
         if args.remove is not None:
             return remove_draft(args.remove, library, args.dry_run)
         if args.staging is None:
             parser.error("要么给暂存草稿目录，要么用 --remove <草稿名>")
-        return install(args, library)
+        return install(args, library, settled)
     except InputError as exc:
         print(exc)
         return 2

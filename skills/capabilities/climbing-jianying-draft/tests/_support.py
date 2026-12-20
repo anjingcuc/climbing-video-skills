@@ -100,8 +100,10 @@ def make_project(root, fixture="chapter_plan_v1.valid.json", cues=CUES):
 
 def run_cli(script, *args, cwd=None, env=None):
     """跑 scripts/ 下的一个 CLI，返回 CompletedProcess（文本输出按 UTF-8 解码）。
-    env 里给的变量会叠加到当前环境上（设为 None 表示移除）。"""
-    child_env = dict(os.environ, PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1")
+    env 里给的变量会叠加到当前环境上（设为 None 表示移除）。测试永远不关
+    运行中的剪映：CLIMBING_JIANYING_NO_CLOSE 默认置 1，要测关闭逻辑的用例自己传 None。"""
+    child_env = dict(os.environ, PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1",
+                     CLIMBING_JIANYING_NO_CLOSE="1")
     for key, value in (env or {}).items():
         if value is None:
             child_env.pop(key, None)

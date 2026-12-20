@@ -79,7 +79,7 @@
 - 首页列表的事实源是 `root_meta_info.json` 的 `all_draft_store`，按 `tm_draft_create` 降序。剪映扫描时吸收一次各草稿的时间戳，之后不再回读——只改草稿目录里的文件修不好排序（2026-11-22 四份草稿实测）。`install_draft.py` 安装时直接把条目写进索引。
 - `tm_draft_create` / `tm_draft_modified` 的单位是微秒（16 位）。写成 13 位毫秒，首页会把草稿排到 1970 年沉底。
 - `draft_meta_info.json` 里的 `draft_fold_path`、`draft_root_path`、`draft_name` 要指向安装位置。
-- 装之前先退出剪映（含托盘）：它运行时会盖写首页索引。
+- 剪映在运行时 `install_draft.py` 安装或移除前自己把它关掉：先 `taskkill /PID`（不带 /F）正常关闭，`CLOSE_GRACE_SECONDS`（3 s）内没退再 `taskkill /F /T /IM JianyingPro.exe`；dry-run 只报告，`--no-close-jianying` 或环境变量 `CLIMBING_JIANYING_NO_CLOSE=1` 跳过（测试夹具默认置 1，永不碰真剪映）。关过的安装把 `{found, closed, forced, remaining}` 写进 `install.json` 的 `jianying`。装完不替用户重开剪映。
 
 ## 9. 草稿归谁
 
@@ -107,5 +107,5 @@
 | `媒体必须使用绝对路径`、剪映里素材丢失 | 草稿 JSON 里有相对路径，或媒体被移动 | 媒体挪了位置就重写 plan、重装 |
 | `…已被剪映打开过` | 那个草稿名下是用户的活草稿 | 换一个新草稿名 |
 | `不知道草稿库在哪` | 没给 `--drafts-root`，也没设环境变量 | 见第 8 节 |
-| 首页看不到新草稿，或被排到 1970 年 | 时间戳不是微秒，或剪映运行中盖写了索引 | 退出剪映（含托盘）后重装 |
+| 首页看不到新草稿，或被排到 1970 年 | 时间戳不是微秒，或用了 `--no-close-jianying` 时剪映盖写了索引 | 重装一次（安装器会先关掉剪映）；时间戳由安装器写微秒，不该手改 |
 | 草稿打开后 HUD 停在上一章 | 同一轨上的图层片段重叠 | 审计会拦住；重叠的图层别手工合并 |
