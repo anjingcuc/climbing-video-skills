@@ -83,7 +83,7 @@
     {
       "properties": { "schema": { "const": "climbing_reveal_v1" } },
       "source": { "not": { "required": ["contact_reviews"] } },
-      "not": { "anyOf": [ { "required": ["media"] }, { "required": ["identity"] }, { "required": ["phase_scope"] }, { "required": ["reference"] }, { "required": ["contact_review_candidates"] } ] }
+      "not": { "anyOf": [ { "required": ["media"] }, { "required": ["identity"] }, { "required": ["phase_scope"] }, { "required": ["reference"] } ] }
     },
     {
       "properties": {
