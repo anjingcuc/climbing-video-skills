@@ -28,12 +28,29 @@ JSON Lines：首行 meta，之后每帧一行。每帧每肢一个 `{status, rea
 
 `climbing_climb_phases_v1` 的 `media` 是与 holds/contacts 同一份媒体的六字段描述；`intervals[]` 的 `kind` 为 `readline/climbing/terminal_descent/off_wall/unknown`，`t0/t1` 是源片秒的半开区间。每段必须记录 `source`、`evidence_frames`（帧号、时刻、路径与 SHA-256）和 `agent_review`。智能体复核不是人工接触真值。
 
-#43 的 reveal v2 最小闭环只接受恰好一个 `kind=climbing` 且 `agent_review.status=approved` 的区间；零个、多个、非正时长或媒体画幅不符都退出 2。多遍候选、参考遍选择、唯一帧/连续确认与补点不在本契约版本的最小闭环内。
+`climbing_phase_evidence_v1` 是 `run.py phases` 的证据输入：`media` 加 `frames[]`；每帧除身份外有 `cues`。`readline/off_wall/terminal_descent` 描述观察边界，`weight_start` 支持低髋起步，`dyno` 允许桥接腾空窗口，`top/fall/give_up/landing` 是结局证据，`unknown` 不升级成接触或攀爬。容器 fps 与名义分析 fps 允许 1% 以内的计时差异，biomech/contacts 的帧号和时刻必须逐帧对齐。
+
+不传 `--reviews` 时输出 pending 候选、`candidate_audit` 和 `degradation=agent_review_required`，不写 reference。reviews JSON 的形状为：
+
+```json
+{
+  "intervals": {"climb_001": {"status": "approved", "reviewer": "agent:…", "reviewed_at": "…", "note": "…"}},
+  "reference": {"interval_id": "climb_002", "agent_review": {"status": "approved", "reviewer": "agent:…", "reviewed_at": "…", "note": "…"}}
+}
+```
+
+- 所有候选都要完成逐区间复核；pending 会降级。真实攀爬候选可 rejected，因而不参与选择；非攀爬边界被 rejected 时需修正证据重生成。
+- 选择严格依次比较 `valid_hold_count`、`upward_coverage`、登顶/落地证据、更早 `t0`。有效岩点沿用 reveal 的逐肢累计 `--min-frames` 门，只计整数 GRIP id，不是 #45 的唯一帧口径。向上覆盖为 `(首个 COM.y - 区间最低 COM.y) / torso_px`；登顶与落地分别给结局分 2、1。仍相同取更早一遍。
+- `reference` 记录完整排序、规则、理由、证据帧和完整 approved `agent_review`；复核指定必须等于稳定排序赢家，不能借 review 绕过规则。`inputs` 固定 biomech/contacts/evidence 路径与 SHA-256，`candidate_audit` 保留全部候选和缺证据区间。
+- 零合格候选、缺证据、COM 不足或复核未完成都只写 `degradation`，不伪造区间/reference；其它线路可继续。正式 reference 与 degradation 不会同时存在。
+- 带 reference 的多遍产物只把 `reference.interval_id` 对应的 approved climbing 区间交给 reveal；其它 approved climbing 区间仍留在 phases 供复核，不抢编号。无 reference 的 #43 单 approved climbing 输入继续兼容；零个或多个且无 reference 仍退出 2。
 
 ### reveal v2 与 legacy
 
 带 `--phases` 时产出 `climbing_reveal_v2`：先从全片 contacts 选出合格区间帧，再按既有规则计算颜色候选 ∩ 主攀爬者接触确认。只有 on 且整数 hold_id 的记录计入；off 与 unknown（包括 human_label）都不计。首末时刻、既有逐肢累计 `n_frames`、肢体与 order 全部从过滤后的证据重算，不能照抄全片 v1。
 
 - `source` 增加 phases 路径；`media` 原样记录媒体描述；`identity` 记录 media/holds/contacts/phases 的 SHA-256；`phase_scope` 嵌入已批准区间与复核证据；事件以 `phase_id` 指向它。
+- 多遍时 `reference` 原样镜像 phases 的参考遍选择；`check reveal` 同时核对 phase_scope 和 reference 快照，阶段或选择变化使旧 reveal 失效。
 - `check reveal <reveal> --holds <holds> --contacts <contacts> --phases <phases>` 是 v2 的唯一完整校验形式：三项缺一不可，重新过滤并重算所有事件，同时核对阶段快照和输入字节。阶段、媒体、holds 或 contacts 改变后旧 reveal 失效。
 - 不传 `--phases` 仍可读旧 `climbing_reveal_v1`，保留全片旧口径供 legacy 项目与既有真实叠加；它不能生成新图卡或合集进度牌。`--color all` 的用途不变；零合格事件给出警告并降级，不伪造线路。
+- 唯一视频帧、连续四帧、短接触复核与 `confirmed_t` 仍归 #45；补充接触点仍归 #46。本版不改这两部分。
