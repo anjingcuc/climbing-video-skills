@@ -1,0 +1,259 @@
+{
+ "schema": "climbing_holds_v1",
+ "source": {
+  "image": "C:\\Users\\anjing\\AppData\\Local\\Temp\\tmpghf3r119\\frames\\f000000.png",
+  "image_sha256": "7c8dbd9c974557aa5491418e0b9af791b826452be9fe36c1585d2c53167f7d90",
+  "session": "C:\\Users\\anjing\\AppData\\Local\\Temp\\tmpghf3r119\\work",
+  "size": {
+   "full": [
+    400,
+    600
+   ],
+   "analysis": [
+    200,
+    300
+   ]
+  },
+  "params": {
+   "max_dim": 3200,
+   "min_area": 320.0
+  },
+  "grip_params": {
+   "analysis_max_dim": 3200,
+   "color_tol_ab": 14.0
+  },
+  "selected_cluster": null,
+  "n_excluded": 0
+ },
+ "width": 400,
+ "height": 600,
+ "n_holds": 5,
+ "clusters": [
+  {
+   "id": 0,
+   "name": "红 red",
+   "kind": "Colored",
+   "rgb": [
+    220,
+    80,
+    70
+   ],
+   "color_hex": "#dc5046",
+   "n_holds": 2,
+   "area_frac": 22.7
+  },
+  {
+   "id": 1,
+   "name": "深红 dark red",
+   "kind": "Colored",
+   "rgb": [
+    200,
+    60,
+    60
+   ],
+   "color_hex": "#c83c3c",
+   "n_holds": 1,
+   "area_frac": 18.2
+  },
+  {
+   "id": 2,
+   "name": "黑 black",
+   "kind": "Black",
+   "rgb": [
+    46,
+    46,
+    52
+   ],
+   "color_hex": "#2e2e34",
+   "n_holds": 2,
+   "area_frac": 59.1
+  }
+ ],
+ "holds": [
+  {
+   "id": 0,
+   "cluster": 2,
+   "kind": "Black",
+   "x": 360.0,
+   "y": 80.0,
+   "bbox": [
+    341.0,
+    61.0,
+    379.0,
+    99.0
+   ],
+   "area": 1600.0,
+   "usable": true,
+   "color_hex": "red",
+   "contours": [
+    [
+     [
+      341.0,
+      61.0
+     ],
+     [
+      341.0,
+      99.0
+     ],
+     [
+      379.0,
+      99.0
+     ],
+     [
+      379.0,
+      61.0
+     ]
+    ]
+   ],
+   "outline_source": "pixels"
+  },
+  {
+   "id": 1,
+   "cluster": 0,
+   "kind": "Colored",
+   "x": 60.0,
+   "y": 100.0,
+   "bbox": [
+    41.0,
+    81.0,
+    79.0,
+    119.0
+   ],
+   "area": 1600.0,
+   "usable": true,
+   "color_hex": "#dc5046",
+   "contours": [
+    [
+     [
+      41.0,
+      81.0
+     ],
+     [
+      41.0,
+      119.0
+     ],
+     [
+      79.0,
+      119.0
+     ],
+     [
+      79.0,
+      81.0
+     ]
+    ]
+   ],
+   "outline_source": "pixels"
+  },
+  {
+   "id": 2,
+   "cluster": 2,
+   "kind": "Black",
+   "x": 270.0,
+   "y": 330.0,
+   "bbox": [
+    241.0,
+    301.0,
+    299.0,
+    359.0
+   ],
+   "area": 3600.0,
+   "usable": true,
+   "color_hex": "#2e2e34",
+   "contours": [
+    [
+     [
+      241.0,
+      301.0
+     ],
+     [
+      241.0,
+      359.0
+     ],
+     [
+      299.0,
+      359.0
+     ],
+     [
+      299.0,
+      301.0
+     ]
+    ]
+   ],
+   "outline_source": "pixels"
+  },
+  {
+   "id": 3,
+   "cluster": 1,
+   "kind": "Colored",
+   "x": 140.0,
+   "y": 420.0,
+   "bbox": [
+    121.0,
+    401.0,
+    159.0,
+    439.0
+   ],
+   "area": 1600.0,
+   "usable": true,
+   "color_hex": "#c83c3c",
+   "contours": [
+    [
+     [
+      121.0,
+      401.0
+     ],
+     [
+      121.0,
+      439.0
+     ],
+     [
+      159.0,
+      439.0
+     ],
+     [
+      159.0,
+      401.0
+     ]
+    ]
+   ],
+   "outline_source": "pixels"
+  },
+  {
+   "id": 4,
+   "cluster": 0,
+   "kind": "Colored",
+   "x": 210.0,
+   "y": 540.0,
+   "bbox": [
+    201.0,
+    531.0,
+    219.0,
+    549.0
+   ],
+   "area": 400.0,
+   "usable": true,
+   "color_hex": "#dc5046",
+   "contours": [
+    [
+     [
+      201.0,
+      531.0
+     ],
+     [
+      201.0,
+      549.0
+     ],
+     [
+      219.0,
+      549.0
+     ],
+     [
+      219.0,
+      531.0
+     ]
+    ]
+   ],
+   "outline_source": "pixels"
+  }
+ ]
+}

@@ -1,0 +1,243 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:climbing-hold-map:hold_map",
+  "title": "hold_map",
+  "description": "The wall of one fixed-camera climbing video as one map: every hold seen on any sampled frame, fused onto the reference frame, with a stable id, the frames it was seen on, how often it was visible and detected, its colour cluster, and what still looks wrong (triggers) so a vision agent or a person can review it. holds.json (climbing_holds_v1) is the kept subset of this map; this document is the audit trail behind it.",
+  "type": "object",
+  "properties": {
+    "schema": { "const": "climbing_hold_map_v1" },
+    "source": { "$ref": "#/$defs/source" },
+    "width": { "description": "Display width of the reference frame in px; the unit of every coordinate", "type": "integer", "minimum": 1 },
+    "height": { "description": "Display height of the reference frame in px", "type": "integer", "minimum": 1 },
+    "camera": { "$ref": "#/$defs/camera" },
+    "frames": {
+      "description": "Every sampled frame, by ascending video frame index",
+      "type": "array",
+      "items": { "$ref": "#/$defs/frame" }
+    },
+    "clusters": {
+      "description": "Colour clusters of the map, by id; merges decided on review keep the smaller id and list the absorbed ids in merged_from",
+      "type": "array",
+      "items": { "$ref": "#/$defs/cluster" }
+    },
+    "holds": {
+      "description": "Every hold ever put on the map, by ascending id; ids are assigned once (top-to-bottom bands, then left to right) and never reused",
+      "type": "array",
+      "items": { "$ref": "#/$defs/hold" }
+    },
+    "orphans": {
+      "description": "Dense detections that no GRIP hold explains, in reference px; resolved ones point at the hold they became",
+      "type": "array",
+      "items": { "$ref": "#/$defs/orphan" }
+    },
+    "coverage": { "$ref": "#/$defs/coverage" },
+    "triggers": {
+      "description": "Why this map may still be wrong; an empty list means the pipeline found nothing to review",
+      "type": "array",
+      "items": { "$ref": "#/$defs/trigger" }
+    },
+    "params": { "$ref": "#/$defs/params" },
+    "history": {
+      "description": "Every change made after the map was first built, oldest first",
+      "type": "array",
+      "items": { "$ref": "#/$defs/historyEntry" }
+    }
+  },
+  "required": [ "schema", "source", "width", "height", "camera", "frames", "clusters", "holds", "orphans", "coverage", "triggers", "params", "history" ],
+  "additionalProperties": false,
+  "$defs": {
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "xy": { "type": "array", "prefixItems": [ { "type": "number" }, { "type": "number" } ], "items": false, "minItems": 2, "maxItems": 2 },
+    "bbox": { "type": "array", "prefixItems": [ { "type": "number" }, { "type": "number" }, { "type": "number" }, { "type": "number" } ], "items": false, "minItems": 4, "maxItems": 4 },
+    "rgb": { "type": "array", "prefixItems": [ { "type": "integer", "minimum": 0, "maximum": 255 }, { "type": "integer", "minimum": 0, "maximum": 255 }, { "type": "integer", "minimum": 0, "maximum": 255 } ], "items": false, "minItems": 3, "maxItems": 3 },
+    "hex": { "type": "string", "pattern": "^#[0-9a-f]{6}$" },
+    "camera": {
+      "type": "object",
+      "properties": {
+        "kind": { "enum": [ "static", "micro_shift" ] },
+        "max_shift_px": { "type": "number", "minimum": 0 },
+        "zoom_range": { "type": "array", "prefixItems": [ { "type": "number" }, { "type": "number" } ], "items": false, "minItems": 2, "maxItems": 2 }
+      },
+      "required": [ "kind", "max_shift_px", "zoom_range" ],
+      "additionalProperties": false
+    },
+    "source": {
+      "type": "object",
+      "properties": {
+        "video": { "description": "The local byte copy", "type": "string", "minLength": 1 },
+        "video_sha256": { "$ref": "#/$defs/sha256" },
+        "fps": { "type": "number", "exclusiveMinimum": 0 },
+        "n_frames": { "description": "Frame count of the video", "type": "integer", "minimum": 1 },
+        "reference": {
+          "description": "The frame every hold is expressed in",
+          "type": "object",
+          "properties": {
+            "i": { "type": "integer", "minimum": 0 },
+            "t": { "type": "number", "minimum": 0 },
+            "path": { "type": "string", "minLength": 1 },
+            "sha256": { "$ref": "#/$defs/sha256" }
+          },
+          "required": [ "i", "t", "path", "sha256" ],
+          "additionalProperties": false
+        },
+        "motion": { "description": "climbing_camera_motion_v1 the map was fused with", "type": "string", "minLength": 1 },
+        "detections": { "description": "Dense detections JSONL (climbing_hold_detections_v1) or null when GRIP keyframes alone were fused", "type": [ "string", "null" ] },
+        "pose_ledger": { "description": "Pose ledger the person boxes came from, or null", "type": [ "string", "null" ] },
+        "work_dir": { "description": "Directory holding the GRIP sessions of the keyframes", "type": "string", "minLength": 1 }
+      },
+      "required": [ "video", "video_sha256", "fps", "n_frames", "reference", "motion", "detections", "pose_ledger", "work_dir" ],
+      "additionalProperties": false
+    },
+    "frame": {
+      "type": "object",
+      "properties": {
+        "i": { "type": "integer", "minimum": 0 },
+        "t": { "type": "number", "minimum": 0 },
+        "path": { "type": "string", "minLength": 1 },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "role": { "enum": [ "reference", "keyframe", "dense" ] },
+        "grip_session": { "description": "GRIP session directory of a keyframe; null for dense frames", "type": [ "string", "null" ] },
+        "n_holds": { "description": "Holds GRIP found on this frame at fusion time; null for dense frames", "type": [ "integer", "null" ] },
+        "person_area_frac": { "description": "Share of the frame covered by person boxes", "type": "number", "minimum": 0 }
+      },
+      "required": [ "i", "t", "path", "sha256", "role", "grip_session", "n_holds", "person_area_frac" ],
+      "additionalProperties": false
+    },
+    "cluster": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer", "minimum": 0 },
+        "name": { "description": "GRIP's colour name; a merged cluster joins the names it merged with ' / '", "type": "string", "minLength": 1 },
+        "kind": { "description": "GRIP's class of the cluster (Colored, Black, Gray, White)", "type": "string", "minLength": 1 },
+        "rgb": { "$ref": "#/$defs/rgb" },
+        "color_hex": { "$ref": "#/$defs/hex" },
+        "hue": { "description": "Lab chroma angle of the cluster centre; -1 for black, gray and white", "type": "number" },
+        "ab": { "description": "Lab chroma centre [a*, b*]; [0, 0] for black, gray and white", "$ref": "#/$defs/xy" },
+        "n_holds": { "description": "Kept holds of this cluster", "type": "integer", "minimum": 0 },
+        "area_frac": { "description": "Share of the held area, in percent", "type": "number", "minimum": 0 },
+        "merged_from": { "description": "Cluster ids absorbed into this one on review; empty when none", "type": "array", "items": { "type": "integer", "minimum": 0 } }
+      },
+      "required": [ "id", "name", "kind", "rgb", "color_hex", "hue", "ab", "n_holds", "area_frac", "merged_from" ],
+      "additionalProperties": false
+    },
+    "historyEntry": {
+      "type": "object",
+      "properties": {
+        "action": { "description": "build = first fusion; add / remove / erase / restore / reassign / merge_clusters = one review decision kind; review = the summary line of one applied review", "enum": [ "build", "add", "remove", "erase", "restore", "reassign", "merge_clusters", "review" ] },
+        "by": { "description": "pipeline = automatic; agent = a vision agent's reviewed decision; human = a person's decision", "enum": [ "pipeline", "agent", "human" ] },
+        "review_id": { "description": "The review the change came from; null for the pipeline's own build and resolutions", "type": [ "string", "null" ] },
+        "at": { "description": "ISO 8601 time of the change", "type": "string", "minLength": 1 },
+        "detail": { "type": "string" }
+      },
+      "required": [ "action", "by", "review_id", "at", "detail" ],
+      "additionalProperties": false
+    },
+    "hold": {
+      "type": "object",
+      "properties": {
+        "id": { "description": "Stable map id; holds.json and every downstream product refer to it", "type": "integer", "minimum": 0 },
+        "state": {
+          "description": "kept = in holds.json; erased = judged not a hold (stain, bolt, clothing); removed = a real hold kept out of the line (wrong colour); erased and removed stay here so ids never shift",
+          "enum": [ "kept", "erased", "removed" ]
+        },
+        "cluster": { "description": "Colour cluster; null once erased", "type": [ "integer", "null" ] },
+        "kind": { "description": "GRIP's class of the hold (Colored, Black, Gray, White)", "type": "string", "minLength": 1 },
+        "x": { "description": "Centroid x in reference px", "type": "number" },
+        "y": { "description": "Centroid y in reference px", "type": "number" },
+        "bbox": { "description": "Tight box of the hold in reference px", "$ref": "#/$defs/bbox" },
+        "area": { "description": "Pixel count in reference px²", "type": "number", "exclusiveMinimum": 0 },
+        "usable": { "description": "area >= params.min_area: may be a contact target", "type": "boolean" },
+        "color_hex": { "description": "Mean colour of the hold's cluster; null when it has none", "type": [ "string", "null" ], "pattern": "^#[0-9a-f]{6}$" },
+        "ab": { "description": "Median Lab chroma of the hold over its GRIP observations", "$ref": "#/$defs/xy" },
+        "contours": {
+          "description": "Outlines of the hold in reference px, largest first, warped from the GRIP frame with the largest observation",
+          "type": "array",
+          "items": { "type": "array", "minItems": 3, "items": { "$ref": "#/$defs/xy" } }
+        },
+        "outline_source": { "enum": [ "pixels", "bbox" ] },
+        "observations": {
+          "description": "Every GRIP detection fused into this hold, oldest frame first",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "frame_i": { "type": "integer", "minimum": 0 },
+              "grip_id": { "description": "GRIP's hold id on that frame; null for a dense observation", "type": [ "integer", "null" ], "minimum": 0 },
+              "area": { "description": "Area as measured on that frame, reference px²", "type": "number", "exclusiveMinimum": 0 },
+              "source": { "description": "grip = found by GRIP analyze; grip_add = cut out by GRIP edit --add after dense detection or review pointed at it; dense = GRIP cut no mask, the box is the detector's and the colour was read off the reference frame", "enum": [ "grip", "grip_add", "dense" ] }
+            },
+            "required": [ "frame_i", "grip_id", "area", "source" ],
+            "additionalProperties": false
+          }
+        },
+        "seen": { "description": "Dense frames in which the fast detector found this hold", "type": "integer", "minimum": 0 },
+        "visible": { "description": "Dense frames in which no person box covered this hold", "type": "integer", "minimum": 0 },
+        "first_seen_t": { "type": "number", "minimum": 0 },
+        "last_seen_t": { "type": "number", "minimum": 0 },
+        "history": { "type": "array", "items": { "$ref": "#/$defs/historyEntry" } }
+      },
+      "required": [ "id", "state", "cluster", "kind", "x", "y", "bbox", "area", "usable", "color_hex", "ab", "contours", "outline_source", "observations", "seen", "visible", "first_seen_t", "last_seen_t", "history" ],
+      "additionalProperties": false,
+      "allOf": [
+        { "if": { "properties": { "outline_source": { "const": "pixels" } }, "required": [ "outline_source" ] },
+          "then": { "properties": { "contours": { "minItems": 1 } } } },
+        { "else": { "properties": { "contours": { "maxItems": 0 } } } }
+      ]
+    },
+    "orphan": {
+      "type": "object",
+      "properties": {
+        "bbox": { "description": "Median box of the cluster in reference px", "$ref": "#/$defs/bbox" },
+        "n": { "description": "Dense frames in which it was detected", "type": "integer", "minimum": 1 },
+        "first_t": { "type": "number", "minimum": 0 },
+        "last_t": { "type": "number", "minimum": 0 },
+        "resolved": { "description": "True when GRIP cut a hold out of it", "type": "boolean" },
+        "hold_id": { "description": "The hold it became; null while unresolved", "type": [ "integer", "null" ] }
+      },
+      "required": [ "bbox", "n", "first_t", "last_t", "resolved", "hold_id" ],
+      "additionalProperties": false
+    },
+    "coverage": {
+      "type": "object",
+      "properties": {
+        "grid": { "description": "[cols, rows] of the wall grid", "type": "array", "prefixItems": [ { "type": "integer", "minimum": 1 }, { "type": "integer", "minimum": 1 } ], "items": false, "minItems": 2, "maxItems": 2 },
+        "cells": { "description": "cols x rows counts of kept usable holds, row-major", "type": "array", "items": { "type": "array", "items": { "type": "integer", "minimum": 0 } } },
+        "gaps": { "description": "[col, row] of empty cells whose neighbours are dense", "type": "array", "items": { "type": "array", "prefixItems": [ { "type": "integer" }, { "type": "integer" } ], "items": false, "minItems": 2, "maxItems": 2 } },
+        "density": { "description": "Kept usable holds per megapixel of the frame", "type": "number", "minimum": 0 }
+      },
+      "required": [ "grid", "cells", "gaps", "density" ],
+      "additionalProperties": false
+    },
+    "trigger": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "description": "low_density = few usable holds for the wall; coverage_gap = empty wall cells among dense ones; cluster_split_suspect = two clusters that may be one colour split by lighting; seen_once = holds GRIP saw on a single frame only; low_consistency = holds the dense detector rarely finds while they are visible; orphan_unresolved = dense detections GRIP could not cut out; dense_hold = holds whose geometry is a detector box because GRIP cut no mask (confirm they are holds)",
+          "enum": [ "low_density", "coverage_gap", "cluster_split_suspect", "seen_once", "low_consistency", "orphan_unresolved", "dense_hold" ]
+        },
+        "detail": { "type": "string", "minLength": 1 },
+        "hold_ids": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+        "cluster_ids": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+        "cells": { "type": "array", "items": { "type": "array", "prefixItems": [ { "type": "integer" }, { "type": "integer" } ], "items": false, "minItems": 2, "maxItems": 2 } }
+      },
+      "required": [ "kind", "detail", "hold_ids", "cluster_ids", "cells" ],
+      "additionalProperties": false
+    },
+    "params": {
+      "type": "object",
+      "properties": {
+        "max_dim": { "description": "GRIP analysis long edge of every keyframe", "type": "integer", "minimum": 1 },
+        "min_area": { "description": "Smallest reference px² that may be a contact target", "type": "number", "exclusiveMinimum": 0 },
+        "fuse_iou": { "description": "Warped boxes of two GRIP detections fuse when their IoU reaches this", "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+        "match_iou": { "description": "Dense box to hold matching threshold", "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+        "color_tol_ab": { "description": "Lab chroma distance at which a hold from another frame joins the nearest cluster", "type": "number", "exclusiveMinimum": 0 },
+        "split_de": { "description": "Lab chroma distance under which two clusters are suspected to be one colour", "type": "number", "exclusiveMinimum": 0 },
+        "min_orphan_frames": { "description": "Dense frames an unresolved detection needs before it counts as an orphan", "type": "integer", "minimum": 1 },
+        "min_holds": { "description": "Usable holds below this trigger low_density", "type": "integer", "minimum": 1 }
+      },
+      "required": [ "max_dim", "min_area", "fuse_iou", "match_iou", "color_tol_ab", "split_de", "min_orphan_frames", "min_holds" ],
+      "additionalProperties": false
+    }
+  }
+}

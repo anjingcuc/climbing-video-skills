@@ -1,0 +1,548 @@
+{
+ "schema": "climbing_hold_map_v1",
+ "source": {
+  "video": "clip.mp4",
+  "video_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "fps": 30.0,
+  "n_frames": 31,
+  "reference": {
+   "i": 0,
+   "t": 0.0,
+   "path": "C:\\Users\\anjing\\AppData\\Local\\Temp\\tmpghf3r119\\frames\\f000000.png",
+   "sha256": "7c8dbd9c974557aa5491418e0b9af791b826452be9fe36c1585d2c53167f7d90"
+  },
+  "motion": "C:\\Users\\anjing\\AppData\\Local\\Temp\\tmpghf3r119\\motion.jsonl",
+  "detections": null,
+  "pose_ledger": null,
+  "work_dir": "C:\\Users\\anjing\\AppData\\Local\\Temp\\tmpghf3r119\\work"
+ },
+ "width": 400,
+ "height": 600,
+ "camera": {
+  "kind": "static",
+  "max_shift_px": 0.0,
+  "zoom_range": [
+   1.0,
+   1.0
+  ]
+ },
+ "frames": [
+  {
+   "i": 0,
+   "t": 0.0,
+   "path": "C:\\Users\\anjing\\AppData\\Local\\Temp\\tmpghf3r119\\frames\\f000000.png",
+   "sha256": "7c8dbd9c974557aa5491418e0b9af791b826452be9fe36c1585d2c53167f7d90",
+   "role": "reference",
+   "grip_session": "C:\\Users\\anjing\\AppData\\Local\\Temp\\tmpghf3r119\\work\\grip\\f000000",
+   "n_holds": 3,
+   "person_area_frac": 0.0
+  },
+  {
+   "i": 15,
+   "t": 0.5,
+   "path": "C:\\Users\\anjing\\AppData\\Local\\Temp\\tmpghf3r119\\frames\\f000015.png",
+   "sha256": "1633c90bee8d8c18ecd6bfd670052ac955d4064c312405593fd0d7b8035b1ba0",
+   "role": "keyframe",
+   "grip_session": "C:\\Users\\anjing\\AppData\\Local\\Temp\\tmpghf3r119\\work\\grip\\f000015",
+   "n_holds": 2,
+   "person_area_frac": 0.0
+  },
+  {
+   "i": 30,
+   "t": 1.0,
+   "path": "C:\\Users\\anjing\\AppData\\Local\\Temp\\tmpghf3r119\\frames\\f000030.png",
+   "sha256": "5b08028361f0c1951d68cbe209b47a8b5ca48487e850423d87a84afed0d33ee1",
+   "role": "keyframe",
+   "grip_session": "C:\\Users\\anjing\\AppData\\Local\\Temp\\tmpghf3r119\\work\\grip\\f000030",
+   "n_holds": 2,
+   "person_area_frac": 0.0
+  }
+ ],
+ "clusters": [
+  {
+   "id": 0,
+   "name": "红 red",
+   "kind": "Colored",
+   "rgb": [
+    220,
+    80,
+    70
+   ],
+   "hue": 25.0,
+   "ab": [
+    40.0,
+    20.0
+   ],
+   "n_holds": 2,
+   "area_frac": 22.7,
+   "merged_from": [],
+   "color_hex": "#dc5046"
+  },
+  {
+   "id": 1,
+   "name": "深红 dark red",
+   "kind": "Colored",
+   "rgb": [
+    200,
+    60,
+    60
+   ],
+   "hue": 20.0,
+   "ab": [
+    44.0,
+    18.0
+   ],
+   "n_holds": 1,
+   "area_frac": 18.2,
+   "merged_from": [],
+   "color_hex": "#c83c3c"
+  },
+  {
+   "id": 2,
+   "name": "黑 black",
+   "kind": "Black",
+   "rgb": [
+    46,
+    46,
+    52
+   ],
+   "hue": -1.0,
+   "ab": [
+    0.0,
+    0.0
+   ],
+   "n_holds": 2,
+   "area_frac": 59.1,
+   "merged_from": [],
+   "color_hex": "#2e2e34"
+  }
+ ],
+ "holds": [
+  {
+   "id": 0,
+   "state": "kept",
+   "cluster": 2,
+   "kind": "Black",
+   "x": 360.0,
+   "y": 80.0,
+   "bbox": [
+    341.0,
+    61.0,
+    379.0,
+    99.0
+   ],
+   "area": 1600.0,
+   "color_hex": "#2e2e34",
+   "ab": [
+    0.0,
+    0.0
+   ],
+   "contours": [
+    [
+     [
+      341.0,
+      61.0
+     ],
+     [
+      341.0,
+      99.0
+     ],
+     [
+      379.0,
+      99.0
+     ],
+     [
+      379.0,
+      61.0
+     ]
+    ]
+   ],
+   "outline_source": "pixels",
+   "observations": [
+    {
+     "frame_i": 15,
+     "grip_id": 1,
+     "area": 1600.0,
+     "source": "grip"
+    }
+   ],
+   "seen": 0,
+   "visible": 0,
+   "first_seen_t": 0.5,
+   "last_seen_t": 0.5,
+   "history": []
+  },
+  {
+   "id": 1,
+   "state": "kept",
+   "cluster": 0,
+   "kind": "Colored",
+   "x": 60.0,
+   "y": 100.0,
+   "bbox": [
+    41.0,
+    81.0,
+    79.0,
+    119.0
+   ],
+   "area": 1600.0,
+   "usable": true,
+   "color_hex": "#dc5046",
+   "ab": [
+    40.0,
+    20.0
+   ],
+   "contours": [
+    [
+     [
+      41.0,
+      81.0
+     ],
+     [
+      41.0,
+      119.0
+     ],
+     [
+      79.0,
+      119.0
+     ],
+     [
+      79.0,
+      81.0
+     ]
+    ]
+   ],
+   "outline_source": "pixels",
+   "observations": [
+    {
+     "frame_i": 0,
+     "grip_id": 0,
+     "area": 1600.0,
+     "source": "grip"
+    },
+    {
+     "frame_i": 15,
+     "grip_id": 0,
+     "area": 1600.0,
+     "source": "grip"
+    }
+   ],
+   "seen": 0,
+   "visible": 0,
+   "first_seen_t": 0.0,
+   "last_seen_t": 0.5,
+   "history": []
+  },
+  {
+   "id": 2,
+   "state": "kept",
+   "cluster": 2,
+   "kind": "Black",
+   "x": 270.0,
+   "y": 330.0,
+   "bbox": [
+    241.0,
+    301.0,
+    299.0,
+    359.0
+   ],
+   "area": 3600.0,
+   "usable": true,
+   "color_hex": "#2e2e34",
+   "ab": [
+    0.0,
+    0.0
+   ],
+   "contours": [
+    [
+     [
+      241.0,
+      301.0
+     ],
+     [
+      241.0,
+      359.0
+     ],
+     [
+      299.0,
+      359.0
+     ],
+     [
+      299.0,
+      301.0
+     ]
+    ]
+   ],
+   "outline_source": "pixels",
+   "observations": [
+    {
+     "frame_i": 0,
+     "grip_id": 1,
+     "area": 3600.0,
+     "source": "grip"
+    },
+    {
+     "frame_i": 30,
+     "grip_id": 0,
+     "area": 3600.0,
+     "source": "grip"
+    }
+   ],
+   "seen": 0,
+   "visible": 0,
+   "first_seen_t": 0.0,
+   "last_seen_t": 1.0,
+   "history": []
+  },
+  {
+   "id": 3,
+   "state": "kept",
+   "cluster": 1,
+   "kind": "Colored",
+   "x": 140.0,
+   "y": 420.0,
+   "bbox": [
+    121.0,
+    401.0,
+    159.0,
+    439.0
+   ],
+   "area": 1600.0,
+   "usable": true,
+   "color_hex": "#c83c3c",
+   "ab": [
+    44.0,
+    18.0
+   ],
+   "contours": [
+    [
+     [
+      121.0,
+      401.0
+     ],
+     [
+      121.0,
+      439.0
+     ],
+     [
+      159.0,
+      439.0
+     ],
+     [
+      159.0,
+      401.0
+     ]
+    ]
+   ],
+   "outline_source": "pixels",
+   "observations": [
+    {
+     "frame_i": 0,
+     "grip_id": 2,
+     "area": 1600.0,
+     "source": "grip"
+    }
+   ],
+   "seen": 0,
+   "visible": 0,
+   "first_seen_t": 0.0,
+   "last_seen_t": 0.0,
+   "history": []
+  },
+  {
+   "id": 4,
+   "state": "kept",
+   "cluster": 0,
+   "kind": "Colored",
+   "x": 210.0,
+   "y": 540.0,
+   "bbox": [
+    201.0,
+    531.0,
+    219.0,
+    549.0
+   ],
+   "area": 400.0,
+   "usable": true,
+   "color_hex": "#dc5046",
+   "ab": [
+    40.0,
+    20.0
+   ],
+   "contours": [
+    [
+     [
+      201.0,
+      531.0
+     ],
+     [
+      201.0,
+      549.0
+     ],
+     [
+      219.0,
+      549.0
+     ],
+     [
+      219.0,
+      531.0
+     ]
+    ]
+   ],
+   "outline_source": "pixels",
+   "observations": [
+    {
+     "frame_i": 30,
+     "grip_id": 1,
+     "area": 400.0,
+     "source": "grip"
+    }
+   ],
+   "seen": 0,
+   "visible": 0,
+   "first_seen_t": 1.0,
+   "last_seen_t": 1.0,
+   "history": []
+  }
+ ],
+ "orphans": [],
+ "coverage": {
+  "grid": [
+   6,
+   10
+  ],
+  "cells": [
+   [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1
+   ],
+   [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    0,
+    0,
+    0,
+    1,
+    0
+   ],
+   [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    0,
+    1,
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    0,
+    0,
+    1,
+    0,
+    0
+   ]
+  ],
+  "gaps": [],
+  "density": 20.83
+ },
+ "triggers": [
+  {
+   "kind": "low_density",
+   "detail": "only 5 usable holds on the wall",
+   "hold_ids": [],
+   "cluster_ids": [],
+   "cells": []
+  },
+  {
+   "kind": "cluster_split_suspect",
+   "detail": "'红 red' (2) and '深红 dark red' (1) may be one colour split by lighting: dE_ab 4.5",
+   "hold_ids": [],
+   "cluster_ids": [
+    0,
+    1
+   ],
+   "cells": []
+  },
+  {
+   "kind": "seen_once",
+   "detail": "3 holds were cut out on a single frame and rarely detected elsewhere",
+   "hold_ids": [
+    0,
+    3,
+    4
+   ],
+   "cluster_ids": [],
+   "cells": []
+  }
+ ],
+ "params": {
+  "max_dim": 3200,
+  "min_area": 320.0,
+  "fuse_iou": 0.5,
+  "match_iou": 0.4,
+  "color_tol_ab": 20.0,
+  "split_de": 14.0,
+  "min_orphan_frames": 3,
+  "min_holds": 40
+ },
+ "history": [
+  {
+   "action": "build",
+   "by": "pipeline",
+   "review_id": null,
+   "at": "2026-12-20T22:08:15+08:00",
+   "detail": "3 GRIP keyframes, 0 dense frames, 5 holds"
+  }
+ ]
+}

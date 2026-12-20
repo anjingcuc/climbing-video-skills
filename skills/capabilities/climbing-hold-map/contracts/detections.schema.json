@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:climbing-hold-map:detections",
+  "title": "detections",
+  "description": "One record of climbing_hold_detections_v1: fast detector output over many frames of a fixed-camera climbing video. A meta line comes first, then one record per detected frame. Boxes are display px of their own frame; climbing-hold-map warps them onto the reference frame with the camera motion and uses them for recall and visibility, never for masks or colours, which stay GRIP's.",
+  "type": "object",
+  "properties": {
+    "schema": { "const": "climbing_hold_detections_v1" },
+    "kind": { "enum": [ "meta", "frame" ] }
+  },
+  "required": [ "schema", "kind" ],
+  "$defs": {
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "box": {
+      "description": "[x0, y0, x1, y1] in display px of the frame",
+      "type": "array",
+      "prefixItems": [ { "type": "number" }, { "type": "number" }, { "type": "number" }, { "type": "number" } ],
+      "items": false, "minItems": 4, "maxItems": 4
+    },
+    "meta": {
+      "type": "object",
+      "properties": {
+        "schema": { "const": "climbing_hold_detections_v1" },
+        "kind": { "const": "meta" },
+        "video": { "type": "string", "minLength": 1 },
+        "video_sha256": { "$ref": "#/$defs/sha256" },
+        "width": { "type": "integer", "minimum": 1 },
+        "height": { "type": "integer", "minimum": 1 },
+        "fps": { "type": "number", "exclusiveMinimum": 0 },
+        "n_frames": { "description": "Frame count of the video", "type": "integer", "minimum": 1 },
+        "stride": { "description": "Every stride-th frame was detected", "type": "integer", "minimum": 1 },
+        "hold_model": {
+          "type": "object",
+          "properties": {
+            "path": { "type": "string", "minLength": 1 },
+            "sha256": { "$ref": "#/$defs/sha256" },
+            "imgsz": { "type": "integer", "minimum": 1 },
+            "conf": { "type": "number", "minimum": 0, "maximum": 1 },
+            "device": { "type": "string", "minLength": 1 }
+          },
+          "required": [ "path", "sha256", "imgsz", "conf", "device" ],
+          "additionalProperties": false
+        },
+        "person_model": {
+          "description": "COCO person detector run alongside; null when person boxes come from the pose ledger instead",
+          "oneOf": [
+            { "type": "null" },
+            { "type": "object", "properties": {
+              "path": { "type": "string", "minLength": 1 },
+              "sha256": { "$ref": "#/$defs/sha256" },
+              "conf": { "type": "number", "minimum": 0, "maximum": 1 }
+            }, "required": [ "path", "sha256", "conf" ], "additionalProperties": false }
+          ]
+        }
+      },
+      "required": [ "schema", "kind", "video", "video_sha256", "width", "height", "fps", "n_frames", "stride", "hold_model", "person_model" ],
+      "additionalProperties": false
+    },
+    "frame": {
+      "type": "object",
+      "properties": {
+        "schema": { "const": "climbing_hold_detections_v1" },
+        "kind": { "const": "frame" },
+        "i": { "description": "Video frame index", "type": "integer", "minimum": 0 },
+        "t": { "type": "number", "minimum": 0 },
+        "ok": { "description": "False when the frame could not be decoded; the box lists are then empty", "type": "boolean" },
+        "boxes": { "description": "Hold boxes [x0, y0, x1, y1, conf]", "type": "array", "items": { "type": "array", "prefixItems": [ { "type": "number" }, { "type": "number" }, { "type": "number" }, { "type": "number" }, { "type": "number" } ], "items": false, "minItems": 5, "maxItems": 5 } },
+        "person_boxes": { "description": "Person boxes [x0, y0, x1, y1, conf]", "type": "array", "items": { "type": "array", "prefixItems": [ { "type": "number" }, { "type": "number" }, { "type": "number" }, { "type": "number" }, { "type": "number" } ], "items": false, "minItems": 5, "maxItems": 5 } }
+      },
+      "required": [ "schema", "kind", "i", "t", "ok", "boxes", "person_boxes" ],
+      "additionalProperties": false
+    }
+  },
+  "oneOf": [ { "$ref": "#/$defs/meta" }, { "$ref": "#/$defs/frame" } ]
+}

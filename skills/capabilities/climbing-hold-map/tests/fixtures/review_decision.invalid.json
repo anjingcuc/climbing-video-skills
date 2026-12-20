@@ -1,0 +1,32 @@
+{
+ "schema": "climbing_hold_review_v1",
+ "review_id": "rv-b46b2ea7-20261220-220816",
+ "packet_sha256": "e43faae77ecc3ccca810127cde13a160146b9dc94b76ea1441698083bd7ad068",
+ "by": {
+  "kind": "agent",
+  "agent": "kimi-coding/k3"
+ },
+ "no_change": true,
+ "decisions": {
+  "erase": [
+   {
+    "hold_id": 0,
+    "reason": "a stain"
+   }
+  ],
+  "remove": [],
+  "restore": [],
+  "add": [],
+  "reassign": [],
+  "merge_clusters": [
+   [
+    0,
+    1
+   ]
+  ]
+ },
+ "triggers_addressed": [
+  "seen_once"
+ ],
+ "notes": "fixture"
+}

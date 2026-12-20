@@ -1,0 +1,168 @@
+{
+ "schema": "climbing_review_task_v1",
+ "review_id": "rv-b46b2ea7-20261220-220816",
+ "created_at": "2026-12-20T22:08:16+08:00",
+ "hold_map": {
+  "path": "C:\\Users\\anjing\\AppData\\Local\\Temp\\tmpghf3r119\\hold_map.json",
+  "sha256": "b46b2ea71909292d23a0e0e62340de7ad2e2850ee02e5e20478f25f357ffe4ba"
+ },
+ "image_size": [
+  400,
+  600
+ ],
+ "reference_frame": "C:\\Users\\anjing\\AppData\\Local\\Temp\\tmpghf3r119\\frames\\f000000.png",
+ "images": {
+  "overview": "overview.png",
+  "clusters": "clusters.png"
+ },
+ "tiles": [
+  {
+   "id": "tile one",
+   "bbox": [
+    0,
+    0,
+    400,
+    600
+   ],
+   "path": "tile_r0c0.png",
+   "hold_ids": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ]
+  }
+ ],
+ "holds": [
+  {
+   "id": 0,
+   "bbox": [
+    341.0,
+    61.0,
+    379.0,
+    99.0
+   ],
+   "cluster": 2,
+   "state": "kept",
+   "cluster_name": "黑 black",
+   "seen": 0,
+   "visible": 0
+  },
+  {
+   "id": 1,
+   "bbox": [
+    41.0,
+    81.0,
+    79.0,
+    119.0
+   ],
+   "cluster": 0,
+   "state": "kept",
+   "cluster_name": "红 red",
+   "seen": 0,
+   "visible": 0
+  },
+  {
+   "id": 2,
+   "bbox": [
+    241.0,
+    301.0,
+    299.0,
+    359.0
+   ],
+   "cluster": 2,
+   "state": "kept",
+   "cluster_name": "黑 black",
+   "seen": 0,
+   "visible": 0
+  },
+  {
+   "id": 3,
+   "bbox": [
+    121.0,
+    401.0,
+    159.0,
+    439.0
+   ],
+   "cluster": 1,
+   "state": "kept",
+   "cluster_name": "深红 dark red",
+   "seen": 0,
+   "visible": 0
+  },
+  {
+   "id": 4,
+   "bbox": [
+    201.0,
+    531.0,
+    219.0,
+    549.0
+   ],
+   "cluster": 0,
+   "state": "kept",
+   "cluster_name": "红 red",
+   "seen": 0,
+   "visible": 0
+  }
+ ],
+ "clusters": [
+  {
+   "id": 0,
+   "name": "红 red",
+   "color_hex": "#dc5046",
+   "n_holds": 2
+  },
+  {
+   "id": 1,
+   "name": "深红 dark red",
+   "color_hex": "#c83c3c",
+   "n_holds": 1
+  },
+  {
+   "id": 2,
+   "name": "黑 black",
+   "color_hex": "#2e2e34",
+   "n_holds": 2
+  }
+ ],
+ "triggers": [
+  {
+   "kind": "low_density",
+   "detail": "only 5 usable holds on the wall",
+   "hold_ids": [],
+   "cluster_ids": [],
+   "cells": []
+  },
+  {
+   "kind": "cluster_split_suspect",
+   "detail": "'红 red' (2) and '深红 dark red' (1) may be one colour split by lighting: dE_ab 4.5",
+   "hold_ids": [],
+   "cluster_ids": [
+    0,
+    1
+   ],
+   "cells": []
+  },
+  {
+   "kind": "seen_once",
+   "detail": "3 holds were cut out on a single frame and rarely detected elsewhere",
+   "hold_ids": [
+    0,
+    3,
+    4
+   ],
+   "cluster_ids": [],
+   "cells": []
+  }
+ ],
+ "questions": [
+  "Are there climbing holds on the wall that the map does not list? Look at every tile, especially empty regions next to dense ones. Give each as a box inside one tile.",
+  "Are any listed holds not holds at all (a stain, a bolt, a logo, clothing, a bystander, the mat)? Give their ids to erase.",
+  "Do any listed holds carry the wrong colour cluster? Give the id and the cluster it belongs to.",
+  "Are two colour clusters really one route colour split by lighting (same hue, different brightness)? Name the pair to merge; otherwise say so explicitly.",
+  "Holds the detector rarely finds while visible: are they real holds? Keep or erase them."
+ ],
+ "output_schema": "climbing_hold_review_v1",
+ "prompt": "REVIEW_PROMPT.md"
+}

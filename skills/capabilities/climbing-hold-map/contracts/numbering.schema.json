@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:climbing-hold-map:numbering",
+  "title": "numbering",
+  "description": "The route holds of one line, numbered twice: line_no follows the IFSC topo rule (holds further along the smooth route line get higher numbers; holds at the same distance along the line that are alternatives share a number and differ in alt), contact_order is the reveal's order of first valid contact (null when the hold was never touched). Both refer to the same stable hold id. Route cards draw line_no; progress badges appear in contact order.",
+  "type": "object",
+  "properties": {
+    "schema": { "const": "climbing_hold_numbering_v1" },
+    "source": {
+      "type": "object",
+      "properties": {
+        "holds": { "description": "holds.json the ids and boxes come from", "type": "string", "minLength": 1 },
+        "hold_map": { "description": "hold_map.json behind it, or null when the holds came from one frame", "type": [ "string", "null" ] },
+        "reveal": { "description": "reveal.json the contact order comes from, or null when numbering without contact", "type": [ "string", "null" ] }
+      },
+      "required": [ "holds", "hold_map", "reveal" ],
+      "additionalProperties": false
+    },
+    "image_size": { "description": "[width, height] in px; the unit of every coordinate", "$ref": "#/$defs/size" },
+    "selection": {
+      "description": "How the route hold set was chosen",
+      "type": "object",
+      "properties": {
+        "by": {
+          "description": "clusters = every kept hold of the listed clusters; reveal = the reveal set of one climb; hold_ids = the ids given explicitly",
+          "enum": [ "clusters", "reveal", "hold_ids" ]
+        },
+        "clusters": { "description": "Cluster ids when by is clusters; empty otherwise", "type": "array", "items": { "type": "integer", "minimum": 0 } },
+        "hold_ids": { "description": "Hold ids when by is hold_ids; the reveal set when by is reveal; empty when by is clusters", "type": "array", "items": { "type": "integer", "minimum": 0 } }
+      },
+      "required": [ "by", "clusters", "hold_ids" ],
+      "additionalProperties": false
+    },
+    "route_hold_ids": { "description": "The numbered holds, ascending", "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "integer", "minimum": 0 } },
+    "params": {
+      "type": "object",
+      "properties": {
+        "start_hold_ids": { "description": "Holds taken as the start: they share number 1", "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "integer", "minimum": 0 } },
+        "tie": { "description": "Holds whose arc-length positions differ by at most this share of the line share a number", "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+        "alt_px": { "description": "Alternatives share a number only when they lie within this many pixels of each other", "type": "number", "exclusiveMinimum": 0 },
+        "hands_only": { "description": "True when foot-only holds were left out of the numbering", "type": "boolean" }
+      },
+      "required": [ "start_hold_ids", "tie", "alt_px", "hands_only" ],
+      "additionalProperties": false
+    },
+    "axis": {
+      "description": "The route line: a smooth polyline through the holds from the start to the far end",
+      "type": "object",
+      "properties": {
+        "from": { "$ref": "#/$defs/xy" },
+        "to": { "$ref": "#/$defs/xy" },
+        "points": { "description": "Polyline vertices in px", "type": "array", "minItems": 2, "items": { "$ref": "#/$defs/xy" } },
+        "length_px": { "type": "number", "exclusiveMinimum": 0 },
+        "principal": { "description": "Unit vector from the start towards the far end", "$ref": "#/$defs/xy" }
+      },
+      "required": [ "from", "to", "points", "length_px", "principal" ],
+      "additionalProperties": false
+    },
+    "max_line_no": { "description": "The highest line_no given", "type": "integer", "minimum": 1 },
+    "entries": {
+      "description": "One per numbered hold, by line_no then alt",
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/entry" }
+    },
+    "untouched_hold_ids": { "description": "Numbered holds with no contact order", "type": "array", "uniqueItems": true, "items": { "type": "integer", "minimum": 0 } },
+    "warnings": { "type": "array", "items": { "type": "string" } }
+  },
+  "required": [ "schema", "source", "image_size", "selection", "route_hold_ids", "params", "axis", "max_line_no", "entries", "untouched_hold_ids", "warnings" ],
+  "additionalProperties": false,
+  "$defs": {
+    "size": { "type": "array", "prefixItems": [ { "type": "integer", "minimum": 1 }, { "type": "integer", "minimum": 1 } ], "items": false, "minItems": 2, "maxItems": 2 },
+    "xy": { "type": "array", "prefixItems": [ { "type": "number" }, { "type": "number" } ], "items": false, "minItems": 2, "maxItems": 2 },
+    "limbs": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "enum": [ "lh", "rh", "lf", "rf" ] } },
+    "entry": {
+      "type": "object",
+      "properties": {
+        "hold_id": { "type": "integer", "minimum": 0 },
+        "line_no": { "description": "Number along the route line, from 1", "type": "integer", "minimum": 1 },
+        "alt": { "description": "Empty for a single hold at that distance; a, b, ... for alternatives, left to right seen from the climber", "type": "string", "pattern": "^$|^[a-z]$" },
+        "label": { "description": "What the badge shows: the line number; alternatives share it", "type": "string", "minLength": 1 },
+        "s": { "description": "Arc-length position along the route line, 0 at the start and 1 at the far end", "type": "number", "minimum": 0, "maximum": 1 },
+        "lateral": { "description": "Signed distance from the route line in px; positive to the climber's right", "type": "number" },
+        "kind": {
+          "description": "hand = touched by hands only, foot = by feet only, both = by hands and feet, unknown = never touched",
+          "enum": [ "hand", "foot", "both", "unknown" ]
+        },
+        "contact_order": { "description": "Reveal order of first valid contact; null when never touched", "type": [ "integer", "null" ], "minimum": 1 },
+        "t": { "description": "Time of first contact in seconds; null when never touched", "type": [ "number", "null" ], "minimum": 0 },
+        "limbs": { "description": "Limbs that were on the hold; empty when never touched", "type": "array", "uniqueItems": true, "items": { "enum": [ "lh", "rh", "lf", "rf" ] } },
+        "x": { "description": "Centroid of the hold in px (from holds.json)", "type": "number" },
+        "y": { "type": "number" }
+      },
+      "required": [ "hold_id", "line_no", "alt", "label", "s", "lateral", "kind", "contact_order", "t", "limbs", "x", "y" ],
+      "additionalProperties": false
+    }
+  }
+}
