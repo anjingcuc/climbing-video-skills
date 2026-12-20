@@ -14,7 +14,7 @@ python scripts/readline.py \
   [--start 0] --end <读线结束秒> [--width 1080] [--ffmpeg ffmpeg] [--ffprobe ffprobe]
 ```
 
-- `holds` 与 `reveal` 是 climbing-grip-contact 的当前线路产物；`media` 是 climbing-media-prep 的六字段媒体描述。脚本按生产者的 schema 校验，不 import 这些技能，也不改写 holds / reveal / contacts。
+- `holds` 与 `reveal` 是 climbing-grip-contact 的当前线路产物；读线视频兼容 v1/v2，静帧只收 v2。`media` 是 climbing-media-prep 的六字段媒体描述。脚本按生产者 schema 校验，不 import 这些技能，也不改写 holds / reveal / contacts。
 - `--events` 是本技能的 `climbing_readline_events_v1`。每条实测事件包含 `hold_id/contact_order/display_t/x/y/source/evidence`；`contact_order` 复制对应 reveal 事件的 `order`，`display_t` 只描述展示时刻，`source/evidence` 记录观测来源与帧号或清单一类可追溯引用。事件按 `display_t` 不减排列，岩点不能重复，`contact_order` 必须与 reveal 一致。
 - 省略 `--events` 保留旧输入兼容：沿用历史 reveal 展示时序与 `legacy_reveal` source/evidence，但 `mode=numbered` 且不画激光，不再把接触时刻伪装成激光事件。新读线应显式传事件契约；空 `events` 表示零可用激光事件，使用 `contact_order` 来源并记录 `no_usable_laser_events`，与省略参数不同。
 - `--media` 的文件由智能体从 `assets/identity.json` 所选中记录的 `media` 原样提取。读线渲染后，再由 climbing-media-prep `probe` 生成 `work/readline.media.json`，供难度讲解清单引用。
@@ -24,7 +24,7 @@ python scripts/readline.py \
 
 ## 接触事实与展示事件
 
-1. climbing-grip-contact 已计算线路集合：颜色候选 ∩ 接触确认。入口不重新判颜色、姿态或接触，也不把 `unknown` 改成 `off`。正式 reveal 的事件集合、首次有效接触定义和校验保持只读兼容。
+1. climbing-grip-contact 已计算线路集合：颜色候选 ∩ 接触确认；v2 只取已复核真实攀爬区间。入口不重判颜色、姿态、阶段或接触，也不把 `unknown` 改成 `off`。正式 reveal 的事件集合、首次有效接触定义和校验保持只读兼容。
 2. `reveal_hold_ids` 非空；每个 reveal 事件 hold_id 必须在集合内、在 holds 中存在，不能重复，order 从 1 连续，时间按首次接触不减。展示事件是另一份输入，不回写 reveal。
 3. **全部 reveal 岩点从第一帧保持源片本色**，不是等展示事件扫到才显色。未确认候选、其它颜色真实触点与所有旁线始终灰度。
 4. 顺序牌只读 `contact_order`，所以部分激光可以出现 02 而没有 01，激光顺序与接触编号也可以相反。高亮、轮廓、扩散环只由 `display_t` 触发。

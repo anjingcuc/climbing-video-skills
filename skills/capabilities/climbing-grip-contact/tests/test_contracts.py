@@ -185,5 +185,32 @@ class RevealContract(unittest.TestCase):
                             for err in grip_validate.validate_reveal(doc)))
 
 
+@unittest.skipUnless(jsonschema, "needs jsonschema (base interpreter)")
+class PhasesContract(unittest.TestCase):
+    def errors(self, doc):
+        validator = jsonschema.Draft202012Validator(schema("phases.schema.json"))
+        return [error.message for error in validator.iter_errors(doc)]
+
+    def test_reviewed_phase_product_fixtures(self):
+        self.assertEqual(self.errors(fixture("phases.valid.json")), [])
+        self.assertTrue(self.errors(fixture("phases.invalid.json")))
+
+
+@unittest.skipUnless(jsonschema, "needs jsonschema (base interpreter)")
+class RevealV2Contract(unittest.TestCase):
+    def errors(self, doc):
+        validator = jsonschema.Draft202012Validator(schema("reveal.schema.json"))
+        return [error.message for error in validator.iter_errors(doc)]
+
+    def test_v2_fixture_mirrors_its_reviewed_phase_and_s03_first_contact(self):
+        doc = fixture("reveal_v2.valid.json")
+        self.assertEqual(self.errors(doc), [])
+        self.assertEqual(doc["events"][0]["t"], 6.133)
+        self.assertEqual(grip_validate.validate_reveal(doc, phases_doc=fixture("phases.valid.json")), [])
+
+    def test_v2_without_identity_and_phase_scope_is_rejected(self):
+        self.assertTrue(self.errors(fixture("reveal_v2.invalid.json")))
+
+
 if __name__ == "__main__":
     unittest.main()

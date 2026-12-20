@@ -24,4 +24,16 @@ JSON Lines：首行 meta，之后每帧一行。每帧每肢一个 `{status, rea
 
 ## 线路 reveal.json
 
-颜色候选 ∩ 主攀爬者接触确认的岩点集合，按首次接触排序。只有 on 且整数 hold_id 的记录计入接触帧；off 与 unknown（包括 human_label）都不计。`--color all` 用于多色点 / 胶带分线；没有线路点被确认时给出警告而不是伪造结果。
+### 阶段 phases.json
+
+`climbing_climb_phases_v1` 的 `media` 是与 holds/contacts 同一份媒体的六字段描述；`intervals[]` 的 `kind` 为 `readline/climbing/terminal_descent/off_wall/unknown`，`t0/t1` 是源片秒的半开区间。每段必须记录 `source`、`evidence_frames`（帧号、时刻、路径与 SHA-256）和 `agent_review`。智能体复核不是人工接触真值。
+
+#43 的 reveal v2 最小闭环只接受恰好一个 `kind=climbing` 且 `agent_review.status=approved` 的区间；零个、多个、非正时长或媒体画幅不符都退出 2。多遍候选、参考遍选择、唯一帧/连续确认与补点不在本契约版本的最小闭环内。
+
+### reveal v2 与 legacy
+
+带 `--phases` 时产出 `climbing_reveal_v2`：先从全片 contacts 选出合格区间帧，再按既有规则计算颜色候选 ∩ 主攀爬者接触确认。只有 on 且整数 hold_id 的记录计入；off 与 unknown（包括 human_label）都不计。首末时刻、既有逐肢累计 `n_frames`、肢体与 order 全部从过滤后的证据重算，不能照抄全片 v1。
+
+- `source` 增加 phases 路径；`media` 原样记录媒体描述；`identity` 记录 media/holds/contacts/phases 的 SHA-256；`phase_scope` 嵌入已批准区间与复核证据；事件以 `phase_id` 指向它。
+- `check reveal <reveal> --holds <holds> --contacts <contacts> --phases <phases>` 是 v2 的唯一完整校验形式：三项缺一不可，重新过滤并重算所有事件，同时核对阶段快照和输入字节。阶段、媒体、holds 或 contacts 改变后旧 reveal 失效。
+- 不传 `--phases` 仍可读旧 `climbing_reveal_v1`，保留全片旧口径供 legacy 项目与既有真实叠加；它不能生成新图卡或合集进度牌。`--color all` 的用途不变；零合格事件给出警告并降级，不伪造线路。

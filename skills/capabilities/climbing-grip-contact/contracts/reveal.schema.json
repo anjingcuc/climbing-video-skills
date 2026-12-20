@@ -2,10 +2,10 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:climbing-grip-contact:reveal",
   "title": "reveal",
-  "description": "The line of one route colour as the climber actually climbed it: the holds that are both colour candidates (the GRIP colour clusters of that colour) and contact-confirmed (a limb of the main climber was on the hold for at least params.min_frames frames). For the read-the-route segment: on a grey background these and only these holds keep their colour, and a laser may light up only these. Events run in the order of first contact. A colour candidate that was never touched stays a candidate and is never revealed.",
+  "description": "Legacy v1 preserves the whole-clip contact intersection. Reveal v2 applies the same existing confirmation rule only inside one agent-reviewed real-climbing interval, and carries the media/input hashes and phase evidence needed by route cards and progress badges.",
   "type": "object",
   "properties": {
-    "schema": { "const": "climbing_reveal_v1" },
+    "schema": { "enum": ["climbing_reveal_v1", "climbing_reveal_v2"] },
     "selection": {
       "description": "How the colour was chosen",
       "$ref": "#/$defs/selection"
@@ -20,7 +20,8 @@
       "type": "object",
       "properties": {
         "holds": { "type": "string", "minLength": 1 },
-        "contacts": { "type": "string", "minLength": 1 }
+        "contacts": { "type": "string", "minLength": 1 },
+        "phases": { "type": "string", "minLength": 1 }
       },
       "required": [ "holds", "contacts" ],
       "additionalProperties": false
@@ -68,11 +69,103 @@
       "description": "Contact-confirmed holds of other colours: real touches that are not part of the line. They stay in the analysis and are not revealed",
       "type": "array",
       "items": { "$ref": "#/$defs/touch" }
-    }
+    },
+    "media": { "$ref": "#/$defs/media" },
+    "identity": { "$ref": "#/$defs/identity" },
+    "phase_scope": { "$ref": "#/$defs/phaseScope" }
   },
   "required": [ "schema", "selection", "clusters", "source", "image_size", "params", "counts", "reveal_hold_ids", "events", "unconfirmed_hold_ids", "contacted_other_color" ],
   "additionalProperties": false,
+  "oneOf": [
+    {
+      "properties": { "schema": { "const": "climbing_reveal_v1" } },
+      "not": { "anyOf": [ { "required": ["media"] }, { "required": ["identity"] }, { "required": ["phase_scope"] } ] }
+    },
+    {
+      "properties": {
+        "schema": { "const": "climbing_reveal_v2" },
+        "source": { "required": ["phases"] },
+        "events": { "items": { "required": ["phase_id"] } }
+      },
+      "required": ["media", "identity", "phase_scope"]
+    }
+  ],
   "$defs": {
+    "media": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256", "duration", "width", "height", "fps"],
+      "properties": {
+        "path": { "type": "string", "minLength": 1 },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "duration": { "type": "number", "exclusiveMinimum": 0 },
+        "width": { "type": "integer", "minimum": 1 },
+        "height": { "type": "integer", "minimum": 1 },
+        "fps": { "type": "number", "exclusiveMinimum": 0 }
+      }
+    },
+    "identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["media_sha256", "holds_sha256", "contacts_sha256", "phases_sha256"],
+      "properties": {
+        "media_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "holds_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "contacts_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "phases_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "phaseScope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["interval_ids", "intervals"],
+      "properties": {
+        "interval_ids": {
+          "type": "array", "minItems": 1, "maxItems": 1, "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$" }
+        },
+        "intervals": {
+          "type": "array", "minItems": 1, "maxItems": 1,
+          "items": { "$ref": "#/$defs/interval" }
+        }
+      }
+    },
+    "evidenceFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["i", "t", "path", "sha256"],
+      "properties": {
+        "i": { "type": "integer", "minimum": 0 },
+        "t": { "type": "number", "minimum": 0 },
+        "path": { "type": "string", "minLength": 1 },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "agentReview": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "reviewer", "reviewed_at", "note"],
+      "properties": {
+        "status": { "const": "approved" },
+        "reviewer": { "type": "string", "minLength": 1 },
+        "reviewed_at": { "type": "string", "minLength": 1 },
+        "note": { "type": "string", "minLength": 1 }
+      }
+    },
+    "interval": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "t0", "t1", "source", "evidence_frames", "agent_review"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$" },
+        "kind": { "const": "climbing" },
+        "t0": { "type": "number", "minimum": 0 },
+        "t1": { "type": "number", "exclusiveMinimum": 0 },
+        "source": { "type": "string", "minLength": 1 },
+        "evidence_frames": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/evidenceFrame" } },
+        "agent_review": { "$ref": "#/$defs/agentReview" }
+      }
+    },
     "size": {
       "type": "array",
       "prefixItems": [ { "type": "integer", "minimum": 1 }, { "type": "integer", "minimum": 1 } ],
@@ -148,7 +241,8 @@
         "x": { "description": "Centroid of the hold in display px (from holds.json)", "type": "number" },
         "y": { "type": "number" },
         "bbox": { "description": "Box of the hold in display px (from holds.json)", "$ref": "#/$defs/bbox" },
-        "color_hex": { "description": "Mean colour of the hold's cluster", "$ref": "#/$defs/hex" }
+        "color_hex": { "description": "Mean colour of the hold's cluster", "$ref": "#/$defs/hex" },
+        "phase_id": { "description": "Reviewed climbing interval that supplied every contact fact in this event (v2)", "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$" }
       },
       "required": [ "order", "hold_id", "t", "t_end", "limbs", "n_frames", "x", "y", "bbox", "color_hex" ],
       "additionalProperties": false

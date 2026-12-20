@@ -137,11 +137,11 @@ class ReadlineStillCliTests(unittest.TestCase):
         }
 
     def reveal_document(self):
-        return {
-            "schema": "climbing_reveal_v1",
+        document = {
+            "schema": "climbing_reveal_v2",
             "selection": {"by": "color", "value": "红"},
             "clusters": [{"id": 3, "name": "红 red", "n_holds": 3}],
-            "source": {"holds": "holds.json", "contacts": "contacts.jsonl"},
+            "source": {"holds": "holds.json", "contacts": "contacts.jsonl", "phases": "phases.json"},
             "image_size": list(FRAME),
             "params": {"min_frames": 1},
             "counts": {"candidates": 3, "contacted": 4, "reveal": 3},
@@ -154,6 +154,26 @@ class ReadlineStillCliTests(unittest.TestCase):
             "unconfirmed_hold_ids": [],
             "contacted_other_color": [],
         }
+        document["media"] = self.media_description()
+        document["identity"] = {
+            "media_sha256": "a" * 64,
+            "holds_sha256": hashlib.sha256(self.holds_path.read_bytes()).hexdigest(),
+            "contacts_sha256": "c" * 64,
+            "phases_sha256": "d" * 64,
+        }
+        reviewed = {"status": "approved", "reviewer": "agent:test",
+                    "reviewed_at": "2026-12-20T00:00:00Z", "note": "reviewed interval"}
+        document["phase_scope"] = {
+            "interval_ids": ["climb"],
+            "intervals": [{"id": "climb", "kind": "climbing", "t0": 0.0, "t1": 4.0,
+                           "source": "reviewed-evidence-frames",
+                           "evidence_frames": [{"i": 0, "t": 0.0, "path": "work/review/climb.png",
+                                                "sha256": "b" * 64}],
+                           "agent_review": reviewed}],
+        }
+        for event in document["events"]:
+            event["phase_id"] = "climb"
+        return document
 
     def update_json(self, path, mutate):
         document = json.loads(path.read_text(encoding="utf-8"))
@@ -213,7 +233,7 @@ class ReadlineStillCliTests(unittest.TestCase):
         self.assertEqual(manifest["media"], self.media_description())
         self.assertEqual(manifest["reserved_top"], 110)
         self.assertEqual(manifest["events"], [{
-            "order": order, "hold_id": hold_id,
+            "order": order, "hold_id": hold_id, "phase_id": "climb",
             "bbox": BBOX_CANVAS[hold_id], "badge": list(BADGES[hold_id]),
         } for order, hold_id in enumerate(ROUTE, 1)])
         self.assertEqual(manifest["holds_in_reserved"],
@@ -306,7 +326,12 @@ class ReadlineStillCliTests(unittest.TestCase):
             document["source"]["image_sha256"] = hashlib.sha256(self.frame_path.read_bytes()).hexdigest()
 
         self.update_json(self.holds_path, resample)
-        self.update_json(self.reveal_path, lambda d: d.update(image_size=[320, 240]))
+        def resample_reveal(document):
+            document["image_size"] = [320, 240]
+            document["media"].update(width=320, height=240)
+            document["identity"]["holds_sha256"] = hashlib.sha256(self.holds_path.read_bytes()).hexdigest()
+
+        self.update_json(self.reveal_path, resample_reveal)
 
         self.assert_rejected(self.run_cli(), "空墙帧画幅 320x240", "1080x1920")
 
@@ -324,6 +349,17 @@ class ReadlineStillCliTests(unittest.TestCase):
         write_json(self.reveal_path, self.reveal_document())
         self.update_json(self.reveal_path, listed_holds_without_events)
         self.assert_rejected(self.run_cli(), "没有 reveal 事件")
+
+    def test_legacy_reveal_cannot_generate_a_new_route_card(self):
+        document = self.reveal_document()
+        document["schema"] = "climbing_reveal_v1"
+        document["source"].pop("phases")
+        for key in ("media", "identity", "phase_scope"):
+            document.pop(key)
+        for event in document["events"]:
+            event.pop("phase_id")
+        write_json(self.reveal_path, document)
+        self.assert_rejected(self.run_cli(), "legacy climbing_reveal_v1", "climbing_reveal_v2")
 
     def test_missing_inputs_are_rejected_by_name(self):
         cases = (
@@ -413,6 +449,27 @@ class ReadlineStillCliTests(unittest.TestCase):
         self.frame_path.write_bytes(png_bytes(self.make_frame(FRAME)))
         self.update_json(self.reveal_path, lambda d: d.update(events=[], reveal_hold_ids=[]))
         self.assert_rejected(self.run_cli(command="progress-badges"), "交集为空")
+
+    def test_card_and_badges_mirror_one_reveal_identity_and_event_sequence(self):
+        card = json.loads(self.run_cli("--reserved-top", "110").stdout)
+        badges = json.loads(self.run_cli("--reserved-top", "110", command="progress-badges").stdout)
+        reveal = json.loads(self.reveal_path.read_text(encoding="utf-8"))
+
+        expected_reveal = {"path": str(self.reveal_path.resolve()),
+                           "sha256": hashlib.sha256(self.reveal_path.read_bytes()).hexdigest()}
+        expected_holds = {"path": str(self.holds_path.resolve()),
+                          "sha256": hashlib.sha256(self.holds_path.read_bytes()).hexdigest()}
+        self.assertEqual(card["reveal"], expected_reveal)
+        self.assertEqual(badges["reveal"], expected_reveal)
+        self.assertEqual(card["holds"], expected_holds)
+        self.assertEqual(badges["holds"], expected_holds)
+        self.assertEqual(card["source_frame"], badges["source_frame"])
+        self.assertEqual(card["media"], badges["media"])
+        fields = lambda event: {key: event[key] for key in ("order", "hold_id", "phase_id")}
+        self.assertEqual([fields(event) for event in card["events"]],
+                         [fields(event) for event in reveal["events"]])
+        self.assertEqual([fields(event) for event in badges["events"]],
+                         [fields(event) for event in reveal["events"]])
 
     def test_still_contract_fixtures(self):
         fixtures = SKILL / "tests" / "fixtures"

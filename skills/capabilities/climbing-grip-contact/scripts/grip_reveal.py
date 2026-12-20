@@ -2,7 +2,7 @@
 
 Behind `run.py reveal`:
 
-    python scripts/run.py reveal holds.json contacts.jsonl -o reveal.json --color 黑 [--min-frames 4]
+    python scripts/run.py reveal holds.json contacts.jsonl -o reveal.json --color 黑 --phases phases.json
     python scripts/run.py reveal … --cluster 2,7        # GRIP cluster ids instead of a colour word
     python scripts/run.py reveal … --color all          # spray wall: every colour is a candidate
 
@@ -11,8 +11,11 @@ colour cluster of the route colour (a colour candidate) AND the main climber
 had a limb on it for at least --min-frames frames (contact-confirmed). Neither
 half alone is the line: a colour that was never touched is a candidate on the
 wall, a hold of another colour that was touched is a real touch off the line.
-The read-the-route segment keeps exactly this intersection in colour on a grey
-background and lets its laser light up nothing else.
+With --phases, the same existing confirmation rule runs only inside one reviewed
+real-climbing interval and writes climbing_reveal_v2 with its input identities.
+Without --phases the whole-clip climbing_reveal_v1 remains a legacy product; new
+route cards and collection progress badges reject it. Unique-frame counting,
+continuous-run confirmation and supplemental holds are deliberately not changed.
 """
 from __future__ import annotations
 
@@ -79,14 +82,45 @@ def contact_hits(frames):
     return hits
 
 
-def compute(holds_doc, meta, frames, selection, cluster_ids, min_frames=MIN_FRAMES):
+def reviewed_climbing_intervals(phases_doc):
+    """The one reviewed real-climbing interval supported by the v2 minimal loop."""
+    if phases_doc.get("schema") != common.PHASES_SCHEMA:
+        raise common.InputError(f"phases is not a {common.PHASES_SCHEMA} product")
+    errors = common.schema_errors(common.load_schema("phases.schema.json"), phases_doc)
+    if errors:
+        raise common.InputError("invalid phases: " + "; ".join(errors))
+    for item in phases_doc["intervals"]:
+        if item["t1"] <= item["t0"]:
+            raise common.InputError(f"phase {item['id']} has t1 <= t0 ({item['t1']} <= {item['t0']})")
+    intervals = [item for item in phases_doc["intervals"]
+                 if item["kind"] == "climbing" and item["agent_review"]["status"] == "approved"]
+    if len(intervals) != 1:
+        raise common.InputError("reveal v2 needs exactly one agent-reviewed climbing interval; "
+                                f"got {len(intervals)} (reference-pass selection is a later step)")
+    return intervals
+
+
+def qualified_frames(frames, intervals):
+    """Only frames inside the reviewed real-climbing scope; generation and check share this."""
+    return [frame for frame in frames
+            if any(item["t0"] <= frame["t"] < item["t1"] for item in intervals)]
+
+
+def compute(holds_doc, meta, frames, selection, cluster_ids, min_frames=MIN_FRAMES, phases_doc=None):
     """The reveal document for one colour of one climb."""
     width, height = int(holds_doc["width"]), int(holds_doc["height"])
     if (meta.get("width"), meta.get("height")) != (width, height):
         raise common.InputError(f"the contacts were measured on a {meta.get('width')}x{meta.get('height')} frame but the "
                                 f"holds frame is {width}x{height}: not the same picture")
+    if phases_doc is not None:
+        media = phases_doc["media"]
+        if (media["width"], media["height"]) != (width, height):
+            raise common.InputError(f"phases media is {media['width']}x{media['height']} but the holds/contacts "
+                                    f"frame is {width}x{height}: not the same media")
     by_id = {h["id"]: h for h in holds_doc["holds"]}
-    hits = contact_hits(frames)
+    intervals = reviewed_climbing_intervals(phases_doc) if phases_doc is not None else None
+    eligible = qualified_frames(frames, intervals) if intervals is not None else frames
+    hits = contact_hits(eligible)
     stray = sorted(set(hits) - set(by_id))
     if stray:
         raise common.InputError(f"contacts name holds {stray} which holds.json does not list: not the same wall")
@@ -96,11 +130,15 @@ def compute(holds_doc, meta, frames, selection, cluster_ids, min_frames=MIN_FRAM
     events = []
     for order, hid in enumerate(sorted(reveal, key=lambda h: (hits[h]["t"], h)), 1):
         hit, hold = hits[hid], by_id[hid]
-        events.append({"order": order, "hold_id": hid, "t": hit["t"], "t_end": hit["t_end"],
-                       "limbs": [c for c in LIMBS if c in hit["limbs"]], "n_frames": hit["n"],
-                       "x": hold["x"], "y": hold["y"], "bbox": hold["bbox"], "color_hex": hold["color_hex"]})
-    return {
-        "schema": common.REVEAL_SCHEMA, "selection": selection,
+        event = {"order": order, "hold_id": hid, "t": hit["t"], "t_end": hit["t_end"],
+                 "limbs": [c for c in LIMBS if c in hit["limbs"]], "n_frames": hit["n"],
+                 "x": hold["x"], "y": hold["y"], "bbox": hold["bbox"], "color_hex": hold["color_hex"]}
+        if intervals is not None:
+            event["phase_id"] = intervals[0]["id"]
+        events.append(event)
+    document = {
+        "schema": common.REVEAL_SCHEMA if phases_doc is not None else common.LEGACY_REVEAL_SCHEMA,
+        "selection": selection,
         "clusters": [{"id": c["id"], "name": c["name"], "n_holds": c["n_holds"]}
                      for c in sorted(holds_doc["clusters"], key=lambda c: c["id"]) if c["id"] in cluster_ids],
         "source": None, "image_size": [width, height], "params": {"min_frames": min_frames},
@@ -111,9 +149,14 @@ def compute(holds_doc, meta, frames, selection, cluster_ids, min_frames=MIN_FRAM
                                    "limbs": [c for c in LIMBS if c in hits[hid]["limbs"]], "n_frames": hits[hid]["n"]}
                                   for hid in sorted(confirmed - candidates)],
     }
+    if phases_doc is not None:
+        document["media"] = phases_doc["media"]
+        document["phase_scope"] = {"interval_ids": [item["id"] for item in intervals],
+                                   "intervals": intervals}
+    return document
 
 
-def run(holds_path, contacts_path, out, color=None, cluster=None, min_frames=MIN_FRAMES):
+def run(holds_path, contacts_path, out, color=None, cluster=None, min_frames=MIN_FRAMES, phases=None):
     """Read the inputs, write reveal.json, return the document."""
     holds_doc = common.read_json(holds_path)
     if holds_doc.get("schema") != common.HOLDS_SCHEMA:
@@ -124,8 +167,15 @@ def run(holds_path, contacts_path, out, color=None, cluster=None, min_frames=MIN
     if min_frames < 1:
         raise common.InputError(f"--min-frames must be at least 1, got {min_frames}")
     cluster_ids, selection = select_clusters(holds_doc, color, cluster)
-    doc = compute(holds_doc, records[0], records[1:], selection, cluster_ids, min_frames)
+    phases_doc = common.read_json(phases) if phases is not None else None
+    doc = compute(holds_doc, records[0], records[1:], selection, cluster_ids, min_frames, phases_doc)
     doc["source"] = {"holds": str(holds_path), "contacts": str(contacts_path)}
+    if phases_doc is not None:
+        doc["source"]["phases"] = str(phases)
+        doc["identity"] = {"media_sha256": phases_doc["media"]["sha256"],
+                           "holds_sha256": common.sha256_file(holds_path),
+                           "contacts_sha256": common.sha256_file(contacts_path),
+                           "phases_sha256": common.sha256_file(phases)}
     common.write_json(out, doc, indent=1)
     return doc
 
@@ -145,9 +195,11 @@ def main(argv=None):
     parser.add_argument("--cluster", default=None, help="直接给 GRIP 颜色簇 id（多个用逗号分开），优先于 --color")
     parser.add_argument("--min-frames", type=int, default=MIN_FRAMES,
                         help=f"一只手脚在岩点上累计多少帧才算摸过这个点（默认 {MIN_FRAMES}）")
+    parser.add_argument("--phases", default=None,
+                        help="已复核 climbing_climb_phases_v1；给出后只从唯一真实攀爬区间生成 reveal v2")
     args = parser.parse_args(argv)
     try:
-        doc = run(args.holds, args.contacts, args.out, args.color, args.cluster, args.min_frames)
+        doc = run(args.holds, args.contacts, args.out, args.color, args.cluster, args.min_frames, args.phases)
     except common.InputError as exc:
         print(f"run.py reveal: {exc}", file=sys.stderr)
         return 2

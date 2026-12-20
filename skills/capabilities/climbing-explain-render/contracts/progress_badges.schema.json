@@ -2,12 +2,15 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "climbing-explain-render/contracts/progress_badges.schema.json",
   "title": "接触进度牌图层集",
-  "description": "读线能力为合集正片出的接触进度牌：每个 reveal 事件一张 1080×1920 全透明 PNG，只含该事件的序号牌——与线路图卡同一绘制函数、同一画布位置、顶边钳到保留区之下，不描轮廓、不盖手。编号只来自 reveal 的 order。window 是这张牌在源片上的显示窗 [起, 止)：第 i 个事件到第 i+1 个事件的首次接触时刻，最后一个到媒体时长；牌只在下一个新岩点被触摸时移走。",
+  "description": "读线能力为合集正片出的接触进度牌：每个 reveal v2 事件一张 1080×1920 全透明 PNG，只含该事件的序号牌——与线路图卡同一绘制函数、同一画布位置、同一 reveal/holds/空墙帧/媒体身份与 phase_id。window 是这张牌在源片上的显示窗 [起, 止)：第 i 个事件到第 i+1 个事件的首次接触时刻，最后一个到媒体时长。",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema", "media", "reserved_top", "events"],
+  "required": ["schema", "source_frame", "reveal", "holds", "media", "reserved_top", "events"],
   "properties": {
     "schema": {"const": "climbing_progress_badges_v1"},
+    "source_frame": {"$ref": "#/$defs/image"},
+    "reveal": {"$ref": "#/$defs/input"},
+    "holds": {"$ref": "#/$defs/input"},
     "media": {
       "description": "窗口所用的时间轴：输入的六字段媒体描述，原样记录",
       "$ref": "../../climbing-media-prep/contracts/media_description.schema.json"
@@ -34,6 +37,15 @@
         "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "文件全部字节的 SHA-256"},
         "width": {"type": "integer", "minimum": 1},
         "height": {"type": "integer", "minimum": 1}
+      }
+    },
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
       }
     },
     "rect": {
@@ -63,10 +75,11 @@
     "event": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["order", "hold_id", "t", "t_end", "window", "badge", "image"],
+      "required": ["order", "hold_id", "phase_id", "t", "t_end", "window", "badge", "image"],
       "properties": {
         "order": {"type": "integer", "minimum": 1, "description": "reveal 的首次有效接触顺序，也是牌上的两位数字"},
         "hold_id": {"type": "integer", "minimum": 0},
+        "phase_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$"},
         "t": {"type": "number", "minimum": 0, "description": "reveal 的首次有效接触时刻（接触事实，照抄）"},
         "t_end": {"type": "number", "minimum": 0, "description": "reveal 的末次接触时刻（接触事实，照抄；不决定显示窗）"},
         "window": {"$ref": "#/$defs/window"},

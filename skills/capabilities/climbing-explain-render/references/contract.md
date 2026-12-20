@@ -6,7 +6,7 @@
 - `climbing-grip-contact / holds`：`width/height/holds[]`，每点的 bbox 与 contours；最大轮廓进入 SVG。
 - `climbing-grip-contact / contacts`：JSONL 首行 meta、之后每帧一行；按帧号接到 biomech，on/off/unknown 原样保留，unknown 绝不当 off。
 - `climbing-narration / narration_timed`：对象而不是裸 cue 数组；本生成器消费 `cues[]`，kind=principle 时还读 `principle_id/citation`。同目录 `narration_preview.wav` 是成片音轨。
-- `climbing-grip-contact / reveal`：real `explainer|boulder` 的必需输入；`R=reveal_hold_ids` 是线路叠加白名单。按生产者的 `reveal.schema.json` 校验，R 非空、显示尺寸一致且 id 存在于 holds。
+- `climbing-grip-contact / reveal`：real `explainer|boulder` 的必需输入；`R=reveal_hold_ids` 是线路叠加白名单。按生产者的 `reveal.schema.json` 校验，R 非空、显示尺寸一致且 id 存在于 holds。既有 real 可读 v1/v2；新图卡与合集 HUD 仅收 v2。
 - crux 原始对象提供 id、技术名、源窗口与 `evidence.route_hold_ids`（E）；E 只服务接触证据与取景，`E-R` 不是错误。它不是草稿 plan，也不能扩大 R。
 
 消费方测试只用生产者的契约夹具与 schema，路径相对仓库根；不运行生产者的 CLI、GPU 或 GRIP。
