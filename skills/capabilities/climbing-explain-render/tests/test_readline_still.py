@@ -179,6 +179,7 @@ class ReadlineStillCliTests(unittest.TestCase):
         }
         for event in document["events"]:
             event["phase_id"] = "climb"
+            event.update(contact_source="contacts", hold_source="grip", geometry_type="bbox")
         return document
 
     def update_json(self, path, mutate):
@@ -247,6 +248,7 @@ class ReadlineStillCliTests(unittest.TestCase):
         self.assertIsNone(manifest["numbering"], "不给 --numbering 就没有编号文件")
         self.assertEqual(manifest["events"], [{
             "order": order, "hold_id": hold_id, "phase_id": "climb",
+            "contact_source": "contacts", "hold_source": "grip", "geometry_type": "bbox",
             "bbox": BBOX_CANVAS[hold_id], "badge": list(BADGES[hold_id]),
             "label": "%02d" % order, "line_no": None,
         } for order, hold_id in enumerate(ROUTE, 1)])
@@ -635,11 +637,31 @@ class ReadlineStillCliTests(unittest.TestCase):
         self.assertEqual(badges["holds"], expected_holds)
         self.assertEqual(card["source_frame"], badges["source_frame"])
         self.assertEqual(card["media"], badges["media"])
-        fields = lambda event: {key: event[key] for key in ("order", "hold_id", "phase_id")}
+        fields = lambda event: {key: event[key] for key in ("order", "hold_id", "phase_id", "contact_source",
+                                                             "hold_source", "geometry_type")}
         self.assertEqual([fields(event) for event in card["events"]],
                          [fields(event) for event in reveal["events"]])
         self.assertEqual([fields(event) for event in badges["events"]],
                          [fields(event) for event in reveal["events"]])
+
+    def test_supplement_source_and_geometry_are_mirrored_by_both_products(self):
+        def supplement(document):
+            document["events"][0].update(contact_source="agent_review", hold_source="grip_edit_add",
+                                         geometry_type="pixels", supplement_candidate_id="climb:lh:0-3:missing_hold")
+        self.update_json(self.reveal_path, supplement)
+
+        card = json.loads(self.run_cli().stdout)
+        badges = json.loads(self.run_cli(command="progress-badges").stdout)
+
+        for event in (card["events"][0], badges["events"][0]):
+            self.assertEqual({key: event[key] for key in ("contact_source", "hold_source", "geometry_type")},
+                             {"contact_source": "agent_review", "hold_source": "grip_edit_add",
+                              "geometry_type": "pixels"})
+
+    def test_approximate_center_geometry_is_rejected_until_the_later_geometry_ticket(self):
+        self.update_json(self.reveal_path, lambda document: document["events"][0].update(geometry_type="center"))
+        self.assert_rejected(self.run_cli(), "reveal 不符合")
+        self.assert_rejected(self.run_cli(command="progress-badges"), "reveal 不符合")
 
     def test_still_contract_fixtures(self):
         fixtures = SKILL / "tests" / "fixtures"

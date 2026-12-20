@@ -24,7 +24,7 @@ python scripts/readline.py \
 
 ## 接触事实与展示事件
 
-1. climbing-grip-contact 已计算线路集合：颜色候选 ∩ 接触确认；v2 只取已复核真实攀爬区间。入口不重判颜色、姿态、阶段或接触，也不把 `unknown` 改成 `off`。正式 reveal 的事件集合、首次有效接触定义和校验保持只读兼容。
+1. climbing-grip-contact 已产出 reveal v2：参考遍有效接触经颜色或 approved 补点归属确认。本入口不重判，不把 unknown 改成 off；事件集合、首触定义与校验只读。
 2. `reveal_hold_ids` 非空；每个 reveal 事件 hold_id 必须在集合内、在 holds 中存在，不能重复，order 从 1 连续，时间按首次接触不减。展示事件是另一份输入，不回写 reveal。
 3. **全部 reveal 岩点从第一帧保持源片本色**，不是等展示事件扫到才显色。未确认候选、其它颜色真实触点与所有旁线始终灰度。
 4. 顺序牌只读 `contact_order`，所以部分激光可以出现 02 而没有 01，激光顺序与接触编号也可以相反。高亮、轮廓、扩散环只由 `display_t` 触发。
