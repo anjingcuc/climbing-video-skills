@@ -316,6 +316,9 @@ def validate_reveal(doc, holds_doc=None, meta=None, frames=None, phases_doc=None
                 expected_source = {"contact_source": "agent_review" if supplement is not None else "contacts",
                                    "hold_source": supplement["hold_source"] if supplement is not None else "grip",
                                    "geometry_type": hold["outline_source"]}
+                if hold["outline_source"] == "center":
+                    expected_source.update(center_radius=hold["center_radius"],
+                                           center_radius_source=hold["center_radius_source"])
                 if any(e.get(key) != value for key, value in expected_source.items()):
                     errs.append(f"reveal: event {k} source/geometry does not match holds and supplement review")
                 if e.get("supplement_candidate_id") != (supplement["candidate_id"] if supplement is not None else None):

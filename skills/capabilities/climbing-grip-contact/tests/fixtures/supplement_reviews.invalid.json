@@ -16,13 +16,9 @@
       "candidate_id": "climb:lh:0-3:missing_hold",
       "route": "in",
       "hold_id": null,
-      "center": null,
-      "bbox": [
-        280.0,
-        180.0,
-        320.0,
-        220.0
-      ],
+      "center": [300.0, 200.0],
+      "bbox": null,
+      "geometry_type": "center",
       "evidence_frames": [
         {
           "i": 0,
@@ -36,7 +32,7 @@
         "status": "approved",
         "reviewer": "agent:test",
         "reviewed_at": "2026-12-20T00:00:00Z",
-        "note": "独立确认岩点中心和区域"
+        "note": "center 缺少固定半径，必须拒绝"
       }
     }
   ]

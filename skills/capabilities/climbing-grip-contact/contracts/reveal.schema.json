@@ -311,11 +311,20 @@
         "phase_id": { "description": "Reviewed climbing interval that supplied every contact fact in this event (v2)", "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$" },
         "contact_source": { "description": "contacts = ordinary contact confirmation; agent_review = an approved supplement route decision", "enum": ["contacts", "agent_review"] },
         "hold_source": { "description": "grip = an existing hold; grip_edit_add = a stable id cut by the formal GRIP session editor", "enum": ["grip", "grip_edit_add"] },
-        "geometry_type": { "description": "The actual geometry in holds.json. #47 may add weaker region/centre display; this ticket adds no such renderer", "enum": ["pixels", "bbox"] },
+        "geometry_type": { "description": "The actual geometry in holds.json: pixels keep the whole hold's colour; region and center are weaker confirmed geometry shown only as outlines", "enum": ["pixels", "bbox", "region", "center"] },
+        "center_radius": { "description": "Confirmed fixed circle radius in display px, mirrored from holds for geometry_type=center", "type": "number", "exclusiveMinimum": 0 },
+        "center_radius_source": { "description": "Source of the confirmed fixed radius", "enum": ["agent_review"] },
         "supplement_candidate_id": { "description": "Approved supplement candidate responsible for route membership, when contact_source is agent_review", "type": "string", "minLength": 1 }
       },
       "required": [ "order", "hold_id", "t", "t_end", "limbs", "n_frames", "x", "y", "bbox", "color_hex" ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": { "properties": { "geometry_type": { "const": "center" } }, "required": ["geometry_type"] },
+          "then": { "required": ["center_radius", "center_radius_source"] },
+          "else": { "not": { "anyOf": [{ "required": ["center_radius"] }, { "required": ["center_radius_source"] }] } }
+        }
+      ]
     },
     "contactReviewCandidate": {
       "type": "object",

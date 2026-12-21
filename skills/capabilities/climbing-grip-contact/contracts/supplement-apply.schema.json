@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:climbing-grip-contact:supplement-apply",
   "title": "补充接触点正式应用记录",
-  "description": "Stable hold ids, provenance, reviewed evidence and exact route exclusions produced after agent review. New holds must come from GRIP edit --add with usable pixel outlines.",
+  "description": "Stable hold ids, provenance, reviewed evidence and exact route exclusions produced after agent review. New ids come from GRIP edit --add; pixels need usable outlines, while region/center retain only their confirmed weak geometry and center radius provenance.",
   "type": "object", "additionalProperties": false,
   "required": ["schema", "media", "source", "identity", "phase_scope", "decisions"],
   "properties": {
@@ -93,7 +93,9 @@
         "candidate_id": {"type": "string", "minLength": 1}, "candidate": {"$ref": "#/$defs/candidate"},
         "route": {"enum": ["in", "out"]}, "hold_id": {"type": ["integer", "null"], "minimum": 0},
         "hold_source": {"enum": ["grip", "grip_edit_add", "none"]},
-        "contact_source": {"const": "agent_review"}, "geometry_type": {"enum": ["pixels", "bbox", "none"]},
+        "contact_source": {"const": "agent_review"}, "geometry_type": {"enum": ["pixels", "bbox", "region", "center", "none"]},
+        "center_radius": {"type": "number", "exclusiveMinimum": 0},
+        "center_radius_source": {"enum": ["agent_review"]},
         "agent_review": {"$ref": "#/$defs/review"},
         "evidence_frames": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/frame"}}
       },
@@ -104,11 +106,16 @@
         },
         {
           "if": {"properties": {"route": {"const": "in"}}, "required": ["route"]},
-          "then": {"properties": {"hold_id": {"type": "integer", "minimum": 0}, "hold_source": {"enum": ["grip", "grip_edit_add"]}, "geometry_type": {"enum": ["pixels", "bbox"]}}}
+          "then": {"properties": {"hold_id": {"type": "integer", "minimum": 0}, "hold_source": {"enum": ["grip", "grip_edit_add"]}, "geometry_type": {"enum": ["pixels", "bbox", "region", "center"]}}}
         },
         {
           "if": {"properties": {"hold_source": {"const": "grip_edit_add"}}, "required": ["hold_source"]},
-          "then": {"properties": {"geometry_type": {"const": "pixels"}}}
+          "then": {"properties": {"geometry_type": {"enum": ["pixels", "region", "center"]}}}
+        },
+        {
+          "if": {"properties": {"geometry_type": {"const": "center"}}, "required": ["geometry_type"]},
+          "then": {"required": ["center_radius", "center_radius_source"]},
+          "else": {"not": {"anyOf": [{"required": ["center_radius"]}, {"required": ["center_radius_source"]}]}}
         }
       ]
     }

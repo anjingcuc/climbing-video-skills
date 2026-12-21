@@ -123,6 +123,36 @@ class RevealV2(unittest.TestCase):
                             "--phases", self.tmp / "phases.json"])
         self.assertEqual(code, 0, text)
 
+    def test_region_and_center_geometry_round_trip_through_generate_and_check(self):
+        holds, contacts = write_climb(self.tmp, spec=CLIMB, **COLOURED)
+        before = contacts.read_bytes()
+        holds_doc = json.loads(holds.read_text(encoding="utf-8"))
+        holds_doc["holds"][0].update(outline_source="center", center_radius=9.0,
+                                     center_radius_source="agent_review")
+        holds_doc["holds"][1]["outline_source"] = "region"
+        holds.write_text(json.dumps(holds_doc), encoding="utf-8")
+
+        code, text, document = self.reveal(holds, contacts, phases(), "--color", "all", "--min-frames", "3")
+
+        self.assertEqual(code, 0, text)
+        self.assertEqual(contacts.read_bytes(), before)
+        by_hold = {event["hold_id"]: event for event in document["events"]}
+        self.assertEqual(by_hold[1]["geometry_type"], "center")
+        self.assertEqual(by_hold[1]["center_radius"], 9.0)
+        self.assertEqual(by_hold[1]["center_radius_source"], "agent_review")
+        self.assertEqual(by_hold[2]["geometry_type"], "region")
+        self.assertNotIn("center_radius", by_hold[2])
+        code, text = check(["reveal", self.out, "--holds", holds, "--contacts", contacts,
+                            "--phases", self.tmp / "phases.json"])
+        self.assertEqual(code, 0, text)
+
+        by_hold[1]["center_radius"] = 12.0
+        self.out.write_text(json.dumps(document), encoding="utf-8")
+        code, text = check(["reveal", self.out, "--holds", holds, "--contacts", contacts,
+                            "--phases", self.tmp / "phases.json"])
+        self.assertEqual(code, 1, text)
+        self.assertIn("source/geometry", text)
+
     def test_optional_window_further_bounds_the_reviewed_phase_for_generate_and_check(self):
         holds, contacts = write_climb(self.tmp, spec=CLIMB, **COLOURED)
         code, text, document = self.reveal(holds, contacts, phases(), "--color", "all", "--min-frames", "3",
