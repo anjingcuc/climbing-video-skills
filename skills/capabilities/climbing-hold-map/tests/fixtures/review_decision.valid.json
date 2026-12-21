@@ -1,7 +1,7 @@
 {
  "schema": "climbing_hold_review_v1",
  "review_id": "rv-b46b2ea7-20261220-220816",
- "packet_sha256": "9cb07c9371d888746c33d0be68b57c4e8bebc82199c92e182be42c65eb29431e",
+ "packet_sha256": "e43faae77ecc3ccca810127cde13a160146b9dc94b76ea1441698083bd7ad068",
  "by": {
   "kind": "agent",
   "agent": "kimi-coding/k3"
