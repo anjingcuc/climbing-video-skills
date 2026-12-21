@@ -391,6 +391,22 @@ class ProgressProductTests(ProgressProject):
         self.rewrite_badges()
         self.assert_refused("reveal 的 image_size 是 3840×2160", "2160×3840")
 
+    def test_the_only_same_size_source_must_still_match_the_media_sha256(self):
+        """只有一份同尺寸源也不能绕过媒体身份：旧 reveal/进度牌不得继续出 plan。"""
+        stale = dict(self.media, sha256="f" * 64)
+        self.reveal["media"] = stale
+        self.reveal["identity"]["media_sha256"] = stale["sha256"]
+        write_json(self.root / self.REVEAL, self.reveal)
+        self.badges = write_badges(self.root, self.EVENTS, stale)
+
+        result = self.build(self.hud_list())
+
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("唯一", result.stdout)
+        self.assertIn("sha256", result.stdout)
+        self.assertIn("boulder", result.stdout)
+        self.assertFalse(self.project["plan_path"].exists())
+
     def test_badge_images_must_be_full_canvas_pngs_matching_their_record(self):
         recorded = self.badges["events"][0]["image"]
         Image.new("RGBA", (720, 1280), (0, 0, 0, 0)).save(recorded["path"], format="PNG")

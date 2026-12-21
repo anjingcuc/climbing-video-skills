@@ -692,7 +692,12 @@ def climbing_source(route, badges, reveal, media_of, where, errors):
     if errors:
         return None
     if len(same) == 1:
-        return same[0]
+        source_id = same[0]
+        if str(media_of[source_id]["sha256"]).lower() == str(media["sha256"]).lower():
+            return source_id
+        errors.append("%s: 这条线路唯一一份同尺寸源片 %s 的 sha256 与 progress_badges 的 media 不一致"
+                      "——按线路源片的当前媒体描述重出 reveal 与接触进度牌" % (where, source_id))
+        return None
     by_hash = [source_id for source_id in same
                if str(media_of[source_id]["sha256"]).lower() == str(media["sha256"]).lower()]
     if len(by_hash) == 1:
