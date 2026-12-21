@@ -1,6 +1,6 @@
 # 已复核真实攀爬段驱动 reveal v2
 
-**状态：初稿（#43 最小闭环；#44 多遍候选与参考遍；#45 有效接触确认；#46 补点与归属复核；#47 几何分级显示）。**
+**状态：初稿（#43 最小闭环；#44 多遍候选与参考遍；#45 有效接触确认；#46 补点与归属复核；#47 几何分级显示；#48 合集同批与草稿证据门）。**
 
 全片 contacts 同时记录读线、真实攀爬、终端下降与离墙证据。旧 reveal 直接累计全片 `on`，使读线遮挡和终端下降接触进入线路图卡与接触进度牌。若只在渲染器里删牌，图卡、HUD 与后续复核仍会各说一套。
 
@@ -18,13 +18,14 @@
 - **图卡与进度牌是同一 reveal 的两个视图**：两类清单都记录 reveal、holds、空墙帧与媒体身份，并逐事件镜像 `order/hold_id/phase_id`。合集在图卡与进度牌同用时引用 `route_card.json`，三方同序同身份才可装配。
 - **legacy 只能审阅**：无 `--phases` 的 v1 行为保留给旧项目与既有真实叠加路径；v1 不得生成新线路图卡、接触进度牌或合集 HUD。证据不足时该线路降级，不回退到全片 v1。
 - **#46 候选不改三态**：参考遍内稳定无匹配腕踝、contour/motion/pass-through 可疑接触、支撑锁存到可疑邻点及普通匹配run都进入带逐帧证据的队列；keypoint/no-pose unknown 不升级，终端下降不产候选。
-- **正式补点仍由 GRIP 完成**：approved `route=in` 的新点必须有独立确认 center+bbox，经 `edit --add` 得到唯一可用像素轮廓和稳定 id；复核框或观测腕踝不能冒充掩码。随后重跑 contacts 与 reveal。既有 id 可经复核归属本线，approved `route=out` 只排除该候选的帧/肢/旧 id 证据。
+- **正式补点仍由 GRIP 完成**：#46 的初始 pixels 路径要求 approved `route=in` 新点有独立确认 center+bbox，经 `edit --add` 得到唯一可用像素轮廓和稳定 id；复核框或观测腕踝不能冒充掩码。随后重跑 contacts 与 reveal。既有 id 可经复核归属本线，approved `route=out` 只排除该候选的帧/肢/旧 id 证据；region/center 的例外以下条 #47 为准。
 - **补点身份进入同批校验**：apply report 绑定 candidates/reviews/holds/phases 和原 contacts；reveal 记录 report 哈希，事件与图卡/进度牌共同镜像 contact_source、hold_source、geometry_type。合集同时核对这些字段，篡改或输入变化即失效。
 - **#47 弱几何不再借整框填色冒充精度**：新点仍由 GRIP `edit --add` 取得稳定 id/色簇；pixels 需要可用像素轮廓，region 只需确认 center+bbox，center 只需确认 center+center_radius 且 bbox=null。region/center 的 holds/apply/reveal 记录实际几何，center 另记固定半径与 agent_review 来源。图卡对 region 只画虚线区域圈、对 center 只画固定点圈，不恢复整框本色；进度牌清单镜像同一 center/半径/来源，合集按 reveal 的画布缩放复核三者。事件坐标偏离 holds、缺中心/半径或几何未知均拒绝。
+- **#48 同批身份一直审到安装前**：合集图卡必须引用 route_card.json，不能只带孤立 PNG；即使无进度牌也拒绝 legacy。build_plan 核对当前媒体、holds/contacts/phases、可选复核、reveal、空墙帧与 numbering，并核对图卡/进度牌的事件和画布几何。plan 的 `evidence` 保存这些非媒体输入身份，audit_draft 与安装前审计复核当前字节。单条证据不足用 routes[].degradation 显式记录并保留主片；旧证据不一致仍拒绝，不自动降级。
 
 ## 仍归后续票据
 
-- #48 的合集媒体 SHA 完整门与 #49 的真实 GPU/批量重算不在本决策已实现范围；region/center 的合成契约通过不代替真实引擎与实片验收。
+- #49 的真实 GPU/批量重算不在本决策已实现范围；region/center 与合集同批的合成契约通过不代替真实引擎与实片验收。
 
 ## 后果
 

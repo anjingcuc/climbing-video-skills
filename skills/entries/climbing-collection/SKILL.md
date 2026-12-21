@@ -17,10 +17,10 @@ description: 把一批线路讲解视频剪成竖屏合集的零转码剪映草�
 
 脚本在本技能的 `scripts/`：`build_plan.py`（合集清单 → 章节计划，加 `--cards` 时一并出章节卡）；章节卡的出图在 `gen_cards.py`，只重出图时也可以单独运行它。退出码：0 完成；1 清单不合规或与计划对不上（逐条列出，什么都不写）；2 输入读不了（清单、上游产物、字体）。
 
-1. **备料**，每条线路各做一遍：先调 climbing-media-prep 把源片 `copy` 进 `assets/`（已有本地副本的用 `probe` 复核），再调 climbing-transcribe 把本地副本转写进 `subs/<源片id>/`；然后跑图卡与 HUD 的证据链——取一帧空墙帧（全分辨率，不放 `--max-side`），climbing-pose-tracking `extract` → `select` → `biomech`，climbing-grip-contact `holds` → `contacts`，准备带证据帧与 `agent_review` 的 `phases.json` 后跑 `reveal --phases`，最后 climbing-explain-render `readline_still.py route-card` 与 `progress-badges`（同一份 reveal v2，都传 `--reserved-top 110`）。判据：`assets/identity.json` 里每份副本各有一条身份记录；每个字幕目录里有 `cues.json` 与 `transcript.json`；每条线路都有 `holds/<线路id>/reveal.json`（v2）、`route_card.json`、图卡 PNG 与 `progress_badges.json`，三者同批同序。某条线路链路失败（阶段未复核、GRIP 识不出点、reveal 零事件、空墙帧不可用）时这条线路**降级**：不出图卡、牌与药丸，失败的那一步与原因记进项目 `work/notes/` 并在交付时说明，其余线路与合集照出——不暂停等人，不回退全片 v1，也不凭画面手填颜色。
+1. **备料**，每条线路各做一遍：先调 climbing-media-prep 把源片 `copy` 进 `assets/`（已有本地副本的用 `probe` 复核），再调 climbing-transcribe 把本地副本转写进 `subs/<源片id>/`；然后跑图卡与 HUD 的证据链——取一帧空墙帧（全分辨率，不放 `--max-side`），climbing-pose-tracking `extract` → `select` → `biomech`，climbing-grip-contact `holds` → `contacts`，准备带证据帧与 `agent_review` 的 `phases.json` 后跑 `reveal --phases`，最后 climbing-explain-render `readline_still.py route-card` 与 `progress-badges`（同一份 reveal v2，都传 `--reserved-top 110`）。判据：`assets/identity.json` 里每份副本各有一条身份记录；每个字幕目录里有 `cues.json` 与 `transcript.json`；每条线路都有 `holds/<线路id>/reveal.json`（v2）、`route_card.json`、图卡 PNG 与 `progress_badges.json`，三者同批同序。某条线路链路失败（阶段未复核、GRIP 识不出点、reveal 零事件、空墙帧不可用）时这条线路**降级**：不出图卡、牌与药丸，在清单写 `degradation.reason/note`，原因同时进 plan 与 stdout，并在交付时说明；其余线路与合集照出——不暂停等人，不回退全片 v1，也不凭画面手填颜色。
 2. **定剪**：读每条线路的字幕条与词级账本，定保留区间、线路颜色与顺序。剪什么、留什么、切点与颜色怎么定，读 references/collection-notes.md 的「定剪」。颜色以口播为准；口播没报色就取 reveal 里首次接触事件最多的颜色簇（先 `--color all` 探、再 `--cluster <id>` 重出正式 reveal）；清单的 `color` 必须等于 reveal 被选中颜色簇的 hex。判据：每条线路都有顺序、颜色与不超过源片时长范围的保留区间。
-3. **写清单**：按 `contracts/collection_list.schema.json` 写 `draft/collection.json`——有序的线路（标题、短标、颜色、保留区间，每条必有的线路图卡 `card`、接触进度牌 `hud.progress` 与术语药丸 `hud.pills`，降级的线路除外；可选的箭头标注 `hud.annotations`），用到的源片（本地副本，或带标注线路的派生主片 `media.json`）与字幕目录，可选的钩子与片头标题卡。图卡与进度牌同用时 `card.manifest` 必填并指向 `route_card.json`。各字段进 plan 的哪里，读 references/collection-notes.md 的「合集清单」；图卡与三方身份核对读同文的「线路图卡」；进度牌读「接触进度牌」；派生主片怎么核对读「派生主片」，标注清单怎么写、怎么切子段读「箭头 / 力量流动标注」；药丸的筛选规则、槽位与子段读「术语药丸」。判据：清单通过自身 schema，引用的副本、字幕目录、图卡清单、reveal v2、进度牌图层集、派生主片、叠加图层计划、抱石标注清单、术语高亮与生物力学摘要均已存在且同批。
-4. **出计划与章节卡**：`python scripts/build_plan.py <项目>/draft/collection.json --project <项目> --cards`。判据：退出码 0；`draft/plan.json` 里每个源内嵌的是身份记录里那条媒体描述（派生主片则是它的 `media.json`），每条未降级的线路章首是一段静帧 `card_<线路id>`，`overlays` 有 `bar-base`、`bar-cum`、`bar-fill`、`bar-chip` 四层（有进度牌的线路另有 `progress-badges` 一轨，有箭头标注的线路另有 `annotations` 一轨在它之下，有术语药丸的线路另有 `term-pills` 一轨在最底下，它们的保留区间切成 `<线路id>_c01_w01`……、`_c01_a01`……或 `_c01_p01`……子段）；`draft/assets/` 里的章节卡与药丸都是 1080×1920；图卡两侧的切点已按词级账本预吸附（`presnap:` 行）；stdout 的 `pills:` 行记下每条线路铺了几枚药丸、丢掉的是哪些、为什么（链路跑过但无术语命中记 0 枚），`hooks:` 行（若有）点名压着标注窗的钩子。
+3. **写清单**：按 `contracts/collection_list.schema.json` 写 `draft/collection.json`——有序的线路（标题、短标、颜色、保留区间，每条必有的线路图卡 `card`、接触进度牌 `hud.progress` 与术语药丸 `hud.pills`，降级的线路除外；可选的箭头标注 `hud.annotations`），用到的源片（本地副本，或带标注线路的派生主片 `media.json`）与字幕目录，可选的钩子与片头标题卡。只要写 `card`，`card.manifest` 就必填并指向 `route_card.json`，不收孤立 PNG。各字段进 plan 的哪里，读 references/collection-notes.md 的「合集清单」；图卡与三方身份核对读同文的「线路图卡」；进度牌读「接触进度牌」；派生主片怎么核对读「派生主片」，标注清单怎么写、怎么切子段读「箭头 / 力量流动标注」；药丸的筛选规则、槽位与子段读「术语药丸」。判据：清单通过自身 schema，引用的副本、字幕目录、图卡清单、reveal v2、进度牌图层集、派生主片、叠加图层计划、抱石标注清单、术语高亮与生物力学摘要均已存在且同批。
+4. **出计划与章节卡**：`python scripts/build_plan.py <项目>/draft/collection.json --project <项目> --cards`。判据：退出码 0；`draft/plan.json` 里每个源内嵌的是身份记录里那条媒体描述（派生主片则是它的 `media.json`），`evidence` 记录 reveal 及其当前输入、图卡/进度牌清单、空墙帧与可选 numbering 的 SHA-256，降级原因在 `notes.degradations`；每条未降级的线路章首是一段静帧 `card_<线路id>`，`overlays` 有 `bar-base`、`bar-cum`、`bar-fill`、`bar-chip` 四层（有进度牌的线路另有 `progress-badges` 一轨，有箭头标注的线路另有 `annotations` 一轨在它之下，有术语药丸的线路另有 `term-pills` 一轨在最底下，它们的保留区间切成 `<线路id>_c01_w01`……、`_c01_a01`……或 `_c01_p01`……子段）；`draft/assets/` 里的章节卡与药丸都是 1080×1920；图卡两侧的切点已按词级账本预吸附（`presnap:` 行）；stdout 的 `degraded:`、`pills:` 行分别记下降级与药丸结果，`hooks:` 行（若有）点名压着标注窗的钩子。
 5. **建、审、装**：把 `draft/plan.json` 交给 climbing-jianying-draft——先 `audit_draft.py --plan`，再 `build_draft.py`，再 `audit_draft.py <staging> --plan`，最后 `install_draft.py`。判据：三处审计退出码 0；审计摘要里 `KFTypeScaleX` 与 `KFTypePositionX` 的组数都等于线路条数。
 6. **交给人**：请用户在剪映里拖查切点、字幕与进度条。封面与发布文案不在本入口，另走 climbing-cover。判据：用户已确认草稿可编辑且切点、字幕、进度条位置正确；GUI 人工打开与全量重算不属于自动机检通过项。
 
@@ -28,7 +28,7 @@ description: 把一批线路讲解视频剪成竖屏合集的零转码剪映草�
 
 - 输入 `draft/collection.json`：合集清单，形状见 `contracts/collection_list.schema.json`（何时读：写清单或改契约）。它是本技能自己产出的清单类产物，按契约约定在本技能里定义，别的技能不读；schema 管不了的规则（引用、切点、用到源尾、重名、派生主片核对、标注上限）由 `build_plan.py` 在写 plan 之前查。
 - 消费（按技能名 + 契约名，字段只在生产者那里定义）：climbing-media-prep 的身份记录（`assets/identity.json`，取其中内嵌的媒体描述）与派生主片的媒体描述（`media.json`）；climbing-transcribe 的字幕条 `cues.json`、词级账本 `transcript.json` 与术语高亮 `terms.json`（术语药丸用，只取 `section` 为「术语」的命中）；climbing-explain-render 的线路图卡 PNG 与 `route_card.json`、接触进度牌图层集 `progress_badges.json`、派生主片的遮挡审计 `occlusion_audit.json`、叠加图层计划 `overlay_plan.json` 与抱石标注清单 `annotations.json`（后三者只在有箭头标注时用到，均按生产者契约核对）；climbing-grip-contact 的 reveal v2 与 phases（`holds/`）；climbing-pose-tracking 的生物力学摘要 `biomech.json`（只读每帧的肩、髋与重心位置）。
-- 产出 `draft/plan.json`：章节计划，契约是 climbing-jianying-draft 的 `chapter_plan_v1`，本技能不另定义；字段与跨字段规则读该技能的 references/plan-contract.md。`notes.progress` 记下每条有进度牌的线路推导出的颜色与产物，`notes.annotations` 记下每条有标注的线路的计划、清单与标注，`notes.pills` 记下每条有药丸的线路的产物、铺下的药丸（窗、槽位）与丢掉的原因，装配不读。
+- 产出 `draft/plan.json`：章节计划，契约是 climbing-jianying-draft 的 `chapter_plan_v1`，本技能不另定义；字段与跨字段规则读该技能的 references/plan-contract.md。`evidence` 供草稿与安装前审计复核；`notes.progress`、`notes.annotations`、`notes.pills` 分别记产物与推导，`notes.degradations` 记单条降级原因，装配不读 notes。
 - 产出 `draft/assets/`：章节卡与药丸 PNG，文件名带内容哈希（剪映按路径缓存素材，内容变了文件名就变）。
 
 ## 分支
@@ -48,7 +48,7 @@ description: 把一批线路讲解视频剪成竖屏合集的零转码剪映草�
 - [ ] `audit_draft.py --plan` 退出码 0：章节按序覆盖全部时间线段，每个有字幕的源都给了词级账本
 - [ ] 字幕全部来自各线路自己的 `cues.json`，没有手写字幕，没有渲染成片
 - [ ] 进度条是原生关键帧：`KFTypeScaleX`、`KFTypePositionX` 各有「线路条数」组，全草稿没有 `KFTypeAlpha`
-- [ ] 每条线路都有线路图卡、接触进度牌与术语药丸；没有的线路是第 1 步链路失败后的降级，失败的那一步与原因已记进 `work/notes/` 并在交付时说明
+- [ ] 每条线路都有线路图卡、接触进度牌与术语药丸；没有的线路是第 1 步链路失败后的降级，清单、plan 与 stdout 已记录原因，交付时说明
 - [ ] 有进度牌的线路：子段都不短于 0.4 s，线路章不拆，`progress-badges` 的片段各自绑定子段，钩子没有牌，进度条颜色等于 reveal 的簇 hex
 - [ ] 有箭头标注的线路：源是派生主片（媒体描述、遮挡审计与 SHA 核对通过），只有箭头 / 力量流动 / 岩点高亮、不超过 6 条、每条按清单声明的窗口不短于 1.2 s（引擎采样切出的小窗仍算一条），`annotations` 的片段各自绑定子段，钩子没有标注
 - [ ] 有术语药丸的线路：只取术语节的首次、不超过 8 枚、每枚不短于 1.2 s，`term-pills` 的片段各自绑定子段、钩子没有药丸；stdout 的 `pills:` 行里丢掉的都是保留区间外、超出 8 枚、够不到 1.2 s 或槽位被占的，`notes.pills` 记着槽位与占用比例；抽看药丸没有压住攀岩者
@@ -63,7 +63,7 @@ description: 把一批线路讲解视频剪成竖屏合集的零转码剪映草�
 - 姿态 / GRIP / 接触 / reveal / 图卡某一步失败：这条线路降级，清单不写它的 `card`、`hud.progress`、`hud.pills`，失败的那一步与原因记进 `work/notes/` 并在交付时说明；其余线路照出，不暂停整个合集，也不凭画面手填颜色。
 - `…图卡 … 不存在` / `…必须是全画布 1080×1920 的 PNG`：图卡没出或尺寸格式不对 → 用 climbing-explain-render 的 `readline_still.py route-card` 重出这条线路的图卡。
 - `…hud.progress: reveal … 不存在` / `…不符合 climbing_reveal_v2` / `legacy climbing_reveal_v1`：reveal 没出、是旧口径或不是契约形状 → 回 climbing-grip-contact 用已复核 phases 出这条线路的 reveal v2；不得退回全片 contacts。
-- `…图卡与进度牌的 reveal 身份不一致或已失效` / `…事件顺序不一致` / `…必须引用 route_card.json`：图卡、进度牌与 reveal 不是同批 → 用同一份 v2、holds、空墙帧与媒体描述重出两者，并在 `card.manifest` 引用清单。
+- `…图卡与进度牌的 reveal 身份不一致或已失效` / `…事件顺序不一致` / `…必须引用 route_card.json` / `evidence[…]…旧章节计划已失效`：图卡、进度牌、reveal 或当前上游不是同批 → 用同一份 v2、holds、空墙帧与媒体描述重出两者，重写 plan 与 staging，并在 `card.manifest` 引用清单。
 - `…progress_badges 与 reveal 对不上` / `…progress_badges 的 media 是 …` / `…sha256 与 progress_badges 记录的不符`：图层集不是这份 reveal、这份媒体或这张图出的 → 用同一份 reveal 与线路源片的媒体描述重跑 `readline_still.py progress-badges`。
 - `….color: … 与 reveal 被选中颜色簇的 … 不一致`：清单的颜色不是簇的 hex → 把 `color` 改成提示里的那个值。
 - 口播没报色的线路 `no colour cluster matches` / `no line chosen`：reveal 没法按色名选簇 → 先 `--color all` 出一份探测 reveal，取 events 里首次接触事件最多的簇（并列取先触碰的），再用 `--cluster <id>` 重出正式 reveal，清单的颜色抄它的 `color_hex`。

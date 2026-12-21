@@ -224,6 +224,10 @@
           "description": "保留区间，按播放顺序；同一源片上首尾相接的相邻区间在成片上是一镜到底。",
           "items": {"$ref": "#/$defs/cut"}
         },
+        "degradation": {
+          "$ref": "#/$defs/degradation",
+          "description": "这条线路的证据不足降级记录；只保留主片与字幕，不声明 card、hud.progress 或 hud.pills，不回退全片 contacts / legacy reveal。其它线路继续。"
+        },
         "card": {
           "$ref": "#/$defs/card",
           "description": "线路图卡（可选）：这条线路攀爬前铺的全画布静帧；不写则这条线路不放图卡。"
@@ -313,8 +317,8 @@
     "card": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["image"],
-      "description": "线路图卡：读线能力出的静帧 PNG 与停留秒数；进 plan 是该线路章首的一段静帧源，计入章时长。",
+      "required": ["image", "manifest"],
+      "description": "线路图卡：读线能力同批写出的静帧 PNG、route_card.json 与停留秒数；不接受孤立 PNG。进 plan 是该线路章首的一段静帧源，计入章时长。",
       "properties": {
         "image": {
           "$ref": "#/$defs/path",
@@ -322,13 +326,22 @@
         },
         "manifest": {
           "$ref": "#/$defs/path",
-          "description": "route_card.json 的路径；与 hud.progress 同用时必填，用来核对图卡、进度牌与 climbing_reveal_v2 的同批身份和事件顺序。"
+          "description": "route_card.json 的路径；只要声明图卡就必填，用来核对图卡、当前 climbing_reveal_v2 及上游身份；与 hud.progress 同用时还要三方同序同几何。"
         },
         "duration": {
           "type": "number",
           "minimum": 0.4,
           "description": "图卡停留的秒数；不写用 1.5。"
         }
+      }
+    },
+    "degradation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reason", "note"],
+      "properties": {
+        "reason": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$", "description": "稳定、可检索的降级原因，如 reference_review_required、no_qualified_reveal_event。"},
+        "note": {"type": "string", "minLength": 1, "description": "失败步骤、证据状态与处理边界的人读说明。"}
       }
     }
   }

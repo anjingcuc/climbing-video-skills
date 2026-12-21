@@ -614,7 +614,14 @@ class PillUnionTests(PillProject):
         write_route_card_manifest(self.root, self.EVENTS, self.derived["descriptor"], self.root / self.REVEAL)
         collection = self.white_route(self.all_list(card={
             "image": "draft/cards/card_black-v3.png", "manifest": "draft/cards/route_card.json"}))
-        collection["routes"][1]["card"] = {"image": "draft/cards/card_white-510c.png"}
+        white_reveal = self.root / "holds" / "white" / "reveal.json"
+        white_media = read_json(self.project["identity_path"])[1]["media"]
+        write_reveal(white_reveal, self.EVENTS, media=white_media, project_root=self.root)
+        write_route_card_manifest(self.root, self.EVENTS, white_media, white_reveal,
+                                  image="draft/cards/card_white-510c.png",
+                                  manifest="draft/cards/route_card_white.json")
+        collection["routes"][1]["card"] = {"image": "draft/cards/card_white-510c.png",
+                                            "manifest": "draft/cards/route_card_white.json"}
         _, plan = self.build_ok(collection, "--cards")
         self.assertEqual([(segment["id"], segment["role"]) for segment in plan["segments"]][:2],
                          [("card_black-v3", "card"), ("black-v3_c01_w01", "main")])

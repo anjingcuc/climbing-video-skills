@@ -25,8 +25,8 @@ decode.complete 与 video_sha256；计划里原样内嵌这份描述，不拿源
 接触进度牌：清单里声明 hud.progress 的线路，先按生产者的契约核对 reveal v2（climbing-grip-contact）
 与图层集（climbing-explain-render）——只读它们的 contracts/，不 import——再把它的保留区间按
 接触窗切成不短于 0.4 s 的子段（<线路id>_c01_w01…），每枚牌按时间线段铺成一轨 progress-badges；
-线路章不拆，进度条照旧按线路章铺；钩子不切也不铺。图卡与进度牌同用时 card.manifest 指向
-route_card.json，三方核对 reveal/holds/空墙帧/媒体身份与顺序/来源/几何。这条线路的 color 必须等于 reveal 被选中
+线路章不拆，进度条照旧按线路章铺；钩子不切也不铺。只要声明图卡，card.manifest 就指向
+route_card.json；与进度牌同用时三方核对 reveal/holds/空墙帧/媒体身份与顺序/来源/几何。这条线路的 color 必须等于 reveal 被选中
 颜色簇的 hex（events[].color_hex 里出现最多的那个，不区分大小写），不一致按清单不合规退出；
 推导出的 hex 与簇名写进 plan 的 notes（装配不读）。
 
@@ -183,6 +183,14 @@ def validate_list(collection):
         if route["id"] == OPENING_CHAPTER_ID:
             errors.append("routes[%d] (%s): id 留给开场这一章，换一个"
                           % (index, OPENING_CHAPTER_ID))
+        if "degradation" in route:
+            if "card" in route:
+                errors.append("routes[%d] (%s): 降级线路不能再声明 card；旧图卡不得继续消费"
+                              % (index, route["id"]))
+            for key in ("progress", "pills"):
+                if key in route.get("hud", {}):
+                    errors.append("routes[%d] (%s): 降级线路不能再声明 hud.%s；旧证据不得继续消费"
+                                  % (index, route["id"], key))
     # 线路图卡的静帧源叫 card_<线路id>：源片不能占这个名字
     for index, source in enumerate(sources):
         for route in routes:
@@ -480,17 +488,18 @@ def described_png(recorded, project, where, label, hints, read_errors):
     return []
 
 
-def route_cards(collection, project):
+def route_cards(collection, project, entries):
     """每条声明了 card 的线路 → {"media": 图片描述, "duration": 停留秒数}。
 
-    图卡是读线能力（climbing-explain-render）的静帧产物：必须是全画布 1080×1920 的
-    PNG，这样靠恒等变换落位、与正片同一取景。不合格的逐条列出（退出码 2），什么都不写。
+    图卡是读线能力（climbing-explain-render）的静帧产物：必须是全画布 1080×1920 的 PNG，
+    且 route_card.json 指向当前 reveal v2 与同批输入。读不了退出 2，身份不合规退出 1，什么都不写。
     """
     declared = [(index, route) for index, route in enumerate(collection["routes"])
                 if "card" in route]
     if not declared:
         return {}
-    cards, errors = {}, []
+    cards, errors, mismatches = {}, [], []
+    media_of = {entry[0]["id"]: entry[0]["media"] for entry in entries}
     for index, route in declared:
         where = "routes[%d] (%s).card" % (index, route["id"])
         written = route["card"]["image"]
@@ -523,10 +532,18 @@ def route_cards(collection, project):
             if problems:
                 errors += problems
                 continue
-            card.update(manifest=manifest, manifest_path=str(manifest_path))
+            read_errors, identity_problems, found = card_reveal_errors(
+                route, manifest, media_of, project, where)
+            errors += read_errors
+            mismatches += identity_problems
+            if read_errors or identity_problems:
+                continue
+            card.update(manifest=manifest, manifest_path=str(manifest_path), **found)
         cards[route["id"]] = card
     if errors:
-        raise UpstreamError("\n".join(errors))
+        raise UpstreamError("\n".join(errors + mismatches))
+    if mismatches:
+        raise ListError("\n".join(mismatches))
     return cards
 
 
@@ -644,6 +661,22 @@ def center_mismatch(shown, event, reveal):
     return expected is not None and any(shown.get(key) != value for key, value in expected.items())
 
 
+def canvas_box_mismatch(shown, event, reveal, reserved_top):
+    """源片 bbox → 1080×1920 画布 bbox → 固定序号牌位置；两种静帧都必须镜像同一几何。"""
+    src_w, src_h = reveal["image_size"]
+    x0, y0, x1, y1 = event["bbox"]
+    bbox = [max(0, int(math.floor(max(0.0, x0) * 1080 / src_w))),
+            max(0, int(math.floor(max(0.0, y0) * 1920 / src_h))),
+            min(1080, int(math.ceil(min(float(src_w), x1) * 1080 / src_w))),
+            min(1920, int(math.ceil(min(float(src_h), y1) * 1920 / src_h)))]
+    if "bbox" in shown and list(shown["bbox"]) != bbox:
+        return True
+    x0, y0, x1, _y1 = bbox
+    tx = x1 + 6 if x1 + 40 <= 1080 else max(4, x0 - 40)
+    ty = min(1920 - 26, max(4, int(reserved_top), y0))
+    return list(shown["badge"]) != [tx, ty, tx + 34, ty + 22]
+
+
 def mismatch_errors(reveal, badges, where):
     """图层集的 events 必须与 reveal 的 events 一一对应、同序：order、hold_id 与首次接触时刻相同。"""
     hint = "——用同一份 reveal 重出接触进度牌（climbing-explain-render 的 readline_still.py progress-badges）"
@@ -662,50 +695,175 @@ def mismatch_errors(reveal, badges, where):
                        event["order"], event["hold_id"], event["t"], hint)]
         if center_mismatch(badge, event, reveal):
             return ["%s: progress_badges 的 center 几何、半径或来源与 reveal 不一致%s" % (where, hint)]
+        if canvas_box_mismatch(badge, event, reveal, badges["reserved_top"]):
+            return ["%s: progress_badges 的画布几何与 reveal 不一致%s" % (where, hint)]
     return []
 
 
-def climbing_source(route, badges, reveal, media_of, where, errors):
+def card_event_errors(manifest, reveal, where):
+    """图卡事件必须与 reveal 同集合同序，并镜像全部已声明的画布几何。"""
+    fields = lambda event: (event["order"], event["hold_id"], event["phase_id"], event["contact_source"],
+                            event["hold_source"], event["geometry_type"])
+    if ([fields(event) for event in manifest["events"]] !=
+            [fields(event) for event in reveal["events"]]):
+        return ["%s: 图卡与 reveal 的事件顺序、来源或几何不一致——旧图卡已失效" % where]
+    problems = []
+    for card_event, reveal_event in zip(manifest["events"], reveal["events"]):
+        if center_mismatch(card_event, reveal_event, reveal):
+            problems.append("%s: 图卡的 center 几何、半径或来源与 reveal 不一致——旧图卡已失效" % where)
+        if canvas_box_mismatch(card_event, reveal_event, reveal, manifest["reserved_top"]):
+            problems.append("%s: 图卡与 reveal 的画布几何不一致——旧图卡已失效" % where)
+    return problems
+
+
+def reveal_input_errors(reveal, project, where):
+    """当前输入文件必须仍等于 reveal 记录的身份；只核对哈希，不在合集里重算接触。"""
+    read_errors, problems = [], []
+    for key in ("holds", "contacts", "phases", "contact_reviews", "supplements"):
+        written = reveal["source"].get(key)
+        if written is None:
+            continue
+        path = resolve(written, project)
+        if not path.is_file():
+            read_errors.append("%s: reveal 的当前输入 %s 不存在：%s——重跑 reveal v2 与同批静帧"
+                               % (where, key, path))
+            continue
+        identity_key = key + "_sha256"
+        if sha256_file(path) != reveal["identity"][identity_key]:
+            problems.append("%s: reveal 的 identity.%s 与当前 %s 文件不一致——旧 reveal 已失效，"
+                            "先重算 reveal，再重出图卡与进度牌" % (where, identity_key, key))
+    return read_errors, problems
+
+
+def source_frame_errors(reveal, badges, project, where, label="progress_badges"):
+    """空墙帧必须是 holds 声明的当前分析帧，不能只是两份静帧清单字段相等。"""
+    read_errors, problems = [], []
+    frame = badges["source_frame"]
+    path = resolve(frame["path"], project)
+    holds_path = resolve(reveal["source"]["holds"], project)
+    try:
+        holds = json.loads(holds_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        read_errors.append("%s: 当前 holds 读不了：%s" % (where, exc))
+        return read_errors, problems
+    if not isinstance(holds, dict) or not isinstance(holds.get("source"), dict):
+        read_errors.append("%s: 当前 holds 不是带 source 的 JSON 对象——重跑 GRIP 与 reveal" % where)
+        return read_errors, problems
+    if not path.is_file():
+        read_errors.append("%s: 空墙帧 %s 不存在——重出图卡与进度牌" % (where, path))
+        return read_errors, problems
+    actual = sha256_file(path)
+    if actual != frame["sha256"]:
+        problems.append("%s: 空墙帧当前文件与 %s 记录不一致——旧图卡或进度牌已失效" % (where, label))
+    source = holds.get("source", {})
+    if source.get("image_sha256") != frame["sha256"]:
+        problems.append("%s: 空墙帧与 holds.source.image_sha256 不一致——旧图卡或进度牌已失效" % where)
+    same_image = (not source.get("image") or
+                  os.path.normcase(os.path.normpath(str(resolve(source["image"], project)))) ==
+                  os.path.normcase(os.path.normpath(str(path))))
+    if not same_image:
+        problems.append("%s: 空墙帧与 holds.source.image 不是同一路径——旧图卡或进度牌已失效" % where)
+    if [frame["width"], frame["height"]] != [reveal["media"]["width"], reveal["media"]["height"]]:
+        problems.append("%s: 空墙帧尺寸与 reveal 媒体显示尺寸不一致——重出图卡与进度牌" % where)
+    return read_errors, problems
+
+
+def numbering_errors(still, project, where):
+    """可选沿线编号也按当前文件字节核对；未使用编号时不读任何额外文件。"""
+    record = still.get("numbering")
+    if not record:
+        return [], []
+    path = resolve(record["path"], project)
+    if not path.is_file():
+        return ["%s: numbering 文件不存在：%s——重出图卡与进度牌" % (where, path)], []
+    if sha256_file(path) != record["sha256"]:
+        return [], ["%s: numbering 当前文件与静帧清单不一致——旧图卡或进度牌已失效" % where]
+    return [], []
+
+
+def climbing_source(route, badges, reveal, media_of, where, errors, label="progress_badges"):
     """图层集的 media 与这条线路哪一刀的源片是同一份媒体 → 那份源的 id；对不上返回 None。
 
     进度牌的窗口是那份源片上的时间，牌的位置是那份源片的画面缩到画布：显示尺寸必须一致
-    （reveal 的 image_size 也要一致）。同样尺寸的源有几份时再按 sha256 认，还认不出就不收。
+    （reveal 的 image_size 也要一致）。无论同尺寸源有一份还是多份，都必须再按 sha256 确认。
     """
     media = badges["media"]
     size = (media["width"], media["height"])
     if media != reveal["media"]:
-        errors.append("%s: progress_badges 的 media 与 reveal 内嵌媒体身份不一致——用同一份媒体描述重出两者" % where)
+        errors.append("%s: %s 的 media 与 reveal 内嵌媒体身份不一致——用同一份媒体描述重出两者"
+                      % (where, label))
+    if reveal["identity"]["media_sha256"] != media["sha256"]:
+        errors.append("%s: reveal 的 identity.media_sha256 与内嵌媒体身份不一致——旧 reveal 已失效" % where)
     used = list(dict.fromkeys(cut["source"] for cut in route["cuts"]))
     sizes = "、".join("%s %d×%d" % (source_id, media_of[source_id]["width"],
                                     media_of[source_id]["height"]) for source_id in used)
     same = [source_id for source_id in used
             if (media_of[source_id]["width"], media_of[source_id]["height"]) == size]
     if not same:
-        errors.append("%s: progress_badges 的 media 是 %d×%d，这条线路的源片是 %s"
+        errors.append("%s: %s 的 media 是 %d×%d，这条线路的源片是 %s"
                       "——用线路源片的媒体描述重出 reveal 与接触进度牌"
-                      % (where, size[0], size[1], sizes))
+                      % (where, label, size[0], size[1], sizes))
     if list(reveal["image_size"]) != list(size):
-        errors.append("%s: reveal 的 image_size 是 %d×%d，progress_badges 的 media 是 %d×%d"
+        errors.append("%s: reveal 的 image_size 是 %d×%d，%s 的 media 是 %d×%d"
                       "——两份产物要用同一份媒体描述重出"
                       % (where, reveal["image_size"][0], reveal["image_size"][1],
-                         size[0], size[1]))
+                         label, size[0], size[1]))
     if errors:
         return None
     if len(same) == 1:
         source_id = same[0]
         if str(media_of[source_id]["sha256"]).lower() == str(media["sha256"]).lower():
             return source_id
-        errors.append("%s: 这条线路唯一一份同尺寸源片 %s 的 sha256 与 progress_badges 的 media 不一致"
-                      "——按线路源片的当前媒体描述重出 reveal 与接触进度牌" % (where, source_id))
+        errors.append("%s: 这条线路唯一一份同尺寸源片 %s 的 sha256 与 %s 的 media 不一致"
+                      "——按线路源片的当前媒体描述重出 reveal 与接触进度牌" % (where, source_id, label))
         return None
     by_hash = [source_id for source_id in same
                if str(media_of[source_id]["sha256"]).lower() == str(media["sha256"]).lower()]
     if len(by_hash) == 1:
         return by_hash[0]
-    errors.append("%s: 这条线路有 %d 份 %d×%d 的源片（%s），progress_badges 的 media 与其中任何"
+    errors.append("%s: 这条线路有 %d 份 %d×%d 的源片（%s），%s 的 media 与其中任何"
                   "一份的 sha256 都对不上——按线路源片的媒体描述重出 reveal 与接触进度牌"
-                  % (where, len(same), size[0], size[1], sizes))
+                  % (where, len(same), size[0], size[1], sizes, label))
     return None
+
+
+def card_reveal_errors(route, manifest, media_of, project, where):
+    """route_card.json 单独进入合集时也走完整的 reveal v2 当前身份门。"""
+    read_errors, problems = [], []
+    reveal_path = resolve(manifest["reveal"]["path"], project)
+    reveal = load_product(reveal_path, "reveal", manifest["reveal"]["path"], where,
+                          REVEAL_HINT, read_errors)
+    if reveal is None:
+        return read_errors, problems, None
+    problems += product_errors(reveal, producer_schema(REVEAL_PRODUCT[0], REVEAL_PRODUCT[1], where),
+                               where, "reveal", manifest["reveal"]["path"], REVEAL_PRODUCT[2])
+    if problems:
+        return read_errors, problems, None
+    if reveal["schema"] != "climbing_reveal_v2":
+        problems.append("%s: legacy climbing_reveal_v1 只能作为旧证据保留，不能生成新合集图卡；"
+                        "请生成 climbing_reveal_v2" % where)
+        return read_errors, problems, None
+    if manifest["reveal"]["sha256"] != sha256_file(reveal_path):
+        problems.append("%s: route_card 记录的 reveal sha256 与当前文件不一致——旧图卡已失效" % where)
+    holds_path = resolve(reveal["source"]["holds"], project)
+    same_holds = (os.path.normcase(os.path.normpath(str(resolve(manifest["holds"]["path"], project)))) ==
+                  os.path.normcase(os.path.normpath(str(holds_path))))
+    if not same_holds or manifest["holds"]["sha256"] != reveal["identity"]["holds_sha256"]:
+        problems.append("%s: route_card 的 holds 身份与 reveal 不一致——旧图卡已失效" % where)
+    input_read_errors, input_problems = reveal_input_errors(reveal, project, where)
+    read_errors += input_read_errors
+    problems += input_problems
+    source = climbing_source(route, manifest, reveal, media_of, where, problems, label="route_card")
+    frame_read_errors, frame_problems = source_frame_errors(
+        reveal, manifest, project, where, label="route_card")
+    read_errors += frame_read_errors
+    problems += frame_problems
+    numbering_read_errors, numbering_problems = numbering_errors(manifest, project, where)
+    read_errors += numbering_read_errors
+    problems += numbering_problems
+    problems += card_event_errors(manifest, reveal, where)
+    found = {"reveal": reveal, "reveal_path": str(reveal_path), "source": source}
+    return read_errors, problems, found
 
 
 def badge_image_errors(badges, project, where, read_errors):
@@ -741,15 +899,26 @@ def route_progress(index, route, schemas, media_of, project):
         return None, [], problems
     if reveal.get("schema") == "climbing_reveal_v1":
         return None, [], ["%s: legacy climbing_reveal_v1 只能作为旧证据保留；请生成 climbing_reveal_v2 与进度牌" % where]
+    input_read_errors, input_problems = reveal_input_errors(reveal, project, where)
+    if input_read_errors:
+        return None, input_read_errors, []
+    if input_problems:
+        return None, [], input_problems
     if badges["reveal"]["sha256"] != sha256_file(reveal_path):
         return None, [], ["%s: progress_badges 记录的 reveal sha256 与当前 reveal 文件不一致——旧进度牌已失效，"
                           "用当前 reveal 重出图卡与进度牌" % where]
     if badges["holds"]["sha256"] != reveal["identity"]["holds_sha256"]:
         return None, [], ["%s: progress_badges 的 holds 身份与 reveal 不一致——旧进度牌已失效" % where]
+    source = climbing_source(route, badges, reveal, media_of, where, problems)
     problems += mismatch_errors(reveal, badges, where)
     if problems:
         return None, [], problems
-    source = climbing_source(route, badges, reveal, media_of, where, problems)
+    frame_read_errors, frame_problems = source_frame_errors(reveal, badges, project, where)
+    read_errors += frame_read_errors
+    problems += frame_problems
+    numbering_read_errors, numbering_problems = numbering_errors(badges, project, where)
+    read_errors += numbering_read_errors
+    problems += numbering_problems
     problems += badge_image_errors(badges, project, where, read_errors)
     if read_errors or problems:
         return None, read_errors, problems
@@ -792,17 +961,8 @@ def card_progress_errors(collection, cards, hud):
             problems.append("%s: 图卡与进度牌的媒体身份不一致——用同一份媒体描述重出两者" % where)
         if manifest["source_frame"] != badges["source_frame"]:
             problems.append("%s: 图卡与进度牌的空墙帧身份不一致——用 holds 的同一分析帧重出两者" % where)
-        fields = lambda event: (event["order"], event["hold_id"], event["phase_id"], event["contact_source"],
-                                event["hold_source"], event["geometry_type"])
-        if ([fields(event) for event in manifest["events"]] !=
-                [fields(event) for event in progress["reveal"]["events"]]):
-            problems.append("%s: 图卡与 reveal 的事件顺序、来源或几何不一致——旧图卡已失效" % where)
-        for card_event, badge_event, reveal_event in zip(
-                manifest["events"], badges["events"], progress["reveal"]["events"]):
-            if (center_mismatch(card_event, reveal_event, progress["reveal"])
-                    or center_mismatch(badge_event, reveal_event, progress["reveal"])):
-                problems.append("%s: 图卡与进度牌的 center 几何、半径或来源不一致——用同一 reveal 重出两者" % where)
-                break
+        if manifest.get("numbering") != badges.get("numbering"):
+            problems.append("%s: 图卡与进度牌的 numbering 身份或写法不一致——用同一份编号重出两者" % where)
     return problems
 
 
@@ -1557,6 +1717,44 @@ def hud_notes(layout):
     return notes
 
 
+def collection_evidence(collection, cards, layout, project):
+    """把 build_plan 已核对的 reveal 同批输入身份交给 plan，供草稿与安装前审计复核。"""
+    records, seen = [], set()
+
+    def add(route_id, kind, path, digest=None):
+        absolute = resolve(path, project)
+        key = (route_id, kind, os.path.normcase(os.path.normpath(str(absolute))))
+        if key in seen:
+            return
+        seen.add(key)
+        records.append({"route": route_id, "kind": kind, "path": str(absolute),
+                        "sha256": digest or sha256_file(absolute)})
+
+    badges = (layout or {}).get("badges", {})
+    for route in collection["routes"]:
+        route_id = route["id"]
+        card = (cards or {}).get(route_id)
+        progress = badges.get(route_id)
+        found = progress or card
+        if found is None:
+            continue
+        reveal = found["reveal"]
+        add(route_id, "reveal", found["reveal_path"])
+        for key in ("holds", "contacts", "phases", "contact_reviews", "supplements"):
+            if key in reveal["source"]:
+                add(route_id, key, reveal["source"][key], reveal["identity"][key + "_sha256"])
+        if card is not None:
+            add(route_id, "route_card", card["manifest_path"])
+        if progress is not None:
+            add(route_id, "progress_badges", progress["badges_path"])
+        still = progress["badges"] if progress is not None else card["manifest"]
+        add(route_id, "source_frame", still["source_frame"]["path"], still["source_frame"]["sha256"])
+        numbering = still.get("numbering")
+        if numbering:
+            add(route_id, "numbering", numbering["path"], numbering["sha256"])
+    return records
+
+
 def load_words(path, where):
     """词级账本 → [(词首, 词尾), ...]，按时间排序。
 
@@ -1671,7 +1869,7 @@ def presnap(collection, entries, cards):
     return snaps, notes
 
 
-def assemble(collection, entries, title=None, cards=None, layout=None):
+def assemble(collection, entries, title=None, cards=None, layout=None, project=None):
     """清单 → 章节计划。
 
     title 是片头标题卡的静帧源与停留秒数（{"media", "duration"}）：给了就在钩子之后、
@@ -1760,6 +1958,14 @@ def assemble(collection, entries, title=None, cards=None, layout=None):
         plan["overlays"] = overlays
     if layout is not None:
         plan["notes"] = hud_notes(layout)
+    degraded = {route["id"]: dict(route["degradation"]) for route in collection["routes"]
+                if "degradation" in route}
+    if degraded:
+        plan.setdefault("notes", {})["degradations"] = degraded
+    if project is not None:
+        evidence = collection_evidence(collection, cards, layout, project)
+        if evidence:
+            plan["evidence"] = evidence
     return plan
 
 
@@ -1812,7 +2018,7 @@ def with_cards(plan, collection, args, project, entries, cards=None, layout=None
         title = {"media": rendered["cards"]["title_card"],
                  "duration": (collection.get("opening", {}).get("title_card", {})
                               .get("duration", TITLE_CARD_SECONDS))}
-    plan = assemble(collection, entries, title, cards, layout)
+    plan = assemble(collection, entries, title, cards, layout, project=project)
     add_overlays(plan, collection, rendered)
     return plan, 0
 
@@ -1854,8 +2060,8 @@ def main(argv=None):
     try:
         records = load_identity(project / "assets" / "identity.json")
         entries, derived = source_plan(collection, records, project)
-        cards = route_cards(collection, project)
         hud = hud_progress(collection, entries, project)
+        cards = route_cards(collection, project, entries)
         problems = card_progress_errors(collection, cards, hud)
         if problems:
             raise ListError("\n".join(problems))
@@ -1884,7 +2090,7 @@ def main(argv=None):
               else {"pieces": pieces, "badges": hud, "colours": colours, "annotations": annotations,
                     "pills": drawn})
 
-    plan = assemble(collection, entries, cards=cards, layout=layout)
+    plan = assemble(collection, entries, cards=cards, layout=layout, project=project)
     if args.cards:
         plan, code = with_cards(plan, collection, args, project, entries, cards, layout)
         if plan is None:
@@ -1901,6 +2107,11 @@ def main(argv=None):
     print("segments=%d chapters=%d" % (len(plan["segments"]), len(plan["chapters"])))
     if "overlays" in plan:
         print("overlays: %s" % " > ".join(overlay["name"] for overlay in plan["overlays"]))
+    for index, route in enumerate(collection["routes"]):
+        if "degradation" in route:
+            degradation = route["degradation"]
+            print("degraded: routes[%d] (%s) %s——%s"
+                  % (index, route["id"], degradation["reason"], degradation["note"]))
     for snap in snaps:
         print("presnap: %s:%s %s->%s" % (snap["segment"], snap["edge"],
                                          snap["from"], snap["to"]))

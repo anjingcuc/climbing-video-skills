@@ -59,11 +59,14 @@ class CollectionListSchemaTests(unittest.TestCase):
             "一条线路都没有": (["routes"], []),
             "保留区间为空": (["routes", 0, "cuts"], []),
             "图卡缺图片": (["routes", 0, "card"], {}),
+            "图卡只有孤立 PNG": (["routes", 0, "card"],
+                                 {"image": "draft/assets/card_black-v3.png"}),
             "图卡停留不足 0.4 秒": (["routes", 0, "card"],
                                    {"image": "draft/assets/card_black-v3.png",
+                                    "manifest": "draft/cards/route_card.json",
                                     "duration": 0.2}),
             "图卡多出键": (["routes", 0, "card"],
-                           {"image": "x.png", "style": "grey"}),
+                           {"image": "x.png", "manifest": "route_card.json", "style": "grey"}),
         }
         for name, (path, value) in defects.items():
             with self.subTest(defect=name):
@@ -78,10 +81,12 @@ class CollectionListSchemaTests(unittest.TestCase):
         self.assertEqual(self.errors_of(doc), [])
 
     def test_list_with_a_route_card_is_valid(self):
-        """线路图卡是每条线路可选的 card：图卡 PNG 的项目内路径，停留秒数可省。"""
+        """线路图卡可选，但一经声明就必须同时引用 PNG 与同批 route_card.json。"""
         doc = valid_list()
-        doc["routes"][0]["card"] = {"image": "draft/assets/card_black-v3.png"}
+        doc["routes"][0]["card"] = {"image": "draft/assets/card_black-v3.png",
+                                     "manifest": "draft/cards/route_card.json"}
         doc["routes"][1]["card"] = {"image": "draft/assets/card_white-510c.png",
+                                     "manifest": "draft/cards/route_card_white.json",
                                      "duration": 2.0}
         self.assertEqual(self.errors_of(doc), [])
 
@@ -157,6 +162,21 @@ class CollectionListSchemaTests(unittest.TestCase):
         doc["routes"][0]["hud"]["progress"] = {
             "reveal": "holds/reveal.json", "badges": "hud/badges/progress_badges.json"}
         self.assertEqual(self.errors_of(doc), [])
+
+    def test_a_route_degradation_has_a_stable_reason_and_note(self):
+        doc = valid_list()
+        doc["routes"][0]["degradation"] = {"reason": "reference_review_required",
+                                            "note": "唯一参考攀爬遍尚未批准"}
+        self.assertEqual(self.errors_of(doc), [])
+        for label, degradation in (
+                ("缺原因", {"note": "x"}),
+                ("原因不是稳定代码", {"reason": "尚未复核", "note": "x"}),
+                ("缺说明", {"reason": "no_qualified_reveal_event"}),
+                ("多出字段", {"reason": "no_qualified_reveal_event", "note": "x", "legacy": True})):
+            with self.subTest(label):
+                broken = valid_list()
+                broken["routes"][0]["degradation"] = degradation
+                self.assertTrue(self.errors_of(broken))
 
     def test_pills_need_all_three_products_and_nothing_else(self):
         """hud.pills 里 terms、cues、biomech 缺一不可，也不收别的键；只有药丸的 hud 不能为空。"""
