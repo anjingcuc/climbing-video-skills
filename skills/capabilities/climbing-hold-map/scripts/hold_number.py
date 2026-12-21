@@ -17,8 +17,8 @@ reveal (the holds the climber touched). Two numbers come out for every hold:
                 the hold farthest from the start; its arc length is the distance.
   contact_order the reveal's order of first valid contact (null when untouched).
 
-Route cards draw line_no; progress badges appear in contact order and show the
-same line label, so a viewer can match a badge to the card.
+  Numbering keeps both tracks. Collection products default to contact_order;
+  only an explicit line-label display choice draws line_no instead.
 """
 from __future__ import annotations
 
@@ -42,7 +42,7 @@ def name_matches(name, token):
 
 
 def select_route(holds_doc, reveal_doc=None, cluster=None, color=None, hold_ids=None):
-    """(route hold ids ascending, selection record, clusters used)."""
+    """(route hold ids ascending, selection record)."""
     by_id = {h["id"]: h for h in holds_doc["holds"]}
     clusters = sorted(holds_doc.get("clusters") or [], key=lambda c: c["id"])
     if hold_ids:
@@ -50,7 +50,7 @@ def select_route(holds_doc, reveal_doc=None, cluster=None, color=None, hold_ids=
         missing = [i for i in wanted if i not in by_id]
         if missing:
             raise common.InputError(f"--hold-ids names holds {missing} that holds.json does not list")
-        return wanted, {"by": "hold_ids", "clusters": [], "hold_ids": wanted}, []
+        return wanted, {"by": "hold_ids", "clusters": [], "hold_ids": wanted}
     if cluster or color:
         if cluster:
             wanted = common.parse_ids(cluster)
@@ -67,13 +67,13 @@ def select_route(holds_doc, reveal_doc=None, cluster=None, color=None, hold_ids=
                 raise common.InputError(f"no colour cluster matches {color!r}; the clusters are: "
                                         + ", ".join(f"{c['name']} ({c['n_holds']})" for c in clusters))
         route = sorted(h["id"] for h in holds_doc["holds"] if h["cluster"] in wanted)
-        return route, {"by": "clusters", "clusters": wanted, "hold_ids": []}, wanted
+        return route, {"by": "clusters", "clusters": wanted, "hold_ids": []}
     if reveal_doc is not None:
         route = sorted(int(v) for v in reveal_doc["reveal_hold_ids"])
         missing = [i for i in route if i not in by_id]
         if missing:
             raise common.InputError(f"the reveal names holds {missing} that holds.json does not list")
-        return route, {"by": "reveal", "clusters": [], "hold_ids": []}, []
+        return route, {"by": "reveal", "clusters": [], "hold_ids": []}
     raise common.InputError("choose the route: --cluster <ids>, --color <颜色>, --hold-ids <ids> or --reveal <reveal.json>")
 
 
@@ -168,7 +168,7 @@ def line_groups(ordered, s, start_ids, tie, points, alt_px=DEFAULT_ALT_PX):
     return groups
 
 
-def compute(holds_doc, route, selection, clusters_used, contacts, start_ids, tie, hands_only, sources, alt_px=DEFAULT_ALT_PX):
+def compute(holds_doc, route, selection, contacts, start_ids, tie, hands_only, sources, alt_px=DEFAULT_ALT_PX):
     """The numbering document."""
     width, height = int(holds_doc["width"]), int(holds_doc["height"])
     by_id = {h["id"]: h for h in holds_doc["holds"]}
@@ -228,12 +228,12 @@ def run(holds_path, out, reveal_path=None, hold_map_path=None, cluster=None, col
             raise common.InputError("the reveal was measured on another frame size than holds.json")
     if not 0 < tie <= 1:
         raise common.InputError(f"--tie must be in (0, 1], got {tie}")
-    route, selection, _ = select_route(holds_doc, reveal_doc, cluster, color, hold_ids)
+    route, selection = select_route(holds_doc, reveal_doc, cluster, color, hold_ids)
     contacts = contact_index(reveal_doc)
     start_ids = start_holds(route, {h["id"]: (h["x"], h["y"]) for h in holds_doc["holds"]}, contacts, start)
     sources = {"holds": str(holds_path), "hold_map": str(hold_map_path) if hold_map_path else None,
                "reveal": str(reveal_path) if reveal_path else None}
-    doc = compute(holds_doc, route, selection, [], contacts, start_ids, tie, hands_only, sources, alt_px)
+    doc = compute(holds_doc, route, selection, contacts, start_ids, tie, hands_only, sources, alt_px)
     errors = common.schema_errors(common.load_schema("numbering.schema.json"), doc)
     if errors:
         raise common.ToolError("numbering does not conform to its own contract: " + "; ".join(errors[:3]))

@@ -167,12 +167,34 @@ def box_area(box):
     return max(0.0, box[2] - box[0]) * max(0.0, box[3] - box[1])
 
 
+def overlap_over(box, other):
+    """Share of `box` covered by `other`."""
+    area = box_area(box)
+    if area <= 0:
+        return 0.0
+    ix0, iy0 = max(box[0], other[0]), max(box[1], other[1])
+    ix1, iy1 = min(box[2], other[2]), min(box[3], other[3])
+    return max(0.0, ix1 - ix0) * max(0.0, iy1 - iy0) / area
+
+
 def box_diag(box):
     return ((box[2] - box[0]) ** 2 + (box[3] - box[1]) ** 2) ** 0.5
 
 
 def box_center(box):
     return ((box[0] + box[2]) / 2.0, (box[1] + box[3]) / 2.0)
+
+
+def holds_projection(source, width, height, clusters, kept):
+    """The climbing_holds_v1 projection shared by map build and review apply."""
+    return {
+        "schema": HOLDS_SCHEMA, "source": source,
+        "width": int(width), "height": int(height), "n_holds": len(kept),
+        "clusters": [{k: c[k] for k in ("id", "name", "kind", "rgb", "color_hex", "n_holds", "area_frac")}
+                     for c in clusters if c["n_holds"] > 0],
+        "holds": [{k: h[k] for k in ("id", "cluster", "kind", "x", "y", "bbox", "area", "usable",
+                                      "color_hex", "contours", "outline_source")} for h in kept],
+    }
 
 
 def apply_m(m, points):

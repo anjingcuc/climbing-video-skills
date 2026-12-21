@@ -50,15 +50,9 @@ def iou_matrix(boxes_a, boxes_b):
 
 def covered_fraction(hold_box, person_boxes):
     """Largest share of the hold box covered by one person box."""
-    area = common.box_area(hold_box)
-    if area <= 0 or not person_boxes:
+    if not person_boxes:
         return 0.0
-    best = 0.0
-    for p in person_boxes:
-        ix0, iy0 = max(hold_box[0], p[0]), max(hold_box[1], p[1])
-        ix1, iy1 = min(hold_box[2], p[2]), min(hold_box[3], p[3])
-        best = max(best, max(0.0, ix1 - ix0) * max(0.0, iy1 - iy0) / area)
-    return best
+    return max((common.overlap_over(hold_box, person) for person in person_boxes), default=0.0)
 
 
 def match_dense(fused, motion_frames, detections, width, height, match_iou=core.MATCH_IOU):
@@ -138,16 +132,6 @@ def unoccluded_frame(orphan_box, keyframes, width, height):
         if covered_fraction(local, [b[:4] for b in frame.get("person_boxes") or []]) < core.COVERED_FRAC:
             return frame, local
     return None, None
-
-
-def overlap_over(box, other):
-    """Share of `box` covered by `other`."""
-    area = common.box_area(box)
-    if area <= 0:
-        return 0.0
-    ix0, iy0 = max(box[0], other[0]), max(box[1], other[1])
-    ix1, iy1 = min(box[2], other[2]), min(box[3], other[3])
-    return max(0.0, ix1 - ix0) * max(0.0, iy1 - iy0) / area
 
 
 def sample_colour(image, box):
@@ -390,7 +374,7 @@ def build(motion_path, work_dir, out_holds, out_map, detections_path=None, grip_
         min_area = common.MIN_AREA_RASTER_PX2 * reference_state["fw"] / reference_state["aw"] * reference_state["fh"] / reference_state["ah"]
 
     existing_holds = [dict(h, cluster_override=h.get("cluster")) for h in (existing or {}).get("holds") or []]
-    fused = core.assign_ids(core.fuse_observations(observations), existing_holds, width, height)
+    fused = core.assign_ids(core.fuse_observations(observations), existing_holds, height)
     for f in fused:
         if any(o["excluded"] for o in f["observations"]):
             f["state"] = "removed"
@@ -449,11 +433,13 @@ def build(motion_path, work_dir, out_holds, out_map, detections_path=None, grip_
             # the other (the detector's box is looser than GRIP's mask, or a fragment of it)
             hit = next((f for f in fused if f["state"] != "erased" and (
                 core.same_hold(f["bbox"], orphan["bbox"])
-                or (core.contained(f["bbox"], orphan["bbox"]) >= 0.8 and common.box_area(orphan["bbox"]) <= 4 * f["area"])
-                or core.contained(orphan["bbox"], f["bbox"]) >= 0.8)), None)
+                or (common.overlap_over(f["bbox"], orphan["bbox"]) >= 0.8
+                    and common.box_area(orphan["bbox"]) <= 4 * f["area"])
+                or common.overlap_over(orphan["bbox"], f["bbox"]) >= 0.8)), None)
             weaker = hit is not None and (
                 hit["state"] == "removed" or (len(hit["observations"]) == 1 and hit["seen"] == 0)
-                or (core.contained(hit["bbox"], orphan["bbox"]) >= 0.8 and common.box_area(orphan["bbox"]) >= 1.5 * hit["area"]
+                or (common.overlap_over(hit["bbox"], orphan["bbox"]) >= 0.8
+                    and common.box_area(orphan["bbox"]) >= 1.5 * hit["area"]
                     and hit["visible"] and hit["seen"] / hit["visible"] < 0.5))
             if hit is not None and not weaker:
                 orphan["resolved"], orphan["hold_id"] = True, hit["id"]   # the same hold: nothing to add
@@ -517,20 +503,16 @@ def build(motion_path, work_dir, out_holds, out_map, detections_path=None, grip_
     }
     kept = [h for h in hold_rows if h["state"] == "kept"]
     selected = reference_state.get("selected")
-    holds_doc = {
-        "schema": common.HOLDS_SCHEMA,
-        "source": {"image": reference["path"], "image_sha256": reference["sha256"], "session": str(work_dir.resolve()),
-                   "size": {"full": [int(reference_state["fw"]), int(reference_state["fh"])],
-                            "analysis": [int(reference_state["aw"]), int(reference_state["ah"])]},
-                   "params": {"max_dim": common.MAX_DIM, "min_area": round(float(min_area), 3)},
-                   "grip_params": reference_state.get("params") or {},
-                   "selected_cluster": selected if isinstance(selected, int) and selected >= 0 else None,
-                   "n_excluded": sum(1 for h in hold_rows if h["state"] == "removed")},
-        "width": int(reference_state["fw"]), "height": int(reference_state["fh"]), "n_holds": len(kept),
-        "clusters": [{k: c[k] for k in ("id", "name", "kind", "rgb", "color_hex", "n_holds", "area_frac")} for c in clusters if c["n_holds"] > 0],
-        "holds": [{k: h[k] for k in ("id", "cluster", "kind", "x", "y", "bbox", "area", "usable", "color_hex", "contours", "outline_source")}
-                  for h in kept],
+    source = {
+        "image": reference["path"], "image_sha256": reference["sha256"], "session": str(work_dir.resolve()),
+        "size": {"full": [int(reference_state["fw"]), int(reference_state["fh"])],
+                 "analysis": [int(reference_state["aw"]), int(reference_state["ah"])]},
+        "params": {"max_dim": common.MAX_DIM, "min_area": round(float(min_area), 3)},
+        "grip_params": reference_state.get("params") or {},
+        "selected_cluster": selected if isinstance(selected, int) and selected >= 0 else None,
+        "n_excluded": sum(1 for h in hold_rows if h["state"] == "removed"),
     }
+    holds_doc = common.holds_projection(source, reference_state["fw"], reference_state["fh"], clusters, kept)
     common.write_json(out_map, map_doc, indent=1)
     common.write_json(out_holds, holds_doc, indent=1)
     return map_doc, holds_doc
