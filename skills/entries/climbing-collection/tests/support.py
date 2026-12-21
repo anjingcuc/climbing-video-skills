@@ -297,6 +297,11 @@ def write_reveal(path: Path, events, clusters=None, image_size=(2160, 3840), med
         "unconfirmed_hold_ids": [],
         "contacted_other_color": [],
         "contact_review_candidates": [],
+        "filter_audit": {
+            "contacts_before": 12 * len(events), "contacts_after": 12 * len(events),
+            "unique_hold_frames_before": 12 * len(events), "unique_hold_frames_after": 12 * len(events),
+            "excluded_by_phase": [], "excluded_by_reason": [], "excluded_holds": [],
+        },
         "media": media,
         "identity": {"media_sha256": media["sha256"], "holds_sha256": sha256_file(holds_path),
                      "contacts_sha256": sha256_file(contacts_path),
