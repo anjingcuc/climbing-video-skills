@@ -628,6 +628,22 @@ def product_errors(document, schema_doc, where, label, written, contract, *refer
     return shape_lines(document, schema_doc, where, label, written, contract, registry)
 
 
+def expected_canvas_center(event, reveal):
+    """The center/radius a still manifest must mirror from one reveal event."""
+    if event["geometry_type"] != "center":
+        return None
+    scale = 1080.0 / float(reveal["image_size"][0])
+    return {"center": [int(round(float(event["x"]) * scale)),
+                       int(round(float(event["y"]) * scale))],
+            "center_radius": float(event["center_radius"]) * scale,
+            "center_radius_source": event["center_radius_source"]}
+
+
+def center_mismatch(shown, event, reveal):
+    expected = expected_canvas_center(event, reveal)
+    return expected is not None and any(shown.get(key) != value for key, value in expected.items())
+
+
 def mismatch_errors(reveal, badges, where):
     """图层集的 events 必须与 reveal 的 events 一一对应、同序：order、hold_id 与首次接触时刻相同。"""
     hint = "——用同一份 reveal 重出接触进度牌（climbing-explain-render 的 readline_still.py progress-badges）"
@@ -644,6 +660,8 @@ def mismatch_errors(reveal, badges, where):
                     "reveal 是 order=%s hold_id=%s t=%s%s"
                     % (where, index, badge["order"], badge["hold_id"], badge["t"],
                        event["order"], event["hold_id"], event["t"], hint)]
+        if center_mismatch(badge, event, reveal):
+            return ["%s: progress_badges 的 center 几何、半径或来源与 reveal 不一致%s" % (where, hint)]
     return []
 
 
@@ -774,6 +792,12 @@ def card_progress_errors(collection, cards, hud):
         if ([fields(event) for event in manifest["events"]] !=
                 [fields(event) for event in progress["reveal"]["events"]]):
             problems.append("%s: 图卡与 reveal 的事件顺序、来源或几何不一致——旧图卡已失效" % where)
+        for card_event, badge_event, reveal_event in zip(
+                manifest["events"], badges["events"], progress["reveal"]["events"]):
+            if (center_mismatch(card_event, reveal_event, progress["reveal"])
+                    or center_mismatch(badge_event, reveal_event, progress["reveal"])):
+                problems.append("%s: 图卡与进度牌的 center 几何、半径或来源不一致——用同一 reveal 重出两者" % where)
+                break
     return problems
 
 
