@@ -64,6 +64,11 @@ class ContractTest(unittest.TestCase):
         self.assertEqual(hold_validate.check_holds(holds), [])
         self.assertTrue(hold_validate.check_holds(load("holds.invalid.json")))
 
+    def test_review_decision_packet_identity_matches_current_task_bytes(self):
+        decision = load("review_decision.valid.json")
+        task = support.FIXTURES / "review_task.valid.json"
+        self.assertEqual(decision["packet_sha256"], common.sha256_file(task))
+
 
 if __name__ == "__main__":
     unittest.main()
