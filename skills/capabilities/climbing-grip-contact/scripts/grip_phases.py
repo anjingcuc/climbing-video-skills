@@ -18,6 +18,7 @@ import math
 import sys
 
 import grip_common as common
+import grip_reveal
 
 PHASE_EVIDENCE_SCHEMA = "climbing_phase_evidence_v1"
 RULE_ORDER = ["valid_hold_count", "upward_coverage", "top_then_landing", "earlier_t0"]
@@ -35,7 +36,7 @@ def evidence_in(frames, t0, t1):
     return [frame for frame in frames if in_scope(frame, t0, t1)]
 
 
-def has_cue(frames, cue):
+def frames_with_cue(frames, cue):
     return [frame for frame in frames if cue in frame["cues"]]
 
 
@@ -80,12 +81,12 @@ def contacted_limbs(contact):
 
 
 def seed_frames(biomech, contacts, evidence_frames):
-    weight_cues = {frame["i"] for frame in has_cue(evidence_frames, "weight_start")}
+    weight_cues = {frame["i"] for frame in frames_with_cue(evidence_frames, "weight_start")}
     blocked = [frame["t"] for cue in ("off_wall", "terminal_descent")
-               for frame in has_cue(evidence_frames, cue)]
-    terminal_starts = [frame["t"] for frame in has_cue(evidence_frames, "terminal_descent")]
+               for frame in frames_with_cue(evidence_frames, cue)]
+    terminal_starts = [frame["t"] for frame in frames_with_cue(evidence_frames, "terminal_descent")]
     departures = sorted(frame["t"] for cue in ("landing", "off_wall")
-                        for frame in has_cue(evidence_frames, cue))
+                        for frame in frames_with_cue(evidence_frames, cue))
     terminal_ranges = [(start, next((t for t in departures if t > start), float("inf")))
                        for start in terminal_starts]
     seeds = []
@@ -145,8 +146,8 @@ def gap_records(t0, t1, evidence_frames, before_first=False):
     evidence = evidence_in(evidence_frames, t0, t1)
     if not evidence or t1 <= t0:
         return []
-    terminal = has_cue(evidence, "terminal_descent")
-    landing = has_cue(evidence, "landing")
+    terminal = frames_with_cue(evidence, "terminal_descent")
+    landing = frames_with_cue(evidence, "landing")
     if terminal:
         # top/fall/give_up are outcome evidence, not proof of sustained descent.
         start = min(frame["t"] for frame in terminal)
@@ -155,7 +156,7 @@ def gap_records(t0, t1, evidence_frames, before_first=False):
         if start > t0:
             prefix = evidence_in(evidence, t0, start)
             if prefix:
-                kind = "off_wall" if has_cue(prefix, "off_wall") else "unknown"
+                kind = "off_wall" if frames_with_cue(prefix, "off_wall") else "unknown"
                 records.append((kind, t0, start, prefix))
         terminal_evidence = evidence_in(evidence, start, end)
         if not terminal_evidence and start in [frame["t"] for frame in evidence]:
@@ -167,9 +168,9 @@ def gap_records(t0, t1, evidence_frames, before_first=False):
             if off:
                 records.append(("off_wall", end, t1, off))
         return records
-    if has_cue(evidence, "off_wall") or has_cue(evidence, "landing"):
+    if frames_with_cue(evidence, "off_wall") or frames_with_cue(evidence, "landing"):
         kind = "off_wall"
-    elif before_first and has_cue(evidence, "readline"):
+    elif before_first and frames_with_cue(evidence, "readline"):
         kind = "readline"
     else:
         kind = "unknown"
@@ -202,16 +203,11 @@ def candidate_intervals(biomech, contacts, evidence, evidence_frames):
     return intervals, missing_evidence
 
 
-def hold_counts(contacts, t0, t1):
-    counts = {}
-    for frame in contacts:
-        if not in_scope(frame, t0, t1):
-            continue
-        for limb in common.LIMBS:
-            entry = frame[limb]
-            if entry.get("status") == "on" and isinstance(entry.get("hold_id"), int):
-                counts[entry["hold_id"]] = counts.get(entry["hold_id"], 0) + 1
-    return counts
+def valid_hold_count(contacts, t0, t1, min_frames):
+    """Automatically confirmed holds, using reveal's direct unique-frame run rule."""
+    scoped = [frame for frame in contacts if in_scope(frame, t0, t1)]
+    hits = grip_reveal.contact_hits(scoped, unique_frames=True)
+    return sum(grip_reveal.automatic_confirmation(hit, min_frames) is not None for hit in hits.values())
 
 
 def ranking(biomech, contacts, intervals, evidence_frames, min_frames):
@@ -219,16 +215,15 @@ def ranking(biomech, contacts, intervals, evidence_frames, min_frames):
     ranked = []
     for index, item in enumerate(climbs):
         t0, t1 = item["t0"], item["t1"]
-        counts = hold_counts(contacts, t0, t1)
-        valid = sum(count >= min_frames for count in counts.values())
+        valid = valid_hold_count(contacts, t0, t1, min_frames)
         com = [frame["com"] for frame in biomech["frames"] if in_scope(frame, t0, t1) and frame.get("com")]
         coverage = None
         if com:
             coverage = round(max(0.0, com[0][1] - min(point[1] for point in com)) / float(biomech["torso_px"]), 6)
         next_start = climbs[index + 1]["t0"] if index + 1 < len(climbs) else float("inf")
         outcome_frames = [frame for frame in evidence_frames if t0 <= frame["t"] < next_start]
-        top = next(iter(has_cue(outcome_frames, "top")), None)
-        landing = next(iter(has_cue(outcome_frames, "landing")), None)
+        top = next(iter(frames_with_cue(outcome_frames, "top")), None)
+        landing = next(iter(frames_with_cue(outcome_frames, "landing")), None)
         reasons = []
         if item["agent_review"]["status"] != "approved":
             reasons.append("agent_review_not_approved")
@@ -346,7 +341,8 @@ def main(argv=None):
     parser.add_argument("-o", "--out", required=True)
     parser.add_argument("--evidence", required=True, help="climbing_phase_evidence_v1：媒体与带 cues 的证据帧")
     parser.add_argument("--reviews", help="逐区间 agent_review 与 reference.interval_id/agent_review")
-    parser.add_argument("--min-frames", type=int, default=4, help="选择指标沿用现有逐肢累计门，不改变 reveal 确认口径")
+    parser.add_argument("--min-frames", type=int, default=4,
+                        help="参考遍有效岩点的同肢连续直接 on 唯一帧门，与 reveal 自动确认一致（默认 %(default)s）")
     args = parser.parse_args(argv)
     try:
         document = run(args.biomech, args.contacts, args.out, args.evidence, args.reviews, args.min_frames)

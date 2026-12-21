@@ -125,16 +125,7 @@ def supplement_effects(supplements_doc):
 
 def remap_reviewed_contacts(frames, supplements_doc):
     """Move only reviewed direct-on evidence to another existing hold; never upgrade unknown."""
-    remapped = {}
-    if supplements_doc is not None:
-        for decision in supplements_doc["decisions"]:
-            candidate = decision["candidate"]
-            old_hold = candidate.get("matched_hold_id")
-            new_hold = decision["hold_id"]
-            if decision["route"] != "in" or old_hold is None or old_hold == new_hold:
-                continue
-            for i in candidate["frame_indices"]:
-                remapped[(i, candidate["limb"], old_hold)] = new_hold
+    remapped = supplement_remapping(supplements_doc)
     if not remapped:
         return frames
     result = []
@@ -150,6 +141,21 @@ def remap_reviewed_contacts(frames, supplements_doc):
             frame[limb] = dict(entry, hold_id=target)
         result.append(frame)
     return result
+
+
+def supplement_remapping(supplements_doc):
+    """Exact original contact keys moved to another hold by approved reviews."""
+    remapped = {}
+    if supplements_doc is not None:
+        for decision in supplements_doc["decisions"]:
+            candidate = decision["candidate"]
+            old_hold = candidate.get("matched_hold_id")
+            new_hold = decision["hold_id"]
+            if decision["route"] != "in" or old_hold is None or old_hold == new_hold:
+                continue
+            for i in candidate["frame_indices"]:
+                remapped[(i, candidate["limb"], old_hold)] = new_hold
+    return remapped
 
 
 def validate_supplement_identity(supplements_doc, holds_path, phases_path):
@@ -228,28 +234,153 @@ def automatic_confirmation(hit, min_frames):
     return best
 
 
-def short_contact_candidates(hits, automatic, phase_id):
-    """One review candidate per same-limb continuous run that cannot auto-confirm its hold."""
+def contact_runs(hit):
+    """Every same-limb consecutive direct-on run, in stable limb/time order."""
+    for limb in LIMBS:
+        frames = sorted(hit["by_limb"].get(limb, {}).items())
+        start = 0
+        for index in range(1, len(frames) + 1):
+            if index < len(frames) and frames[index][0] == frames[index - 1][0] + 1:
+                continue
+            yield limb, frames[start:index]
+            start = index
+
+
+def short_contact_candidates(hits, min_frames, phase_id):
+    """One review candidate per insufficient run, even beside a qualified run."""
     candidates = []
     for hid, hit in hits.items():
-        if automatic.get(hid) is not None:
-            continue
-        for limb in LIMBS:
-            frames = sorted(hit["by_limb"].get(limb, {}).items())
-            start = 0
-            for index in range(1, len(frames) + 1):
-                if index < len(frames) and frames[index][0] == frames[index - 1][0] + 1:
-                    continue
-                run = frames[start:index]
-                indices = [i for i, _ in run]
-                candidates.append({
-                    "candidate_id": f"{phase_id}:{hid}:{limb}:{indices[0]}-{indices[-1]}",
-                    "hold_id": hid, "phase_id": phase_id, "limb": limb,
-                    "frame_indices": indices, "t": run[0][1], "t_end": run[-1][1],
-                    "n_frames": len(indices), "review_status": "pending",
-                })
-                start = index
+        for limb, run in contact_runs(hit):
+            if len(run) >= min_frames:
+                continue
+            indices = [i for i, _ in run]
+            candidates.append({
+                "candidate_id": f"{phase_id}:{hid}:{limb}:{indices[0]}-{indices[-1]}",
+                "hold_id": hid, "phase_id": phase_id, "limb": limb,
+                "frame_indices": indices, "t": run[0][1], "t_end": run[-1][1],
+                "n_frames": len(indices), "review_status": "pending",
+            })
     return sorted(candidates, key=lambda c: (c["t"], c["hold_id"], LIMBS.index(c["limb"]), c["candidate_id"]))
+
+
+def qualified_contact_hits(hits, review_candidates, min_frames):
+    """Aggregate only automatic runs and individually approved short runs."""
+    approved = {(candidate["hold_id"], candidate["limb"], candidate["frame_indices"][0],
+                 candidate["frame_indices"][-1])
+                for candidate in review_candidates if candidate["review_status"] == "approved"}
+    qualified = {}
+    for hid, hit in hits.items():
+        for limb, run in contact_runs(hit):
+            indices = [i for i, _ in run]
+            if len(run) < min_frames and (hid, limb, indices[0], indices[-1]) not in approved:
+                continue
+            target = qualified.setdefault(hid, {"limbs": set(), "n": 0, "t": run[0][1],
+                                                "t_end": run[-1][1], "seen": set(), "by_limb": {}})
+            target["limbs"].add(limb)
+            target["by_limb"].setdefault(limb, {}).update(run)
+            target["seen"].update(indices)
+            target["t"] = min(target["t"], run[0][1])
+            target["t_end"] = max(target["t_end"], run[-1][1])
+    for hit in qualified.values():
+        hit["n"] = len(hit["seen"])
+    return qualified
+
+
+AUDIT_REASON_ORDER = ["phase_scope", "route_out", "bridge", "pending_short_contact",
+                      "rejected_short_contact", "other_color"]
+
+
+def build_filter_audit(frames, phases_doc, intervals, window, supplements_doc,
+                       review_candidates, qualified_hits, reveal):
+    """Account for every raw integer-hold on record excluded from final events."""
+    _, excluded = supplement_effects(supplements_doc)
+    remapped = supplement_remapping(supplements_doc)
+    candidate_status = {}
+    for candidate in review_candidates:
+        for i in candidate["frame_indices"]:
+            candidate_status[(candidate["hold_id"], candidate["limb"], i)] = candidate["review_status"]
+    qualified_keys = {(hid, limb, i) for hid, hit in qualified_hits.items()
+                      for limb, records in hit["by_limb"].items() for i in records}
+    phase_order = [item["id"] for item in phases_doc["intervals"]] + ["unscoped"]
+    groups = {}
+    before_frames, after_frames = set(), set()
+    before_count = after_count = 0
+    for frame in frames:
+        phase = next((item for item in phases_doc["intervals"]
+                      if item["t0"] <= frame["t"] < item["t1"]), None)
+        phase_id = phase["id"] if phase is not None else "unscoped"
+        phase_kind = phase["kind"] if phase is not None else "unknown"
+        scoped = any(item["t0"] <= frame["t"] < item["t1"] for item in intervals) \
+            and (window is None or window[0] <= frame["t"] <= window[1])
+        for limb in LIMBS:
+            entry = frame[limb]
+            original_hid = entry.get("hold_id")
+            if entry.get("status") != "on" or not isinstance(original_hid, int):
+                continue
+            before_count += 1
+            before_frames.add((original_hid, frame["i"]))
+            original_key = (frame["i"], limb, original_hid)
+            hid = remapped.get(original_key, original_hid)
+            qualified_key = (hid, limb, frame["i"])
+            if qualified_key in qualified_keys and hid in reveal:
+                after_count += 1
+                after_frames.add((hid, frame["i"]))
+                continue
+            if not scoped:
+                reason = "phase_scope"
+            elif original_key in excluded:
+                reason = "route_out"
+            elif entry.get("reason") == "bridge":
+                reason = "bridge"
+            elif qualified_key in qualified_keys:
+                reason = "other_color"
+            else:
+                status = candidate_status.get(qualified_key)
+                if status not in ("pending", "rejected"):
+                    raise common.InputError(f"cannot audit unqualified contact {qualified_key}: no short candidate")
+                reason = status + "_short_contact"
+            key = (hid, phase_id, phase_kind, reason)
+            group = groups.setdefault(key, {"contacts": 0, "frames": set(), "limbs": set(),
+                                            "t": frame["t"], "t_end": frame["t"]})
+            group["contacts"] += 1
+            group["frames"].add(frame["i"])
+            group["limbs"].add(limb)
+            group["t"] = min(group["t"], frame["t"])
+            group["t_end"] = max(group["t_end"], frame["t"])
+    excluded_holds = []
+    for (hid, phase_id, phase_kind, reason), group in groups.items():
+        excluded_holds.append({"hold_id": hid, "phase_id": phase_id, "phase_kind": phase_kind,
+                               "reason": reason, "limbs": [limb for limb in LIMBS if limb in group["limbs"]],
+                               "n_contacts": group["contacts"], "n_frames": len(group["frames"]),
+                               "t": group["t"], "t_end": group["t_end"]})
+    excluded_holds.sort(key=lambda item: (item["hold_id"], item["t"], item["phase_id"], item["reason"]))
+
+    def totals(key_fields):
+        result = {}
+        for (hid, phase_id, phase_kind, reason), group in groups.items():
+            values = {"phase_id": phase_id, "phase_kind": phase_kind, "reason": reason}
+            key = tuple(values[field] for field in key_fields)
+            total = result.setdefault(key, {"contacts": 0, "frames": set()})
+            total["contacts"] += group["contacts"]
+            total["frames"].update((hid, i) for i in group["frames"])
+        return result
+
+    by_phase = totals(("phase_id", "phase_kind"))
+    phase_rows = [{"phase_id": phase_id, "phase_kind": kind, "contacts": values["contacts"],
+                   "unique_hold_frames": len(values["frames"])}
+                  for (phase_id, kind), values in by_phase.items()]
+    phase_rows.sort(key=lambda item: phase_order.index(item["phase_id"]))
+    by_reason = totals(("reason",))
+    reason_rows = [{"reason": reason, "contacts": values["contacts"],
+                    "unique_hold_frames": len(values["frames"])}
+                   for (reason,), values in by_reason.items()]
+    reason_rows.sort(key=lambda item: AUDIT_REASON_ORDER.index(item["reason"]))
+    if before_count - after_count != sum(row["contacts"] for row in reason_rows):
+        raise common.InputError("internal filter audit does not account for every contact record")
+    return {"contacts_before": before_count, "contacts_after": after_count,
+            "unique_hold_frames_before": len(before_frames), "unique_hold_frames_after": len(after_frames),
+            "excluded_by_phase": phase_rows, "excluded_by_reason": reason_rows,
+            "excluded_holds": excluded_holds}
 
 
 def apply_contact_reviews(reviews_doc, candidates, phases_doc):
@@ -350,8 +481,9 @@ def compute(holds_doc, meta, frames, selection, cluster_ids, min_frames=MIN_FRAM
         if intervals is not None else {}
     review_candidates, reviewed = ([], {})
     if intervals is not None:
-        review_candidates = short_contact_candidates(hits, automatic, intervals[0]["id"])
+        review_candidates = short_contact_candidates(hits, min_frames, intervals[0]["id"])
         review_candidates, reviewed = apply_contact_reviews(contact_reviews_doc, review_candidates, phases_doc)
+        hits = qualified_contact_hits(hits, review_candidates, min_frames)
     confirmed = ({hid for hid, confirmation in automatic.items() if confirmation is not None} | set(reviewed)
                  if intervals is not None else {hid for hid, hit in hits.items() if hit["n"] >= min_frames})
     reveal = sorted(candidates & confirmed)
@@ -400,6 +532,8 @@ def compute(holds_doc, meta, frames, selection, cluster_ids, min_frames=MIN_FRAM
         if phases_doc.get("reference") is not None:
             document["reference"] = phases_doc["reference"]
         document["contact_review_candidates"] = review_candidates
+        document["filter_audit"] = build_filter_audit(
+            frames, phases_doc, intervals, window, supplements_doc, review_candidates, hits, reveal)
     return document
 
 

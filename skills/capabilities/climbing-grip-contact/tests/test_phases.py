@@ -139,6 +139,46 @@ class PhaseCandidates(unittest.TestCase):
                               "--phases", self.out])
         self.assertEqual(code, 0, text)
 
+    def test_reference_ranking_excludes_discrete_and_bridge_records(self):
+        discrete = {"lh": (110, 110, 0.0, 1)}
+        bridged = {"lf": (210, 310, 0.0, 1)}
+        sustained = {"rf": (200, 560, 0.0, 1)}
+        spec = [None] * 40
+        for index in (10, 12, 14, 16):
+            spec[index] = (discrete, True)
+        for index in (11, 13, 15, 17):
+            spec[index] = (bridged, True)
+        for index in (25, 26, 27, 28):
+            spec[index] = (sustained, True)
+        holds, contacts = write_climb(self.tmp, spec=spec, **COLOURED)
+        lines = contacts.read_text(encoding="utf-8").splitlines()
+        for index in (11, 13, 15, 17):
+            frame = json.loads(lines[index + 1])
+            frame["lf"]["reason"] = "bridge"
+            lines[index + 1] = json.dumps(frame)
+        contacts.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        biomech = self.tmp / "biomech.json"
+        bio = json.loads(biomech.read_text(encoding="utf-8"))
+        for frame in bio["frames"]:
+            local_i = frame["i"] if frame["i"] < 20 else frame["i"] - 15
+            frame["com"] = [200.0, 300.0 - local_i]
+        biomech.write_text(json.dumps(bio), encoding="utf-8")
+        evidence = self.evidence([
+            evidence_frame(0.0, "readline"), evidence_frame(1.0), evidence_frame(2.0, "off_wall"),
+            evidence_frame(2.5), evidence_frame(3.3, "terminal_descent"),
+        ])
+        code, text, candidates = self.phases(biomech, contacts, evidence)
+        self.assertEqual(code, 0, text)
+
+        code, text, document = self.phases(biomech, contacts, evidence, self.reviews(candidates))
+
+        self.assertEqual(code, 0, text)
+        self.assertEqual(document["reference"]["interval_id"], "climb_002")
+        ranking = {item["interval_id"]: item for item in document["reference"]["ranking"]}
+        self.assertEqual(ranking["climb_001"]["valid_hold_count"], 0)
+        self.assertEqual(ranking["climb_002"]["valid_hold_count"], 1)
+        self.assertIn("no_valid_integer_hold", ranking["climb_001"]["reasons"])
+
     def test_terminal_descent_is_excluded_even_when_contacts_and_climbing_flag_continue(self):
         start = {"lh": (110, 110, 0.0, 1)}
         descent = {"rh": (210, 310, 0.0, 1)}

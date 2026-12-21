@@ -333,10 +333,16 @@ def validate_reveal(doc, holds_doc=None, meta=None, frames=None, phases_doc=None
             if intervals is not None else {}
         review_candidates, reviewed = ([], {})
         if intervals is not None:
-            review_candidates = grip_reveal.short_contact_candidates(hits, automatic, intervals[0]["id"])
+            review_candidates = grip_reveal.short_contact_candidates(hits, min_frames, intervals[0]["id"])
             review_candidates, reviewed = grip_reveal.apply_contact_reviews(contact_reviews_doc, review_candidates, phases_doc)
             if doc.get("contact_review_candidates") != review_candidates:
                 errs.append("reveal: contact_review_candidates do not match the current contacts and agent reviews")
+            hits = grip_reveal.qualified_contact_hits(hits, review_candidates, min_frames)
+            expected_audit = grip_reveal.build_filter_audit(
+                frames, phases_doc, intervals, window, supplements_doc, review_candidates, hits,
+                doc["reveal_hold_ids"])
+            if doc.get("filter_audit") != expected_audit:
+                errs.append("reveal: filter_audit does not match the current contacts, phases, reviews and route selection")
         for k, e in enumerate(events, 1):
             hit = hits.get(e["hold_id"])
             if hit is None:
