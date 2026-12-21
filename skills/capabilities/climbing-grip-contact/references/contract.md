@@ -33,7 +33,7 @@ Legacy 是颜色候选 ∩ 主攀爬者接触确认；v2 另允许 approved 补�
 
 `climbing_climb_phases_v1` 的 `media` 是与 holds/contacts 同一份媒体的六字段描述；`intervals[]` 的 `kind` 为 `readline/climbing/terminal_descent/off_wall/unknown`，`t0/t1` 是源片秒的半开区间。每段必须记录 `source`、`evidence_frames`（帧号、时刻、路径与 SHA-256）和 `agent_review`。智能体复核不是人工接触真值。
 
-`climbing_phase_evidence_v1` 是 `run.py phases` 的证据输入：`media` 加 `frames[]`；每帧除身份外有 `cues`。`readline/off_wall/terminal_descent` 描述观察边界，`weight_start` 支持低髋起步，`dyno` 允许桥接腾空窗口，`top/fall/give_up/landing` 是结局证据，`unknown` 不升级成接触或攀爬。容器 fps 与名义分析 fps 允许 1% 以内的计时差异，biomech/contacts 的帧号和时刻必须逐帧对齐。
+`climbing_phase_evidence_v1` 是 `run.py phases` 的证据输入：`media` 加 `frames[]`；每帧除身份外有 `cues`。`readline/off_wall/terminal_descent` 描述观察边界，`weight_start` 支持低髋起步，`dyno` 标记腾空证据，`top/fall/give_up/landing` 是结局证据，`unknown` 不升级成接触或攀爬。只有观察到的 off-wall/terminal 边界切断候选；没有这些观察时，攀爬旗标的间隙本身不另造一次尝试。容器 fps 与名义分析 fps 允许 1% 以内的计时差异，biomech/contacts 的帧号和时刻必须逐帧对齐。
 
 不传 `--reviews` 时输出 pending 候选、`candidate_audit` 和 `degradation=agent_review_required`，不写 reference。reviews JSON 的形状为：
 
@@ -76,6 +76,6 @@ Legacy 是颜色候选 ∩ 主攀爬者接触确认；v2 另允许 approved 补�
 
 `run.py supplements apply <candidates> --reviews <reviews> --out-holds <holds> -o <apply> [--grip-cli …]` 校验输入身份和证据子集。新点只通过现有 GRIP 会话 `edit --add` 取得恰好一个位于确认区域内的新稳定 id/色簇。pixels 路径仍必须是可用像素轮廓；region/center 路径不依赖该掩码，只保存复核区域或中心，center 的 bbox 由中心与半径派生，不冒充确认区域。既有 id 不需要新几何。输出 `climbing_supplement_apply_v1` 保存候选快照、稳定 id、来源、复核者、证据帧和几何类型；center 另存固定半径与 agent_review 来源。
 
-补点后以新 holds 重跑受影响 contacts，再 `reveal --supplements <apply>`。approved in 的 id 不受颜色簇否决；out 只排除候选帧/肢/旧 id，不把整条岩点全局删除。邻点改配到新 id 时旧 id 的候选证据同时排除。没有足够直接 on/短接触复核仍不进 reveal。check 必须传同一 apply，并核对 candidates/reviews 文件、decision 内容、当前 holds/phases 和参考遍。
+补点后以新 holds 重跑受影响 contacts，再 `reveal --supplements <apply>`。approved in 的 id 不受颜色簇否决；out 只排除候选帧/肢/旧 id，不把整条岩点全局删除。邻点改配到另一个既有 id 时，只有候选内的直接 on 证据随复核迁到新 id，unknown/bridge 不升级；旧 id 的对应证据被排除。改配后的短接触仍以新 id 生成短接触候选，需另行 contact review 才可纳入。没有足够直接 on/短接触复核仍不进 reveal。check 必须传同一 apply，并核对 candidates/reviews 文件、decision 内容、当前 holds/phases 和参考遍。
 
 图卡与进度牌用同一 reveal 重出并镜像事件顺序、阶段、来源与几何：pixels 整点保色，region 只画虚线区域圈，center 只画固定半径点圈；region/center 不整框保色、不随腕踝漂移。缺确认中心、未知几何或身份不一致明确拒绝。#48 的媒体 SHA 完整门和 #49 的真实 GPU/批量重算不在此闭环。

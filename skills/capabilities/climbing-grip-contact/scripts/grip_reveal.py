@@ -123,6 +123,35 @@ def supplement_effects(supplements_doc):
     return route_in, excluded
 
 
+def remap_reviewed_contacts(frames, supplements_doc):
+    """Move only reviewed direct-on evidence to another existing hold; never upgrade unknown."""
+    remapped = {}
+    if supplements_doc is not None:
+        for decision in supplements_doc["decisions"]:
+            candidate = decision["candidate"]
+            old_hold = candidate.get("matched_hold_id")
+            new_hold = decision["hold_id"]
+            if decision["route"] != "in" or old_hold is None or old_hold == new_hold:
+                continue
+            for i in candidate["frame_indices"]:
+                remapped[(i, candidate["limb"], old_hold)] = new_hold
+    if not remapped:
+        return frames
+    result = []
+    for original in frames:
+        frame = original
+        for limb in LIMBS:
+            entry = original[limb]
+            target = remapped.get((original["i"], limb, entry.get("hold_id")))
+            if target is None or entry.get("status") != "on" or entry.get("reason") not in ("grip", "human_label"):
+                continue
+            if frame is original:
+                frame = dict(original)
+            frame[limb] = dict(entry, hold_id=target)
+        result.append(frame)
+    return result
+
+
 def validate_supplement_identity(supplements_doc, holds_path, phases_path):
     if supplements_doc.get("schema") != common.SUPPLEMENT_APPLY_SCHEMA:
         raise common.InputError(f"supplements is not a {common.SUPPLEMENT_APPLY_SCHEMA} product")
@@ -315,6 +344,7 @@ def compute(holds_doc, meta, frames, selection, cluster_ids, min_frames=MIN_FRAM
     intervals = reviewed_climbing_intervals(phases_doc) if phases_doc is not None else None
     eligible = qualified_frames(frames, intervals) if intervals is not None else frames
     eligible = in_window(eligible, window)
+    eligible = remap_reviewed_contacts(eligible, supplements_doc)
     hits = contact_hits(eligible, unique_frames=intervals is not None, excluded=excluded)
     automatic = {hid: automatic_confirmation(hit, min_frames) for hid, hit in hits.items()} \
         if intervals is not None else {}
