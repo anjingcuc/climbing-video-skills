@@ -148,6 +148,141 @@ class ReadlineCliTests(unittest.TestCase):
         write_json(path, {"schema": "climbing_readline_events_v1", "events": events})
         return path
 
+    def use_v2_reveal(self):
+        self.use_two_hold_reveal()
+        media = media_description(self.video)
+        contacts = self.root / "contacts.jsonl"
+        contacts.write_text(json.dumps({
+            "schema": "climbing_contacts_v1", "width": 160, "height": 240, "fps": 5.0,
+        }) + "\n", encoding="utf-8")
+        interval = {
+            "id": "climb", "kind": "climbing", "t0": 0.0, "t1": 2.0,
+            "source": "reviewed-evidence-frames",
+            "evidence_frames": [{"i": 0, "t": 0.0, "path": "work/review/climb.png",
+                                 "sha256": "b" * 64}],
+            "agent_review": {"status": "approved", "reviewer": "agent:test",
+                             "reviewed_at": "2026-12-20T00:00:00Z", "note": "reviewed interval"},
+        }
+        phases = self.root / "phases.json"
+        write_json(phases, {"schema": "climbing_climb_phases_v1", "media": media,
+                            "intervals": [interval]})
+        reveal = json.loads(self.reveal_path.read_text(encoding="utf-8"))
+        reveal.update({
+            "schema": "climbing_reveal_v2",
+            "source": {"holds": "holds.json", "contacts": "contacts.jsonl", "phases": "phases.json"},
+            "media": media,
+            "identity": {
+                "media_sha256": media["sha256"],
+                "holds_sha256": hashlib.sha256(self.holds_path.read_bytes()).hexdigest(),
+                "contacts_sha256": hashlib.sha256(contacts.read_bytes()).hexdigest(),
+                "phases_sha256": hashlib.sha256(phases.read_bytes()).hexdigest(),
+            },
+            "phase_scope": {"interval_ids": ["climb"], "intervals": [interval]},
+            "contact_review_candidates": [],
+            "filter_audit": {
+                "contacts_before": 2, "contacts_after": 2,
+                "unique_hold_frames_before": 2, "unique_hold_frames_after": 2,
+                "excluded_by_phase": [], "excluded_by_reason": [], "excluded_holds": [],
+            },
+        })
+        for event in reveal["events"]:
+            event.update({
+                "confirmed_t": event["t"],
+                "confirmation": {"method": "automatic", "limb": event["limbs"][0]},
+                "contact_source": "contacts", "hold_source": "grip", "geometry_type": "bbox",
+                "phase_id": "climb",
+            })
+        write_json(self.reveal_path, reveal)
+        return reveal
+
+    def test_v2_rejects_same_size_media_from_a_different_identity(self):
+        self.use_v2_reveal()
+        other = self.root / "other.mp4"
+        other.write_bytes(self.video.read_bytes() + b"different-media")
+        write_json(self.media_path, media_description(other))
+
+        result = self.run_cli("--width", "160")
+
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("媒体身份", result.stderr)
+        self.assertFalse(self.out.exists())
+
+    def test_v2_rejects_stale_contacts(self):
+        self.use_v2_reveal()
+        with (self.root / "contacts.jsonl").open("a", encoding="utf-8") as handle:
+            handle.write("\n")
+        result = self.run_cli("--width", "160")
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("contacts_sha256", result.stderr)
+        self.assertFalse(self.out.exists())
+
+    def test_v2_rejects_tampered_event_geometry(self):
+        reveal = self.use_v2_reveal()
+        reveal["events"][0]["x"] += 1.0
+        write_json(self.reveal_path, reveal)
+        result = self.run_cli("--width", "160")
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("确认几何", result.stderr)
+        self.assertFalse(self.out.exists())
+
+    def test_v2_center_radius_and_source_must_match_current_holds(self):
+        reveal = self.use_v2_reveal()
+        holds = json.loads(self.holds_path.read_text(encoding="utf-8"))
+        holds["holds"][1].update(outline_source="center", center_radius=6.0,
+                                 center_radius_source="agent_review")
+        write_json(self.holds_path, holds)
+        reveal["identity"]["holds_sha256"] = hashlib.sha256(self.holds_path.read_bytes()).hexdigest()
+        reveal["events"][1].update(geometry_type="center", center_radius=6.0,
+                                   center_radius_source="agent_review")
+        write_json(self.reveal_path, reveal)
+        reveal["events"][1]["center_radius"] = 7.0
+        write_json(self.reveal_path, reveal)
+
+        result = self.run_cli("--width", "160")
+
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("center_radius", result.stderr)
+        self.assertFalse(self.out.exists())
+
+    def test_v2_rejects_stale_declared_contact_reviews_and_supplements(self):
+        reveal = self.use_v2_reveal()
+        media = reveal["media"]
+        reviews = self.root / "contact_reviews.json"
+        write_json(reviews, {
+            "schema": "climbing_contact_reviews_v1", "media": media,
+            "identity": {"contacts_sha256": reveal["identity"]["contacts_sha256"],
+                         "phases_sha256": reveal["identity"]["phases_sha256"]},
+            "reviews": [],
+        })
+        supplements = self.root / "supplements.json"
+        write_json(supplements, {
+            "schema": "climbing_supplement_apply_v1", "media": media,
+            "source": {"candidates": "candidates.json", "reviews": "supplement_reviews.json",
+                       "holds": "holds.json", "phases": "phases.json"},
+            "identity": {"candidates_sha256": "1" * 64, "reviews_sha256": "2" * 64,
+                         "holds_sha256": reveal["identity"]["holds_sha256"],
+                         "phases_sha256": reveal["identity"]["phases_sha256"],
+                         "source_contacts_sha256": reveal["identity"]["contacts_sha256"]},
+            "phase_scope": reveal["phase_scope"], "decisions": [],
+        })
+        reveal["source"].update(contact_reviews="contact_reviews.json", supplements="supplements.json")
+        reveal["identity"].update(
+            contact_reviews_sha256=hashlib.sha256(reviews.read_bytes()).hexdigest(),
+            supplements_sha256=hashlib.sha256(supplements.read_bytes()).hexdigest())
+        write_json(self.reveal_path, reveal)
+        baseline = self.run_cli("--width", "160")
+        self.assertEqual(baseline.returncode, 0, baseline.stdout + baseline.stderr)
+
+        for name, path, identity in (("contact_reviews", reviews, "contact_reviews_sha256"),
+                                     ("supplements", supplements, "supplements_sha256")):
+            with self.subTest(name=name):
+                original = path.read_bytes()
+                path.write_bytes(original + b"\n")
+                result = self.run_cli("--width", "160")
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn(identity, result.stderr)
+                path.write_bytes(original)
+
     def test_laser_display_order_is_independent_of_contact_numbering(self):
         self.use_two_hold_reveal()
         events_path = self.write_display_events([

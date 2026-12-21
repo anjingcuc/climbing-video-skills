@@ -161,6 +161,11 @@ class ReadlineStillCliTests(unittest.TestCase):
             "unconfirmed_hold_ids": [],
             "contacted_other_color": [],
             "contact_review_candidates": [],
+            "filter_audit": {
+                "contacts_before": 3, "contacts_after": 3,
+                "unique_hold_frames_before": 3, "unique_hold_frames_after": 3,
+                "excluded_by_phase": [], "excluded_by_reason": [], "excluded_holds": [],
+            },
         }
         document["media"] = self.media_description()
         document["identity"] = {
@@ -512,15 +517,30 @@ class ReadlineStillCliTests(unittest.TestCase):
         cls._readline["draw_badge"](tile, (0, 0, 34, 22), label)
         return tile
 
+    def test_numbering_defaults_to_contact_order_for_collection_products(self):
+        numbering_path = self.write_numbering()
+
+        result = self.run_cli("--reserved-top", "110", "--numbering", str(numbering_path))
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        card = json.loads(result.stdout)
+        self.assertEqual([(row["order"], row["label"], row["line_no"]) for row in card["events"]],
+                         [(1, "01", None), (2, "02", None), (3, "03", None)])
+        self.assertEqual(card["numbering"]["label"], "contact")
+        badges = json.loads(self.run_cli("--reserved-top", "110", "--numbering", str(numbering_path),
+                                         command="progress-badges").stdout)
+        self.assertEqual([(row["order"], row["label"], row["line_no"]) for row in badges["events"]],
+                         [(1, "01", None), (2, "02", None), (3, "03", None)])
+
     def test_numbering_labels_the_badges_with_line_numbers(self):
-        """给了沿线编号：牌上写线路号而不是接触顺序，外接框与牌的位置不变；
+        """显式 --label line：牌上写线路号而不是接触顺序，外接框与牌的位置不变；
         图卡与进度牌写同一个 label，进度牌仍按接触顺序出现。"""
         numbering_path = self.write_numbering()
         self.validate_numbering(json.loads(numbering_path.read_text(encoding="utf-8")))
         plain = json.loads(self.run_cli("--reserved-top", "110").stdout)
         self.out_dir = self.root / "hud" / "图卡-沿线编号"
 
-        result = self.run_cli("--reserved-top", "110", "--numbering", str(numbering_path))
+        result = self.run_cli("--reserved-top", "110", "--numbering", str(numbering_path), "--label", "line")
 
         self.assertEqual(result.returncode, 0, result.stderr)
         numbered = json.loads(result.stdout)
@@ -542,7 +562,7 @@ class ReadlineStillCliTests(unittest.TestCase):
             np.testing.assert_array_equal(card[y0:y1 + 1, x0:x1 + 1], self.badge_tile(str(LINES[hold_id])),
                                           "岩点 %d 的牌应写它的线路号" % hold_id)
 
-        badges = json.loads(self.run_cli("--reserved-top", "110", "--numbering", str(numbering_path),
+        badges = json.loads(self.run_cli("--reserved-top", "110", "--numbering", str(numbering_path), "--label", "line",
                                          command="progress-badges").stdout)
         self.validate(badges, "progress_badges.schema.json")
         self.assertEqual([(row["order"], row["hold_id"], row["label"], row["line_no"]) for row in badges["events"]],
