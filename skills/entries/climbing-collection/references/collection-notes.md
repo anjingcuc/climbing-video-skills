@@ -38,7 +38,7 @@
 
 ## 线路图卡
 
-每条线路攀爬前铺的一张全画布静帧（岩点按首次有效接触编号），由读线能力 climbing-explain-render 的 `readline_still.py route-card` 产出（`route_card_<sha8>.png` 与 `route_card.json`，写在它的 `--out-dir` 下，如 `<项目>/cards/route/`）；调用时传 `--reserved-top 110` 与同一份 reveal v2。合集入口只声明、核对与引用，legacy v1 不出新图卡。
+每条线路攀爬前铺的一张全画布静帧（岩点按首次有效接触顺序编号），由读线能力 climbing-explain-render 的 `readline_still.py route-card` 产出（`route_card_<sha8>.png` 与 `route_card.json`，写在它的 `--out-dir` 下，如 `<项目>/cards/route/`）；调用时传 `--reserved-top 110` 与同一份 reveal v2，并保持默认 `--label contact`。即使附带 hold-map numbering，合集也不把 `line_no` 偷换成 contact_order；独立读线显式 `--label line` 只是另一种显示标签。合集入口只声明、核对与引用，legacy v1 不出新图卡。
 
 - 清单里写 `routes[].card`：`image` 是那张 PNG 的路径，`manifest` 始终必填并指向 `route_card.json`，不再只吃孤立 PNG；`duration` 不写 1.5、最短 0.4。只有链路失败并写 `degradation` 的线路才不写 `card`。
 - 图卡必须正好是 1080×1920 的 PNG：`build_plan.py` 先查，文件不存在、读不了、尺寸或格式不对都逐条报出（退出码 2），什么都不写；合格的把 `{path, sha256, width, height}` 写进计划的静帧源，之后图卡变了 sha256 就对不上，审计会拦。

@@ -6,9 +6,9 @@ holds.json was made from and one climbing-media-prep media description. Both
 draw their number badges with ``readline.draw_badge``, the badge of the
 read-line video, and clamp badge tops below the reserved band a caller asks
 for with ``--reserved-top`` (the collection passes its progress-bar band).
-Badges show the reveal's contact order unless ``--numbering`` gives the
-climbing-hold-map numbering, whose line numbers they show instead (``--label``
-picks which); the reveal ``order`` is recorded either way.
+Badges always keep the reveal's contact order as event identity and show it by
+default. An explicit ``--label line`` with ``--numbering`` may instead show the
+climbing-hold-map line number as a display label; it never changes ``order``.
 
   route-card       one 1080x1920 PNG (grey wall; pixels/bbox in source colour,
                    region/center as fixed outlines only; every event badged) + route_card.json
@@ -129,18 +129,7 @@ def load_inputs(args):
     # every event sits in it and order runs 1..n by first contact.
     _, hold_map, events = readline.validate_reveal(
         holds, reveal, media, 0.0, float(media["duration"]), CANVAS[0])
-    for event in events:
-        hold = hold_map[int(event["hold_id"])]
-        if event["geometry_type"] != hold["outline_source"]:
-            raise ValueError("reveal 事件 hold_id=%s 的 geometry_type 与 holds 不一致" % event["hold_id"])
-        for field in ("x", "y", "bbox"):
-            if event[field] != hold[field]:
-                raise ValueError("reveal 事件 hold_id=%s 的 %s 与 holds 确认几何不一致；"
-                                 "不得用腕踝位置替代确认中心" % (event["hold_id"], field))
-        if event["geometry_type"] == "center":
-            for field in ("center_radius", "center_radius_source"):
-                if event[field] != hold[field]:
-                    raise ValueError("reveal 事件 hold_id=%s 的 %s 与 holds 不一致" % (event["hold_id"], field))
+    readline.validate_v2_event_geometry(hold_map, events)
     if reveal["media"] != media or reveal["identity"]["media_sha256"] != media["sha256"]:
         raise ValueError("reveal 的媒体身份与输入媒体描述不一致：用同一份媒体描述重出 reveal、图卡与进度牌")
     if reveal["identity"]["holds_sha256"] != readline.sha256_file(args.holds):
@@ -202,9 +191,8 @@ def load_numbering(args, media, events):
 def badge_label(event, numbering):
     """(label the badge shows, line number or None) for one reveal event.
 
-    With a numbering in line mode it is the hold's line number; otherwise the
-    contact order's two digits, which is what the badge shows without a
-    numbering and what ``--label contact`` keeps.
+    Explicit line mode is only a display-label choice. Contact mode is the
+    default, including when numbering evidence is supplied for a collection.
     """
     order = int(event["order"])
     if numbering is None or numbering["mode"] == "contact":
@@ -253,6 +241,19 @@ def holds_in_reserved(rows, reserved_top):
     return report
 
 
+def manifest_event(row):
+    """The reveal identity and confirmed geometry shared by both still manifests."""
+    event = row["event"]
+    projected = {"order": int(event["order"]), "hold_id": int(event["hold_id"]),
+                 "phase_id": event["phase_id"], "contact_source": event["contact_source"],
+                 "hold_source": event["hold_source"], "geometry_type": event["geometry_type"]}
+    if readline.geometry_policy(event["geometry_type"])["outline"] == "center":
+        projected.update(center=list(row["asset"]["center"]),
+                         center_radius=row["asset"]["center_radius"],
+                         center_radius_source=event["center_radius_source"])
+    return projected
+
+
 def warn_reserved(manifest, reserved_top):
     if manifest["holds_in_reserved"]:
         print("readline_still: 警告: %d 个岩点落在顶部保留区 %d px 内: %s" % (
@@ -274,17 +275,8 @@ def route_card(args):
         "reveal": input_description(args.reveal),
         "holds": input_description(args.holds),
         "media": media,
-        "events": [{"order": int(row["event"]["order"]), "hold_id": int(row["event"]["hold_id"]),
-                    "phase_id": row["event"]["phase_id"],
-                    "contact_source": row["event"]["contact_source"],
-                    "hold_source": row["event"]["hold_source"],
-                    "geometry_type": row["event"]["geometry_type"],
-                    **({"center": list(row["asset"]["center"]),
-                        "center_radius": row["asset"]["center_radius"],
-                        "center_radius_source": row["event"]["center_radius_source"]}
-                       if row["event"]["geometry_type"] == "center" else {}),
-                    "bbox": row["bbox"], "badge": row["badge"],
-                    "label": row["contact"]["label"], "line_no": row["contact"]["line_no"]}
+        "events": [dict(manifest_event(row), bbox=row["bbox"], badge=row["badge"],
+                        label=row["contact"]["label"], line_no=row["contact"]["line_no"])
                    for row in rows],
         "reserved_top": reserved_top,
         "holds_in_reserved": holds_in_reserved(rows, reserved_top),
@@ -325,21 +317,10 @@ def progress_badges(args):
         data = encode_png(badge_overlay(row))
         name = hashed_name("badge_%02d" % int(row["event"]["order"]), data)
         images.append((name, data))
-        entries.append({
-            "order": int(row["event"]["order"]), "hold_id": int(row["event"]["hold_id"]),
-            "phase_id": row["event"]["phase_id"],
-            "contact_source": row["event"]["contact_source"],
-            "hold_source": row["event"]["hold_source"],
-            "geometry_type": row["event"]["geometry_type"],
-            **({"center": list(row["asset"]["center"]),
-                "center_radius": row["asset"]["center_radius"],
-                "center_radius_source": row["event"]["center_radius_source"]}
-               if row["event"]["geometry_type"] == "center" else {}),
-            "t": start, "t_end": float(row["event"]["t_end"]),
-            "window": [start, end], "badge": row["badge"],
-            "label": row["contact"]["label"], "line_no": row["contact"]["line_no"],
-            "image": image_description(args.out_dir / name, data, CANVAS),
-        })
+        entries.append(dict(manifest_event(row), t=start, t_end=float(row["event"]["t_end"]),
+                            window=[start, end], badge=row["badge"],
+                            label=row["contact"]["label"], line_no=row["contact"]["line_no"],
+                            image=image_description(args.out_dir / name, data, CANVAS)))
     manifest = {
         "schema": PROGRESS_BADGES_SCHEMA,
         "source_frame": image_description(args.frame, frame_bytes, size_of(frame)),
@@ -369,11 +350,11 @@ def build_parser():
                         help="画布顶部保留区高度（像素；默认 %(default)s，不留：牌贴着岩点放。"
                              "合集传 110 给进度条与章节牌带）")
     shared.add_argument("--numbering", type=Path,
-                        help="climbing-hold-map 的 numbering.json（沿线编号，可选）：给了就按它的 label"
-                             "（线路号）画牌，图卡与进度牌写同一个 label；不给按 reveal 的 order 画两位数")
-    shared.add_argument("--label", choices=("line", "contact"), default="line",
-                        help="给了 --numbering 时牌上写什么：line=沿线编号的线路号（默认）；"
-                             "contact=接触顺序两位数，与不给 --numbering 时相同。"
+                        help="climbing-hold-map 的 numbering.json（沿线编号，可选）：默认仍按 reveal 的 order 画牌；"
+                             "只有同时显式 --label line 才把线路号当显示标签，图卡与进度牌写同一个 label")
+    shared.add_argument("--label", choices=("line", "contact"), default="contact",
+                        help="给了 --numbering 时牌上写什么：contact=接触顺序两位数（默认，合集口径）；"
+                             "line=沿线编号的显示标签，不改 reveal order。"
                              "不给 --numbering 时本参数没有作用")
     commands.add_parser("route-card", parents=[shared],
                         help="线路图卡：1080×1920 PNG + route_card.json").set_defaults(handler=route_card)

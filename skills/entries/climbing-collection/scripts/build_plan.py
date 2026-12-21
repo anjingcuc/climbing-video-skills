@@ -677,6 +677,12 @@ def canvas_box_mismatch(shown, event, reveal, reserved_top):
     return list(shown["badge"]) != [tx, ty, tx + 34, ty + 22]
 
 
+def event_identity(event):
+    """The reveal identity mirrored by both still-product event lists."""
+    return (event["order"], event["hold_id"], event["phase_id"], event["contact_source"],
+            event["hold_source"], event["geometry_type"])
+
+
 def mismatch_errors(reveal, badges, where):
     """图层集的 events 必须与 reveal 的 events 一一对应、同序：order、hold_id 与首次接触时刻相同。"""
     hint = "——用同一份 reveal 重出接触进度牌（climbing-explain-render 的 readline_still.py progress-badges）"
@@ -685,9 +691,7 @@ def mismatch_errors(reveal, badges, where):
         return ["%s: progress_badges 与 reveal 对不上：events 有 %d 个，reveal 有 %d 个%s"
                 % (where, len(shown), len(source), hint)]
     for index, (badge, event) in enumerate(zip(shown, source)):
-        fields = lambda item: (item["order"], item["hold_id"], item["phase_id"], item["contact_source"],
-                               item["hold_source"], item["geometry_type"])
-        if (fields(badge) != fields(event)
+        if (event_identity(badge) != event_identity(event)
                 or abs(badge["t"] - event["t"]) > 1e-6 or abs(badge["t_end"] - event["t_end"]) > 1e-6):
             return ["%s: progress_badges 与 reveal 对不上：events[%d] 是 order=%s hold_id=%s t=%s，"
                     "reveal 是 order=%s hold_id=%s t=%s%s"
@@ -702,10 +706,8 @@ def mismatch_errors(reveal, badges, where):
 
 def card_event_errors(manifest, reveal, where):
     """图卡事件必须与 reveal 同集合同序，并镜像全部已声明的画布几何。"""
-    fields = lambda event: (event["order"], event["hold_id"], event["phase_id"], event["contact_source"],
-                            event["hold_source"], event["geometry_type"])
-    if ([fields(event) for event in manifest["events"]] !=
-            [fields(event) for event in reveal["events"]]):
+    if ([event_identity(event) for event in manifest["events"]] !=
+            [event_identity(event) for event in reveal["events"]]):
         return ["%s: 图卡与 reveal 的事件顺序、来源或几何不一致——旧图卡已失效" % where]
     problems = []
     for card_event, reveal_event in zip(manifest["events"], reveal["events"]):

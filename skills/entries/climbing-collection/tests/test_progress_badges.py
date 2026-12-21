@@ -283,7 +283,7 @@ class ProgressProductTests(ProgressProject):
     def test_legacy_reveal_cannot_supply_new_progress_badges(self):
         self.reveal["schema"] = "climbing_reveal_v1"
         self.reveal["source"].pop("phases")
-        for key in ("media", "identity", "phase_scope"):
+        for key in ("media", "identity", "phase_scope", "filter_audit"):
             self.reveal.pop(key)
         for event in self.reveal["events"]:
             event.pop("phase_id")

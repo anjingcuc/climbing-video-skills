@@ -50,11 +50,11 @@ CONTACT = [(2, 0.5, ["lh", "rf"]), (1, 0.6, ["rh"]), (3, 2.0, ["lf"]), (4, 3.0, 
 class LineNumberingTest(unittest.TestCase):
     def test_straight_line_numbers_follow_height_and_alternatives_share_a_number(self):
         doc = holds_doc(HOLDS, [RED, BLUE])
-        route, selection, _ = number.select_route(doc, cluster="0")
+        route, selection = number.select_route(doc, cluster="0")
         contacts = number.contact_index(reveal(CONTACT))
         starts = number.start_holds(route, {h[0]: (h[2], h[3]) for h in HOLDS}, contacts, None)
         self.assertEqual(starts, [1, 2])
-        out = number.compute(doc, route, selection, [], contacts, starts, 0.06, False, {"holds": "h", "hold_map": None, "reveal": "r"})
+        out = number.compute(doc, route, selection, contacts, starts, 0.06, False, {"holds": "h", "hold_map": None, "reveal": "r"})
         by_id = {e["hold_id"]: e for e in out["entries"]}
         self.assertEqual((by_id[1]["line_no"], by_id[1]["alt"], by_id[2]["alt"]), (1, "a", "b"))   # start pair: left is a
         self.assertEqual((by_id[5]["line_no"], by_id[6]["line_no"]), (by_id[5]["line_no"], by_id[5]["line_no"]))
@@ -70,9 +70,9 @@ class LineNumberingTest(unittest.TestCase):
 
     def test_same_distance_but_far_apart_is_not_an_alternative(self):
         doc = holds_doc(HOLDS, [RED, BLUE])
-        route, selection, _ = number.select_route(doc, cluster="0")
+        route, selection = number.select_route(doc, cluster="0")
         contacts = number.contact_index(reveal(CONTACT))
-        out = number.compute(doc, route, selection, [], contacts, [1, 2], 0.06, False, {"holds": "h", "hold_map": None, "reveal": "r"})
+        out = number.compute(doc, route, selection, contacts, [1, 2], 0.06, False, {"holds": "h", "hold_map": None, "reveal": "r"})
         by_id = {e["hold_id"]: e for e in out["entries"]}
         self.assertNotEqual(by_id[10]["line_no"], by_id[5]["line_no"])   # 240 px away: another number, not an alternative
         self.assertEqual(out["params"]["alt_px"], number.DEFAULT_ALT_PX)
@@ -85,8 +85,8 @@ class LineNumberingTest(unittest.TestCase):
     def test_contact_order_is_kept_and_hands_only_drops_foot_only_holds(self):
         doc = holds_doc(HOLDS, [RED, BLUE])
         contacts = number.contact_index(reveal(CONTACT))
-        route, selection, _ = number.select_route(doc, cluster="0")
-        out = number.compute(doc, route, selection, [], contacts, [1, 2], 0.06, True, {"holds": "h", "hold_map": None, "reveal": "r"})
+        route, selection = number.select_route(doc, cluster="0")
+        out = number.compute(doc, route, selection, contacts, [1, 2], 0.06, True, {"holds": "h", "hold_map": None, "reveal": "r"})
         by_id = {e["hold_id"]: e for e in out["entries"]}
         self.assertNotIn(3, by_id)                                     # foot only
         self.assertEqual(by_id[2]["contact_order"], 1)
@@ -96,12 +96,12 @@ class LineNumberingTest(unittest.TestCase):
 
     def test_selection_by_reveal_by_ids_and_by_colour(self):
         doc = holds_doc(HOLDS, [RED, BLUE])
-        route, sel, _ = number.select_route(doc, reveal(CONTACT))
+        route, sel = number.select_route(doc, reveal(CONTACT))
         self.assertEqual((sel["by"], route), ("reveal", [1, 2, 3, 4, 5, 9]))
-        route, sel, _ = number.select_route(doc, None, hold_ids="9,8")
+        route, sel = number.select_route(doc, None, hold_ids="9,8")
         self.assertEqual((sel["by"], route), ("hold_ids", [8, 9]))
-        route, sel, used = number.select_route(doc, None, color="blue")
-        self.assertEqual((route, used), ([8], [1]))
+        route, sel = number.select_route(doc, None, color="blue")
+        self.assertEqual((route, sel["clusters"]), ([8], [1]))
         with self.assertRaises(common.InputError):
             number.select_route(doc, None, color="green")
         with self.assertRaises(common.InputError):

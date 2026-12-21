@@ -31,7 +31,7 @@ GRIP 只负责识点，本技能判接触；叠加渲染归 climbing-explain-ren
    `python scripts/run.py reveal <项目>/holds/holds.json <项目>/holds/contacts.jsonl -o <项目>/holds/reveal.json --color <线路颜色> --phases <项目>/holds/phases.json [--t0 <秒> --t1 <秒>]`。
    完成判据：phases 只有唯一 `reference.interval_id`，review 与规则排序一致；没有观察到 off-wall/terminal 边界时，攀爬旗标间隙本身不另造一遍。reveal 退出 0，只重算参考遍内的接触，其它 approved 真实段仅留作复核。没有 `no hold of the line was touched` 警告；全片 contacts 字节与三态不变。未知或证据不足只降级本条，不伪造 reference。spray wall 用 `--color all`。
    reveal 的 `n_frames` 按唯一视频帧去重，自动确认默认要求同一肢体连续四个直接 `on` 帧；桥接与 unknown 不凑门。事件分开记录 `t`、`confirmed_t`、`confirmation`，order 按 `t`。
-   不足门的连续段写入 `contact_review_candidates`，不会自动纳入。智能体按候选帧复核后写 `climbing_contact_reviews_v1`（绑定 media、contacts/phases 哈希与证据帧），带 `--contact-reviews <项目>/holds/contact_reviews.json` 重跑；批准的短接触以候选末帧为 `confirmed_t`，拒绝或 pending 保持未确认。这不是人工接触真值，不用于自动准确率宣称。
+    每个不足门的连续段都写入 `contact_review_candidates`，同点已有长 run 也不例外；pending/rejected run 不贡献事件首末、帧数、肢体或顺序。智能体按候选帧复核后写 `climbing_contact_reviews_v1`（绑定 media、contacts/phases 哈希与证据帧），带 `--contact-reviews <项目>/holds/contact_reviews.json` 重跑；批准的短接触以候选末帧为 `confirmed_t`，拒绝或 pending 保持未确认。v2 的 `filter_audit` 另记录过滤前后、按阶段/原因和逐岩点的排除证据，check 同源重算。这不是人工接触真值，不用于自动准确率宣称。
 4. **补点闭环**（有漏点/可疑接触时）：`python scripts/run.py supplements candidates <holds> <biomech> <contacts> --phases <phases> --evidence <phase_evidence> -o <supplement_candidates.json>`。missing/suspicious/neighbor/route 候选都带证据，不改 contacts；keypoint unknown 不升级，终端下降不产候选。复核写 `climbing_supplement_reviews_v1`：approved `route=in` 新点默认给确认 center+bbox 走 pixels；`geometry_type=region` 给确认 center+bbox；`geometry_type=center` 只给确认 center+center_radius、bbox 写 null。借点/误触/旁线可 approved `out`。运行 `supplements apply <candidates> --reviews <reviews> --out-holds <supplemented_holds> -o <supplement_apply> [--grip-cli …]`，新点仍由 GRIP `edit --add` 取得稳定 id/色簇；pixels 必须得到可用像素轮廓，region/center 则只保留复核几何，不把 GRIP 掩码冒充确认结果。再用新 holds 重跑 contacts，reveal/check 都加 `--supplements <supplement_apply>`，并重出受影响图卡与进度牌。缺确认中心、region 缺区域或 center 缺正半径都拒绝。
    完成判据：候选/复核/apply 过各自契约；补点后 contacts、reveal 与静帧使用同一稳定 id、首触和顺序，原 contacts 不被候选改写。改配到另一既有 id 时只迁移候选内的直接 on，unknown/bridge 不升级；改配后的短触仍须以新 id 另行 contact review。
 5. **过门禁**：依次跑 `check holds <holds.json>`、`check contacts <contacts.jsonl> --holds <holds.json>`、`check reveal <reveal.json> --holds <holds.json> --contacts <contacts.jsonl> --phases <phases.json> [--contact-reviews <reviews>] [--supplements <apply>]`。
@@ -60,7 +60,7 @@ GRIP 只负责识点，本技能判接触；叠加渲染归 climbing-explain-ren
 - 人工排除误检或补区域：在会话跑 `grip edit --session <目录> --remove <id> / --add …`，再重跑识点；`--reanalyse` 才重调 GRIP。
 - 只要接触、不要读线：完成第 2、5 步即交接。
 - 旧 `climbing_reveal_v1` 只供旧项目审阅与既有真实叠加路径；不得生成新图卡或合集进度牌。无 `--phases` 的 reveal 命令保留这一 legacy 兼容，新合集必须显式传 phases。
-- phases 的 `--min-frames` 只用逐肢累计门计算参考遍选择指标；reveal 的唯一帧、连续确认与短接触复核按上文独立执行。补点走 supplements，不在 phases 中创建。
+- phases 的 `--min-frames` 与 reveal 自动确认共用同肢连续直接 on 唯一帧门；bridge/离散帧不抬高参考遍分数。contact_reviews 绑定已选 phases，不能反向参与选遍形成哈希循环；短接触复核在参考遍确定后由 reveal 执行。补点走 supplements，不在 phases 中创建。
 - GRIP 漏点、调试图导出、颜色簇对应：读 `references/grip-pitfalls.md`。
 
 ## 核对与排错

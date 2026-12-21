@@ -84,7 +84,8 @@
     "identity": { "$ref": "#/$defs/identity" },
     "phase_scope": { "$ref": "#/$defs/phaseScope" },
     "reference": { "$ref": "#/$defs/reference" },
-    "contact_review_candidates": { "type": "array", "items": { "$ref": "#/$defs/contactReviewCandidate" } }
+    "contact_review_candidates": { "type": "array", "items": { "$ref": "#/$defs/contactReviewCandidate" } },
+    "filter_audit": { "$ref": "#/$defs/filterAudit" }
   },
   "required": [ "schema", "selection", "clusters", "source", "image_size", "params", "counts", "reveal_hold_ids", "events", "unconfirmed_hold_ids", "contacted_other_color" ],
   "additionalProperties": false,
@@ -92,7 +93,7 @@
     {
       "properties": { "schema": { "const": "climbing_reveal_v1" } },
       "source": { "not": { "required": ["contact_reviews"] } },
-      "not": { "anyOf": [ { "required": ["media"] }, { "required": ["identity"] }, { "required": ["phase_scope"] }, { "required": ["reference"] } ] }
+      "not": { "anyOf": [ { "required": ["media"] }, { "required": ["identity"] }, { "required": ["phase_scope"] }, { "required": ["reference"] }, { "required": ["filter_audit"] } ] }
     },
     {
       "properties": {
@@ -100,7 +101,7 @@
         "source": { "required": ["phases"] },
         "events": { "items": { "required": ["phase_id", "confirmed_t", "confirmation", "contact_source", "hold_source", "geometry_type"] } }
       },
-      "required": ["media", "identity", "phase_scope", "contact_review_candidates"]
+      "required": ["media", "identity", "phase_scope", "contact_review_candidates", "filter_audit"]
     }
   ],
   "allOf": [
@@ -358,6 +359,55 @@
         "reviewer": { "type": "string", "minLength": 1 },
         "reviewed_at": { "type": "string", "minLength": 1 },
         "note": { "type": "string", "minLength": 1 }
+      }
+    },
+    "filterAudit": {
+      "description": "Reveal v2 filter ledger. contacts are per-limb integer-hold on records (including bridge before filtering); unique_hold_frames are distinct hold/frame pairs. Every excluded record has exactly one primary reason and is aggregated by hold, video phase and reason.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["contacts_before", "contacts_after", "unique_hold_frames_before", "unique_hold_frames_after", "excluded_by_phase", "excluded_by_reason", "excluded_holds"],
+      "properties": {
+        "contacts_before": {"type": "integer", "minimum": 0},
+        "contacts_after": {"type": "integer", "minimum": 0},
+        "unique_hold_frames_before": {"type": "integer", "minimum": 0},
+        "unique_hold_frames_after": {"type": "integer", "minimum": 0},
+        "excluded_by_phase": {"type": "array", "items": {"$ref": "#/$defs/filterPhaseTotal"}},
+        "excluded_by_reason": {"type": "array", "items": {"$ref": "#/$defs/filterReasonTotal"}},
+        "excluded_holds": {"type": "array", "items": {"$ref": "#/$defs/filterExcludedHold"}}
+      }
+    },
+    "filterPhaseTotal": {
+      "type": "object", "additionalProperties": false,
+      "required": ["phase_id", "phase_kind", "contacts", "unique_hold_frames"],
+      "properties": {
+        "phase_id": {"type": "string", "minLength": 1},
+        "phase_kind": {"enum": ["readline", "climbing", "terminal_descent", "off_wall", "unknown"]},
+        "contacts": {"type": "integer", "minimum": 1},
+        "unique_hold_frames": {"type": "integer", "minimum": 1}
+      }
+    },
+    "filterReasonTotal": {
+      "type": "object", "additionalProperties": false,
+      "required": ["reason", "contacts", "unique_hold_frames"],
+      "properties": {
+        "reason": {"enum": ["phase_scope", "route_out", "bridge", "pending_short_contact", "rejected_short_contact", "other_color"]},
+        "contacts": {"type": "integer", "minimum": 1},
+        "unique_hold_frames": {"type": "integer", "minimum": 1}
+      }
+    },
+    "filterExcludedHold": {
+      "type": "object", "additionalProperties": false,
+      "required": ["hold_id", "phase_id", "phase_kind", "reason", "limbs", "n_contacts", "n_frames", "t", "t_end"],
+      "properties": {
+        "hold_id": {"type": "integer", "minimum": 0},
+        "phase_id": {"type": "string", "minLength": 1},
+        "phase_kind": {"enum": ["readline", "climbing", "terminal_descent", "off_wall", "unknown"]},
+        "reason": {"enum": ["phase_scope", "route_out", "bridge", "pending_short_contact", "rejected_short_contact", "other_color"]},
+        "limbs": {"$ref": "#/$defs/limbs"},
+        "n_contacts": {"type": "integer", "minimum": 1},
+        "n_frames": {"description": "Unique video frames for this hold/phase/reason, counting same-frame limbs once", "type": "integer", "minimum": 1},
+        "t": {"type": "number", "minimum": 0},
+        "t_end": {"type": "number", "minimum": 0}
       }
     },
     "confirmation": {

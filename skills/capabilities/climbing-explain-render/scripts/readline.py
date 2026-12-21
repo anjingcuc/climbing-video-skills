@@ -30,6 +30,22 @@ import stage_cache
 META_SCHEMA = "climbing_readline_meta_v1"
 AUDIT_SCHEMA = "climbing_readline_audit_v1"
 
+GEOMETRY_POLICY = {
+    "pixels": {"restore": True, "weak": False, "outline": "mask", "center_fields": ()},
+    "bbox": {"restore": True, "weak": False, "outline": "mask", "center_fields": ()},
+    "region": {"restore": False, "weak": True, "outline": "region", "center_fields": ()},
+    "center": {"restore": False, "weak": True, "outline": "center",
+               "center_fields": ("center_radius", "center_radius_source")},
+}
+
+
+def geometry_policy(geometry_type):
+    """One policy for colour restoration, weak geometry, outlines and center provenance."""
+    try:
+        return GEOMETRY_POLICY[geometry_type]
+    except KeyError as exc:
+        raise ValueError("未知岩点几何类型: %s" % geometry_type) from exc
+
 
 def load_json(path):
     return json.loads(Path(path).read_text(encoding="utf-8"))
@@ -143,6 +159,105 @@ def validate_reveal(holds, reveal, media, start, end, width):
     return allowed, hold_map, events
 
 
+def validate_v2_event_geometry(hold_map, events):
+    """The still and video consumers share exactly the same confirmed geometry gate."""
+    for event in events:
+        hold_id = int(event["hold_id"])
+        hold = hold_map[hold_id]
+        if event["geometry_type"] != hold["outline_source"]:
+            raise ValueError("reveal 事件 hold_id=%s 的 geometry_type 与 holds 不一致" % hold_id)
+        for field in ("x", "y", "bbox"):
+            if event[field] != hold[field]:
+                raise ValueError("reveal 事件 hold_id=%s 的 %s 与 holds 确认几何不一致；"
+                                 "不得用腕踝位置替代确认中心" % (hold_id, field))
+        if event["geometry_type"] == "center":
+            for field in geometry_policy(event["geometry_type"])["center_fields"]:
+                if event[field] != hold[field]:
+                    raise ValueError("reveal 事件 hold_id=%s 的 %s 与 holds 不一致" % (hold_id, field))
+
+
+def reveal_input_path(reveal_path, written):
+    """Resolve project-relative producer paths without guessing a project root."""
+    path = Path(written)
+    if path.is_absolute():
+        return path
+    reveal_path = Path(reveal_path).resolve()
+    for base in (reveal_path.parent, *reveal_path.parents):
+        candidate = base / path
+        if candidate.is_file():
+            return candidate
+    return reveal_path.parent / path
+
+
+def validate_v2_upstream(reveal_path, holds_path, media, reveal, hold_map):
+    """Bind a v2 render to the current bytes of every declared producer input."""
+    if reveal["media"] != media or reveal["identity"]["media_sha256"] != media["sha256"]:
+        raise ValueError("reveal 的媒体身份与输入媒体描述不一致：用同一份媒体描述重出 reveal")
+    paths = {}
+    for key in ("holds", "contacts", "phases", "contact_reviews", "supplements"):
+        written = reveal["source"].get(key)
+        if written is None:
+            continue
+        path = reveal_input_path(reveal_path, written)
+        if not path.is_file():
+            raise ValueError("reveal 的当前输入 %s 不存在：%s；请重跑 reveal v2" % (key, path))
+        identity_key = key + "_sha256"
+        if sha256_file(path) != reveal["identity"][identity_key]:
+            raise ValueError("reveal 的 identity.%s 与当前 %s 文件不一致：旧 reveal 已失效"
+                             % (identity_key, key))
+        paths[key] = path
+    if os.path.normcase(os.path.normpath(str(paths["holds"].resolve()))) != \
+            os.path.normcase(os.path.normpath(str(Path(holds_path).resolve()))):
+        raise ValueError("reveal.source.holds 与本次 --holds 不是同一份文件")
+    if reveal["identity"]["holds_sha256"] != sha256_file(holds_path):
+        raise ValueError("reveal 的 holds_sha256 与当前 holds.json 不一致：旧 reveal 已失效")
+    with paths["contacts"].open("r", encoding="utf-8") as handle:
+        first = handle.readline()
+    try:
+        contacts = json.loads(first)
+    except json.JSONDecodeError as exc:
+        raise ValueError("当前 contacts 没有可读的 meta 记录") from exc
+    if contacts.get("schema") != "climbing_contacts_v1":
+        raise ValueError("当前 contacts 不是 climbing_contacts_v1")
+    if (contacts.get("width"), contacts.get("height")) != (media["width"], media["height"]) \
+            or not math.isclose(float(contacts.get("fps", 0)), float(media["fps"]),
+                                rel_tol=0.01, abs_tol=1e-6):
+        raise ValueError("当前 contacts 与 reveal 媒体尺寸或帧率不一致")
+    phases = load_json(paths["phases"])
+    validate_contract(phases, "climbing-grip-contact", "phases.schema.json", "phases")
+    if phases.get("media") != media:
+        raise ValueError("当前 phases 的媒体身份与 reveal 不一致")
+    approved = [item for item in phases["intervals"]
+                if item["kind"] == "climbing" and item["agent_review"]["status"] == "approved"]
+    reference = phases.get("reference")
+    if reference is not None:
+        selected = [item for item in approved if item["id"] == reference["interval_id"]]
+    elif len(approved) == 1:
+        selected = approved
+    else:
+        selected = []
+    if len(selected) != 1 or reveal["phase_scope"]["intervals"] != selected:
+        raise ValueError("当前 phases 的参考攀爬区间与 reveal phase_scope 不一致")
+    if reveal.get("reference") != phases.get("reference"):
+        raise ValueError("当前 phases 的 reference 与 reveal 快照不一致")
+    if "contact_reviews" in paths:
+        reviews = load_json(paths["contact_reviews"])
+        validate_contract(reviews, "climbing-grip-contact", "contact-reviews.schema.json", "contact reviews")
+        expected = {"contacts_sha256": reveal["identity"]["contacts_sha256"],
+                    "phases_sha256": reveal["identity"]["phases_sha256"]}
+        if reviews.get("media") != media or reviews.get("identity") != expected:
+            raise ValueError("当前 contact reviews 的媒体或 contacts/phases 身份与 reveal 不一致")
+    if "supplements" in paths:
+        supplements = load_json(paths["supplements"])
+        validate_contract(supplements, "climbing-grip-contact", "supplement-apply.schema.json", "supplements")
+        expected = {"holds_sha256": reveal["identity"]["holds_sha256"],
+                    "phases_sha256": reveal["identity"]["phases_sha256"]}
+        if supplements.get("media") != media \
+                or any(supplements["identity"].get(key) != value for key, value in expected.items()):
+            raise ValueError("当前 supplements 的媒体或 holds/phases 身份与 reveal 不一致")
+    validate_v2_event_geometry(hold_map, reveal["events"])
+
+
 def prepare_display_events(document, reveal_events, start, end, all_reveal_events=None):
     contact_by_hold = {int(event["hold_id"]): event
                        for event in (all_reveal_events if all_reveal_events is not None else reveal_events)}
@@ -219,6 +334,7 @@ def hold_asset(hold, source_size, output_size):
         raise ValueError("岩点 bbox 超出画面: %s" % hold["id"])
     mask = np.zeros((oy1 - oy0, ox1 - ox0), dtype=np.uint8)
     geometry_type = hold.get("outline_source")
+    policy = geometry_policy(geometry_type)
     if geometry_type == "pixels" and hold.get("contours"):
         for contour in hold["contours"]:
             points = np.asarray(contour, dtype=np.float32)
@@ -234,9 +350,9 @@ def hold_asset(hold, source_size, output_size):
     glow = cv2.GaussianBlur(mask, (0, 0), 7.0).astype(np.float32) / 255.0
     center = ((int(round(float(hold["x"]) * out_w / src_w)),
                int(round(float(hold["y"]) * out_h / src_h)))
-              if geometry_type == "center" else None)
+               if policy["outline"] == "center" else None)
     center_radius = (float(hold["center_radius"]) * out_w / src_w
-                     if geometry_type == "center" else None)
+                     if policy["outline"] == "center" else None)
     return {"bbox": (ox0, oy0, ox1, oy1), "mask": mask, "soft": soft, "glow": glow,
             "geometry_type": geometry_type, "center": center, "center_radius": center_radius}
 
@@ -274,7 +390,7 @@ def laser_position(t, events):
 
 
 def restore_colour(frame, source, asset):
-    if asset.get("geometry_type") in ("region", "center"):
+    if not geometry_policy(asset.get("geometry_type"))["restore"]:
         return
     x0, y0, x1, y1 = asset["bbox"]
     roi = frame[y0:y1, x0:x1].astype(np.float32)
@@ -331,7 +447,8 @@ def draw_badge(frame, rect, order):
 def highlight(frame, source, asset, event, dt, output_size, reserved_top=0):
     x0, y0, x1, y1 = asset["bbox"]
     geometry_type = asset.get("geometry_type")
-    if geometry_type not in ("region", "center"):
+    policy = geometry_policy(geometry_type)
+    if policy["restore"]:
         alpha = min(1.0, max(0.0, dt / 0.30))
         roi = frame[y0:y1, x0:x1].astype(np.float32)
         original = source[y0:y1, x0:x1].astype(np.float32)
@@ -340,7 +457,7 @@ def highlight(frame, source, asset, event, dt, output_size, reserved_top=0):
         frame[y0:y1, x0:x1] = np.clip(roi, 0, 255).astype(np.uint8)
         contours, _ = cv2.findContours(asset["mask"], cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         cv2.drawContours(frame[y0:y1, x0:x1], contours, -1, (245, 235, 180), 2, cv2.LINE_AA)
-    elif geometry_type == "region":
+    elif policy["outline"] == "region":
         dash, gap = 12, 8
         for start in range(x0, x1, dash + gap):
             end = min(start + dash, x1)
@@ -350,10 +467,10 @@ def highlight(frame, source, asset, event, dt, output_size, reserved_top=0):
             end = min(start + dash, y1)
             cv2.line(frame, (x0, start), (x0, end), (245, 235, 180), 2, cv2.LINE_AA)
             cv2.line(frame, (x1 - 1, start), (x1 - 1, end), (245, 235, 180), 2, cv2.LINE_AA)
-    elif geometry_type == "center":
+    elif policy["outline"] == "center":
         cv2.circle(frame, asset["center"], int(round(asset["center_radius"])),
                    (245, 235, 180), 2, cv2.LINE_AA)
-    if geometry_type not in ("region", "center") and 0 <= dt <= 0.55:
+    if policy["outline"] == "mask" and 0 <= dt <= 0.55:
         cx, cy = (x0 + x1) // 2, (y0 + y1) // 2
         cv2.circle(frame, (cx, cy), int(8 + dt * 60), (240, 225, 140), 1, cv2.LINE_AA)
     if dt >= 0.18:
@@ -386,7 +503,7 @@ def audit_encoded_pixels(encoded_path, source_path, start, start_frame, frame_co
             laser = laser_position(start + index / fps, events) if mode == "laser" else None
 
             def core_for(asset, x0, y0):
-                if asset.get("geometry_type") in ("region", "center"):
+                if geometry_policy(asset.get("geometry_type"))["weak"]:
                     core = np.full(asset["mask"].shape, 255, dtype=np.uint8)
                     core = cv2.erode(core, np.ones((3, 3), dtype=np.uint8), iterations=2)
                 else:
@@ -424,7 +541,7 @@ def audit_encoded_pixels(encoded_path, source_path, start, start_frame, frame_co
                 asset = assets[hold_id]
                 x0, y0, x1, y1 = asset["bbox"]
                 core = core_for(asset, x0, y0)
-                if asset.get("geometry_type") in ("region", "center"):
+                if geometry_policy(asset.get("geometry_type"))["weak"]:
                     pixels = cv2.cvtColor(encoded_frame[y0:y1, x0:x1], cv2.COLOR_BGR2HSV)[..., 1]
                     saturation = float(np.mean(pixels[core > 0]))
                     weak_geometry_results.append({"frame": index, "hold_id": hold_id,
@@ -486,6 +603,8 @@ def render(args):
     validate_contract(reveal, "climbing-grip-contact", "reveal.schema.json", "reveal")
     allowed, hold_map, all_contact_events = validate_reveal(
         holds, reveal, media, args.start, args.end, args.width)
+    if reveal["schema"] == "climbing_reveal_v2":
+        validate_v2_upstream(args.reveal, args.holds, media, reveal, hold_map)
     contact_events = [event for event in all_contact_events
                       if args.start <= float(event["t"]) < args.end]
     display_document = load_json(args.events) if args.events is not None else None
@@ -600,7 +719,7 @@ def render(args):
             output_size, hold_map, allowed, assets, events, mode)
         duration = actual_frames / actual_fps
         weak_geometry = sorted(hold_id for hold_id in allowed
-                               if hold_map[hold_id]["outline_source"] in ("region", "center"))
+                               if geometry_policy(hold_map[hold_id]["outline_source"])["weak"])
         colour_geometry = sorted(set(allowed) - set(weak_geometry))
         try:
             output_media = probe_video_meta(temp_video, ffprobe=args.ffprobe)

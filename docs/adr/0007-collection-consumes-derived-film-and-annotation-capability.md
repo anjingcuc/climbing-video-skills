@@ -9,7 +9,7 @@
 ### 标注引擎上移到 climbing-explain-render
 
 - 抱石标注清单契约、口播词对齐、静态墙面 / HUD 图层合成与分层叠加图层计划契约，从 climbing-boulder-explainer 上移到 climbing-explain-render；抱石入口与合集入口都按技能名调用，入口只写自己的清单并拼装。本条取代 ADR 0006「后果」中「分层 overlay_plan 归 climbing-boulder-explainer」的归属。
-- 线路图卡是读线能力的静帧产物，编号只来自正式 reveal 的首次有效接触（ADR 0006），不为合集另立编号规则；接触进度牌只引用同一编号。
+- 线路图卡是读线能力的静帧产物，`contact_order` 始终是正式 reveal 的事件身份，也是合集图卡与接触进度牌的默认显示编号（ADR 0006），不为合集另立编号规则。hold-map 的沿线编号能力继续保留：独立读线或明确授权的场景可同时传 `numbering.json --label line`，把 `line_no` 仅作为显示标签；它不改 `contact_order`、事件集合或进度牌出现顺序。合集默认使用 `--label contact`，不因附带 numbering 证据而偷换编号。
 - 图卡与进度牌同用时，合集引用 `route_card.json` 而非孤立 PNG，并核对二者与当前 reveal v2 的文件身份、媒体、空墙帧和 `order/hold_id/phase_id`；集合或顺序变化即判旧产物失效。
 
 ### 合集入口消费派生主片

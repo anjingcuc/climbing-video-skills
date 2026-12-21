@@ -153,6 +153,51 @@ class RevealV2(unittest.TestCase):
         self.assertEqual(code, 1, text)
         self.assertIn("source/geometry", text)
 
+    def test_filter_audit_accounts_for_phase_confirmation_and_route_exclusions(self):
+        spec = list(CLIMB)
+        spec[21] = {"rh": (210, 310, 0.0)}
+        holds, contacts = write_climb(self.tmp, spec=spec, **COLOURED)
+
+        code, text, document = self.reveal(holds, contacts, phases(), "--color", "red", "--min-frames", "3")
+
+        self.assertEqual(code, 0, text)
+        self.assertEqual(document["reveal_hold_ids"], [1, 4])
+        self.assertEqual(document["filter_audit"], {
+            "contacts_before": 26,
+            "contacts_after": 6,
+            "unique_hold_frames_before": 26,
+            "unique_hold_frames_after": 6,
+            "excluded_by_phase": [
+                {"phase_id": "read", "phase_kind": "readline", "contacts": 10, "unique_hold_frames": 10},
+                {"phase_id": "climb", "phase_kind": "climbing", "contacts": 6, "unique_hold_frames": 6},
+                {"phase_id": "down", "phase_kind": "terminal_descent", "contacts": 4, "unique_hold_frames": 4},
+            ],
+            "excluded_by_reason": [
+                {"reason": "phase_scope", "contacts": 14, "unique_hold_frames": 14},
+                {"reason": "pending_short_contact", "contacts": 1, "unique_hold_frames": 1},
+                {"reason": "other_color", "contacts": 5, "unique_hold_frames": 5},
+            ],
+            "excluded_holds": [
+                {"hold_id": 1, "phase_id": "read", "phase_kind": "readline", "reason": "phase_scope",
+                 "limbs": ["lh"], "n_contacts": 10, "n_frames": 10, "t": 0.0, "t_end": 0.9},
+                {"hold_id": 2, "phase_id": "climb", "phase_kind": "climbing", "reason": "other_color",
+                 "limbs": ["lf"], "n_contacts": 5, "n_frames": 5, "t": 1.0, "t_end": 1.4},
+                {"hold_id": 2, "phase_id": "climb", "phase_kind": "climbing", "reason": "pending_short_contact",
+                 "limbs": ["rh"], "n_contacts": 1, "n_frames": 1, "t": 2.1, "t_end": 2.1},
+                {"hold_id": 2, "phase_id": "down", "phase_kind": "terminal_descent", "reason": "phase_scope",
+                 "limbs": ["lf"], "n_contacts": 4, "n_frames": 4, "t": 2.2, "t_end": 2.5},
+            ],
+        })
+        code, text = check(["reveal", self.out, "--holds", holds, "--contacts", contacts,
+                            "--phases", self.tmp / "phases.json"])
+        self.assertEqual(code, 0, text)
+        document["filter_audit"]["excluded_holds"][0]["n_frames"] = 9
+        self.out.write_text(json.dumps(document), encoding="utf-8")
+        code, text = check(["reveal", self.out, "--holds", holds, "--contacts", contacts,
+                            "--phases", self.tmp / "phases.json"])
+        self.assertEqual(code, 1, text)
+        self.assertIn("filter_audit", text)
+
     def test_optional_window_further_bounds_the_reviewed_phase_for_generate_and_check(self):
         holds, contacts = write_climb(self.tmp, spec=CLIMB, **COLOURED)
         code, text, document = self.reveal(holds, contacts, phases(), "--color", "all", "--min-frames", "3",
@@ -231,7 +276,7 @@ class RevealV2(unittest.TestCase):
         self.assertEqual(code, 0, text)
         self.assertEqual([(event["order"], event["hold_id"], event["t"], event["confirmed_t"])
                           for event in document["events"]],
-                         [(1, 1, 0.0, 0.7), (2, 2, 0.3, 0.6)])
+                         [(1, 2, 0.3, 0.6), (2, 1, 0.4, 0.7)])
 
     def test_short_dyno_contact_becomes_an_explicit_pending_candidate(self):
         holds, contacts = write_climb(self.tmp, spec=[{"lf": (210, 310, 0.0)}] * 2, **COLOURED)
@@ -262,6 +307,33 @@ class RevealV2(unittest.TestCase):
                           if candidate["hold_id"] == 1],
                          ["climb:1:lh:0-0", "climb:1:lh:2-2", "climb:1:lh:4-4", "climb:1:lh:6-6"])
         self.assertTrue(all(candidate["n_frames"] == 1 for candidate in document["contact_review_candidates"]))
+
+    def test_short_run_stays_pending_and_cannot_pollute_a_hold_with_another_qualified_run(self):
+        short = {"rh": (110, 110, 0.0)}
+        other = {"lf": (210, 310, 0.0)}
+        long = {"lf": (110, 110, 0.0)}
+        spec = [short, short, other, other, other, other, long, long, long, long]
+        holds, contacts = write_climb(self.tmp, spec=spec, **COLOURED)
+        phase_doc = {"schema": "climbing_climb_phases_v1", "media": media(1.0),
+                     "intervals": [interval("climb", "climbing", 0.0, 1.0)]}
+
+        code, text, document = self.reveal(holds, contacts, phase_doc, "--color", "all")
+
+        self.assertEqual(code, 0, text)
+        self.assertEqual(document["reveal_hold_ids"], [1, 2])
+        self.assertEqual([(event["order"], event["hold_id"], event["t"], event["t_end"],
+                           event["n_frames"], event["limbs"]) for event in document["events"]], [
+            (1, 2, 0.2, 0.5, 4, ["lf"]),
+            (2, 1, 0.6, 0.9, 4, ["lf"]),
+        ])
+        self.assertEqual(document["contact_review_candidates"], [{
+            "candidate_id": "climb:1:rh:0-1", "hold_id": 1, "phase_id": "climb", "limb": "rh",
+            "frame_indices": [0, 1], "t": 0.0, "t_end": 0.1, "n_frames": 2,
+            "review_status": "pending",
+        }])
+        code, text = check(["reveal", self.out, "--holds", holds, "--contacts", contacts,
+                            "--phases", self.tmp / "phases.json"])
+        self.assertEqual(code, 0, text)
 
     def test_unknown_breaks_continuity_without_becoming_on_or_a_candidate(self):
         on = {"lh": (110, 110, 0.0)}

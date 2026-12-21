@@ -262,13 +262,16 @@ class RevealV2Contract(unittest.TestCase):
         self.assertTrue(any("reference snapshot" in error
                             for error in grip_validate.validate_reveal(doc, phases_doc=phases)))
 
-    def test_v2_requires_confirmation_and_candidate_audit(self):
+    def test_v2_requires_confirmation_candidate_and_filter_audits(self):
         for field in ("confirmed_t", "confirmation"):
             doc = fixture("reveal_v2.valid.json")
             doc["events"][0].pop(field)
             self.assertTrue(self.errors(doc), field)
         doc = fixture("reveal_v2.valid.json")
         doc.pop("contact_review_candidates")
+        self.assertTrue(self.errors(doc))
+        doc = fixture("reveal_v2.valid.json")
+        doc.pop("filter_audit")
         self.assertTrue(self.errors(doc))
 
 

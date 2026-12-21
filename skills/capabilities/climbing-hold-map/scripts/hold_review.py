@@ -306,21 +306,16 @@ def holds_doc_from_map(map_doc, work_dir):
         analysis = [int(state["aw"]), int(state["ah"])]
         grip_params = state.get("params") or {}
         selected = state.get("selected") if isinstance(state.get("selected"), int) else None
-    return {
-        "schema": common.HOLDS_SCHEMA,
-        "source": {"image": reference.get("path") or map_doc["source"]["reference"]["path"],
-                   "image_sha256": reference.get("sha256") or map_doc["source"]["reference"]["sha256"],
-                   "session": str(work_dir),
-                   "size": {"full": [map_doc["width"], map_doc["height"]], "analysis": analysis},
-                   "params": {"max_dim": map_doc["params"]["max_dim"], "min_area": map_doc["params"]["min_area"]},
-                   "grip_params": grip_params, "selected_cluster": selected,
-                   "n_excluded": sum(1 for h in map_doc["holds"] if h["state"] == "removed")},
-        "width": map_doc["width"], "height": map_doc["height"], "n_holds": len(kept),
-        "clusters": [{k: c[k] for k in ("id", "name", "kind", "rgb", "color_hex", "n_holds", "area_frac")}
-                     for c in map_doc["clusters"] if c["n_holds"] > 0],
-        "holds": [{k: h[k] for k in ("id", "cluster", "kind", "x", "y", "bbox", "area", "usable", "color_hex", "contours", "outline_source")}
-                  for h in kept],
+    source = {
+        "image": reference.get("path") or map_doc["source"]["reference"]["path"],
+        "image_sha256": reference.get("sha256") or map_doc["source"]["reference"]["sha256"],
+        "session": str(work_dir),
+        "size": {"full": [map_doc["width"], map_doc["height"]], "analysis": analysis},
+        "params": {"max_dim": map_doc["params"]["max_dim"], "min_area": map_doc["params"]["min_area"]},
+        "grip_params": grip_params, "selected_cluster": selected,
+        "n_excluded": sum(1 for h in map_doc["holds"] if h["state"] == "removed"),
     }
+    return common.holds_projection(source, map_doc["width"], map_doc["height"], map_doc["clusters"], kept)
 
 
 def recount_clusters(map_doc):

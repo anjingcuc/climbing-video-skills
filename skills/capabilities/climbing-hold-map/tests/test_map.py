@@ -107,11 +107,11 @@ class FusionTest(unittest.TestCase):
     def test_ids_are_banded_top_to_bottom_and_stable_across_a_rerun(self):
         ref = self.observations()
         fused = core.fuse_observations(ref)
-        sized = core.assign_ids(fused, [], support.FW, support.FH)
+        sized = core.assign_ids(fused, [], support.FH)
         order = [(f["id"], round(f["center"][1])) for f in sized]
         self.assertEqual(order, sorted(order, key=lambda t: (t[1], t[0])))   # top first
         existing = [{"id": f["id"], "bbox": f["bbox"], "state": f["state"], "history": [], "observations": []} for f in sized]
-        again = core.assign_ids(core.fuse_observations(ref), existing, support.FW, support.FH)
+        again = core.assign_ids(core.fuse_observations(ref), existing, support.FH)
         self.assertEqual([f["id"] for f in again], [f["id"] for f in sized])
 
 

@@ -84,7 +84,7 @@ class RouteCardTests(CollectionProject):
         """即使这条线路没有进度牌，新合集图卡也不能绕过清单直接吃 legacy v1。"""
         self.reveal["schema"] = "climbing_reveal_v1"
         self.reveal["source"].pop("phases")
-        for key in ("media", "identity", "phase_scope", "contact_review_candidates"):
+        for key in ("media", "identity", "phase_scope", "contact_review_candidates", "filter_audit"):
             self.reveal.pop(key)
         for event in self.reveal["events"]:
             for key in ("phase_id", "confirmed_t", "confirmation", "contact_source", "hold_source", "geometry_type"):

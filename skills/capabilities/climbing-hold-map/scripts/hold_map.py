@@ -172,16 +172,6 @@ def new_fused(obs):
             "state": "kept", "history": [], "seen": 0, "visible": 0}
 
 
-def contained(inner, outer):
-    """Share of the inner box's area that lies inside the outer box."""
-    area = common.box_area(inner)
-    if area <= 0:
-        return 0.0
-    ix0, iy0 = max(inner[0], outer[0]), max(inner[1], outer[1])
-    ix1, iy1 = min(inner[2], outer[2]), min(inner[3], outer[3])
-    return max(0.0, ix1 - ix0) * max(0.0, iy1 - iy0) / area
-
-
 def same_colour(a, b, tol=COLOR_TOL_AB):
     """Two observations of one colour: same class, and for coloured holds close in Lab chroma."""
     if a["kind"] != b["kind"]:
@@ -196,7 +186,8 @@ def sub_blob(obs, fused):
     for f in fused:
         if f["state"] == "erased" or not same_colour(f["observations"][0], obs):
             continue
-        if contained(obs["bbox"], f["bbox"]) >= 0.8 or contained(f["bbox"], obs["bbox"]) >= 0.8:
+        if common.overlap_over(obs["bbox"], f["bbox"]) >= 0.8 \
+                or common.overlap_over(f["bbox"], obs["bbox"]) >= 0.8:
             return f
     return None
 
@@ -223,7 +214,7 @@ def fuse_observations(observations):
     return fused
 
 
-def assign_ids(fused, existing, width, height):
+def assign_ids(fused, existing, height):
     """Stable ids: an existing map keeps its ids, states and history (matched by box);
     new holds are numbered top-to-bottom in bands, left to right inside a band, after the maximum."""
     used = set()

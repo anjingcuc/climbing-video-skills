@@ -30,6 +30,15 @@
   "unconfirmed_hold_ids": [23],
   "contacted_other_color": [],
   "contact_review_candidates": [],
+  "filter_audit": {
+    "contacts_before": 31,
+    "contacts_after": 31,
+    "unique_hold_frames_before": 31,
+    "unique_hold_frames_after": 31,
+    "excluded_by_phase": [],
+    "excluded_by_reason": [],
+    "excluded_holds": []
+  },
   "media": {
     "path": "assets/s03.mp4",
     "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
