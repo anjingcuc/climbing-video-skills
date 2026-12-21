@@ -114,8 +114,8 @@ def validate_plan(plan, project=None, check_media=True, verify_sha256=False):
     """装配前把 plan 查透，返回不合规说明（空表 = 通过）。
 
     形状不对时只报形状错误——跨字段规则在残缺的 plan 上无从查起。
-    check_media 查媒体、字幕、词账本文件是否存在；verify_sha256 再核对
-    媒体描述里的哈希（装配自己不核对，它只信 plan）。
+    check_media 查媒体、字幕、词账本与 evidence 文件是否存在，并核对 evidence 当前哈希；
+    verify_sha256 再核对媒体描述里的哈希（装配自己不核对媒体哈希，它只信 plan）。
     """
     errors = schema_errors(plan)
     if errors:
@@ -199,6 +199,7 @@ def validate_plan(plan, project=None, check_media=True, verify_sha256=False):
         errors.extend(media_existence_errors(plan, project))
     if verify_sha256:
         errors.extend(media_hash_errors(plan, project))
+    errors.extend(evidence_errors(plan, project, check_media=check_media))
     return errors
 
 
@@ -286,6 +287,28 @@ def media_hash_errors(plan, project):
                 "%s: sha256 与媒体描述不符（%s）：plan 写 %s，文件实为 %s"
                 "——媒体在 plan 写成后变过，重做源片准备或重写 plan"
                 % (where, descriptor["path"], descriptor["sha256"], actual))
+    return errors
+
+
+def evidence_errors(plan, project, check_media=True):
+    """非媒体证据也绑定当前字节；--skip-media 与既有媒体门一样跳过文件读取。"""
+    errors = []
+    chapters = {chapter["id"] for chapter in plan["chapters"]}
+    for index, evidence in enumerate(plan.get("evidence", [])):
+        where = "evidence[%d] (%s %s)" % (index, evidence["route"], evidence["kind"])
+        if evidence["route"] not in chapters:
+            errors.append("%s: route 未在 chapters 声明：%s" % (where, evidence["route"]))
+        if not check_media:
+            continue
+        path = resolve(evidence["path"], project)
+        if not file_exists(path):
+            errors.append("%s: 证据文件不存在：%s——旧章节计划已失效" % (where, path))
+            continue
+        actual = sha256_file(path)
+        if actual != evidence["sha256"].lower():
+            errors.append("%s: sha256 与当前证据文件不符（plan 写 %s，文件实为 %s）"
+                          "——旧章节计划已失效，重跑合集 build_plan 并重建草稿"
+                          % (where, evidence["sha256"], actual))
     return errors
 
 
