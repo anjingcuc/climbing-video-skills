@@ -36,3 +36,5 @@ python scripts/run.py contacts <holds.json> <biomech.json> -o <contacts.jsonl> -
 - 两栏分别记录 `on_to_unknown`、`on_to_off`、`unknown`、`unknown_ratio`（未知肢帧 / 全部肢帧）、`baseline_on`、`retained_on`（基线 on 且仍在同一 hold 的数量）。
 
 这些计数用于定位保守化和人工覆盖，不是准确率、召回率或提升倍数。没有独立标注样本时不作效果宣称。
+
+短接触的 `climbing_contact_reviews_v1` 是另一条交付复核链：它引用 reveal v2 当前候选并记录 `agent_review`，不写人工真值、不改 contacts，也不进入这里的自动/人工辅助指标。不得用同一批智能体复核材料宣称自动准确率提升。

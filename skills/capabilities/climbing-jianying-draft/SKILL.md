@@ -21,16 +21,16 @@ description: 把章节计划装配成零转码剪映草稿：原生文本轨字�
 
 1. **校验 plan**（媒体未齐可加 `--skip-media`）：
    `python scripts/audit_draft.py --plan <项目>/draft/plan.json`
-   完成判据：退出码 0；不合规时逐条带位置，未通过不进入装配。
+   完成判据：退出码 0；不合规时逐条带位置，未通过不进入装配。合集 plan 的 `evidence` 也在此核对当前 SHA-256。
 2. **建成暂存草稿**：
    `python scripts/build_draft.py --plan <项目>/draft/plan.json [--name 草稿名]`
    完成判据：退出码 0 且输出 `audit: 通过`；staging 有三份剪映 JSON 与 `timeline.json`，plan 不合规时不写目标。
 3. **独立审计 staging 与媒体哈希**：
    `python scripts/audit_draft.py <项目>/draft/staging --plan <项目>/draft/plan.json`
-   完成判据：退出码 0。除轨道、关键帧、媒体和底框外，每条字幕至多 2 行、文本保真、保护原子不跨行；完整口径见 `references/draft-gates.md`。
+   完成判据：退出码 0。除轨道、关键帧、媒体、证据和底框外，每条字幕至多 2 行、文本保真、保护原子不跨行；完整口径见 `references/draft-gates.md`。
 4. **安装到新草稿名**：
    `python scripts/install_draft.py <项目>/draft/staging --name <草稿名> --drafts-root <草稿库> --plan <项目>/draft/plan.json`
-   完成判据：退出码 0，草稿库三份 JSON 与首页索引均更新，`draft/install.json` 记录位置（关过剪映的话另有 `jianying` 报告）。预演加 `--dry-run`（只报告剪映在不在运行，不关）；安装前审计不过就不写入。
+   完成判据：退出码 0，草稿库三份 JSON 与首页索引均更新，`draft/install.json` 记录位置（关过剪映的话另有 `jianying` 报告）。预演加 `--dry-run`（只报告剪映在不在运行，不关）；媒体或证据 SHA 变化等安装前审计不过就不写入。
 5. **交给人核验**：用户在剪映打开草稿，拖查切点与气口、字幕缺句/语义、讲解段位置和关键帧，再由用户导出。完成判据：用户确认可打开、可编辑且内容正确；自动审计不替代人工审看，也不证明 ASR 语义或长静音准确率。
 
 修订或重装换一个新草稿名再走 2–4。剪映打开过的草稿归用户，不覆盖。
@@ -55,7 +55,7 @@ description: 把章节计划装配成零转码剪映草稿：原生文本轨字�
 ## 核对
 
 - [ ] plan、build、staging 与安装前审计均退出码 0，build 输出 `audit: 通过`。
-- [ ] 媒体使用绝对路径且 sha256 相符，项目与草稿库没有媒体副本；footage 铺满，叠加图层同轨不重叠；声明了 `fit` 的源，其片段的缩放与位移经审计复算。
+- [ ] 媒体使用绝对路径且 sha256 相符，合集 evidence 的当前哈希也相符；项目与草稿库没有媒体副本；footage 铺满，叠加图层同轨不重叠；声明了 `fit` 的源，其片段的缩放与位移经审计复算。
 - [ ] Subtitles 是原生文本轨；每条至多 2 行，逐行/底框不超宽，文本保真且保护原子完整。
 - [ ] 无 `KFTypeAlpha`，进度条使用可编辑原生关键帧；安装记录完整。
 - [ ] 用户已在剪映拖查；布局合规与语义/长静音评估分别记录，没有笼统写成「准确率 100%」。

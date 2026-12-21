@@ -1,0 +1,14 @@
+{
+  "schema": "climbing_phase_evidence_v1",
+  "media": {
+    "path": "assets/s13.mp4",
+    "sha256": "029448ad6e2ea25d24561cd714c2efdf9a933d14aff514267e703a3d53148df8",
+    "duration": 62.0,
+    "width": 2160,
+    "height": 3840,
+    "fps": 30.0
+  },
+  "frames": [
+    {"i": 1335, "t": 44.5, "path": "work/review/s13-dyno.png", "sha256": "not-a-sha256", "cues": ["unsupported-cue"]}
+  ]
+}

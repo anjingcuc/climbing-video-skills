@@ -2,12 +2,15 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "climbing-explain-render/contracts/progress_badges.schema.json",
   "title": "接触进度牌图层集",
-  "description": "读线能力为合集正片出的接触进度牌：每个 reveal 事件一张 1080×1920 全透明 PNG，只含该事件的序号牌——与线路图卡同一绘制函数、同一画布位置、顶边钳到保留区之下，不描轮廓、不盖手。编号只来自 reveal 的 order。window 是这张牌在源片上的显示窗 [起, 止)：第 i 个事件到第 i+1 个事件的首次接触时刻，最后一个到媒体时长；牌只在下一个新岩点被触摸时移走。",
+  "description": "每个 reveal v2 事件一张 1080×1920 透明 PNG，只含序号牌；与线路图卡同位置、label、输入身份、阶段、接触/岩点来源与实际几何。牌按首次有效接触 order 出现；window 是 [当前首触, 下一首触)，最后一个到媒体时长。",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema", "media", "reserved_top", "events"],
+  "required": ["schema", "source_frame", "reveal", "holds", "media", "reserved_top", "events"],
   "properties": {
     "schema": {"const": "climbing_progress_badges_v1"},
+    "source_frame": {"$ref": "#/$defs/image"},
+    "reveal": {"$ref": "#/$defs/input"},
+    "holds": {"$ref": "#/$defs/input"},
     "media": {
       "description": "窗口所用的时间轴：输入的六字段媒体描述，原样记录",
       "$ref": "../../climbing-media-prep/contracts/media_description.schema.json"
@@ -22,9 +25,27 @@
       "type": "array",
       "minItems": 1,
       "items": {"$ref": "#/$defs/event"}
+    },
+    "numbering": {
+      "description": "所用的 climbing-hold-map 沿线编号（numbering.json）及其写法；null 表示没有用编号文件，牌上写的是 reveal 的接触顺序",
+      "oneOf": [{"type": "null"}, {"$ref": "#/$defs/numbering"}]
     }
   },
   "$defs": {
+    "numbering": {
+      "description": "一份沿线编号文件的记录：path 与 sha256 认文件字节，label 说牌上写的是线路号还是接触顺序",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256", "label"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1, "description": "numbering.json 的绝对路径"},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "numbering.json 全部字节的 SHA-256"},
+        "label": {
+          "description": "牌上写的数字来自哪里：line=沿线编号的线路号（默认）；contact=接触顺序两位数，与不用编号文件时相同",
+          "enum": ["line", "contact"]
+        }
+      }
+    },
     "image": {
       "type": "object",
       "additionalProperties": false,
@@ -34,6 +55,15 @@
         "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "文件全部字节的 SHA-256"},
         "width": {"type": "integer", "minimum": 1},
         "height": {"type": "integer", "minimum": 1}
+      }
+    },
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
       }
     },
     "rect": {
@@ -63,19 +93,38 @@
     "event": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["order", "hold_id", "t", "t_end", "window", "badge", "image"],
+      "required": ["order", "hold_id", "phase_id", "contact_source", "hold_source", "geometry_type", "t", "t_end", "window", "badge", "image"],
       "properties": {
-        "order": {"type": "integer", "minimum": 1, "description": "reveal 的首次有效接触顺序，也是牌上的两位数字"},
+        "order": {"type": "integer", "minimum": 1, "description": "reveal 的首次有效接触顺序，也是这张牌的出现次序；牌上写的是 label（没有沿线编号时就是这两位数字）"},
         "hold_id": {"type": "integer", "minimum": 0},
+        "phase_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$"},
+        "contact_source": {"enum": ["contacts", "agent_review"], "description": "镜像 reveal 事件的接触/线路归属来源"},
+        "hold_source": {"enum": ["grip", "grip_edit_add"], "description": "镜像 reveal 事件的岩点来源"},
+        "geometry_type": {"enum": ["pixels", "bbox", "region", "center"], "description": "镜像 holds/reveal 的实际几何；region/center 是只画圈注的确认弱几何"},
+        "center": {
+          "description": "确认中心在 1080×1920 画布上的整数像素坐标，仅 geometry_type=center 存在",
+          "type": "array", "prefixItems": [{"type": "integer"}, {"type": "integer"}], "items": false, "minItems": 2, "maxItems": 2
+        },
+        "center_radius": {"type": "number", "exclusiveMinimum": 0, "description": "固定点圈在画布像素中的半径"},
+        "center_radius_source": {"enum": ["agent_review"], "description": "固定半径的确认来源，镜像 reveal"},
         "t": {"type": "number", "minimum": 0, "description": "reveal 的首次有效接触时刻（接触事实，照抄）"},
         "t_end": {"type": "number", "minimum": 0, "description": "reveal 的末次接触时刻（接触事实，照抄；不决定显示窗）"},
         "window": {"$ref": "#/$defs/window"},
         "badge": {"$ref": "#/$defs/rect", "description": "序号牌矩形（35×23 像素），与线路图卡上的同一枚牌位置相同"},
+        "label": {"type": "string", "minLength": 1, "description": "牌上写的字：沿线编号的线路号（label 为 line 时），否则接触顺序的两位数字；省略时就是 order 的两位数字"},
+        "line_no": {"type": ["integer", "null"], "minimum": 1, "description": "该岩点在沿线编号里的线路号；没有用编号文件或写的是接触顺序时为 null"},
         "image": {
           "description": "全画布透明 PNG：只有序号牌处不透明；文件名带序号与内容哈希前 8 位",
           "$ref": "#/$defs/image"
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"geometry_type": {"const": "center"}}, "required": ["geometry_type"]},
+          "then": {"required": ["center", "center_radius", "center_radius_source"]},
+          "else": {"not": {"anyOf": [{"required": ["center"]}, {"required": ["center_radius"]}, {"required": ["center_radius_source"]}]}}
+        }
+      ]
     }
   }
 }

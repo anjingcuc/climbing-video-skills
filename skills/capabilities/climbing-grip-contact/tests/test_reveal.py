@@ -73,7 +73,7 @@ class Reveal(unittest.TestCase):
             "x": 210.0, "y": 310.0, "bbox": [200.0, 300.0, 220.0, 320.0], "color_hex": "#2e2e34"}])
         self.assertEqual(doc["contacted_other_color"], [{"hold_id": 1, "cluster": 0, "limbs": ["lh", "rh"], "n_frames": 13}])
         self.assertEqual(doc["image_size"], [400, 600])
-        self.assertEqual(doc["params"], {"min_frames": 4})
+        self.assertEqual(doc["params"], {"min_frames": 4, "window": None})   # the whole clip: the window is written, null
 
     def test_the_other_colour_is_the_other_line(self):
         holds, contacts = self.products(**COLOURED)
@@ -191,6 +191,43 @@ class Reveal(unittest.TestCase):
         doc = json.loads(self.out.read_text(encoding="utf-8"))
         meta, *frames = grip_common.read_jsonl(contacts)
         self.assertEqual(grip_validate.validate_reveal(doc, json.loads(holds.read_text(encoding="utf-8")), meta, frames), [])
+
+    def test_a_window_keeps_only_the_contacts_inside_it(self):
+        """Two touches of the line, around 1 s and around 5 s (one colour, so
+        both are the line). The window 3-10 s keeps the second; event times stay
+        absolute source seconds; without a window both count and window is null."""
+        away, on_a, on_b = {"lh": (20, 20, 0.0)}, {"lh": (110, 110, 0.0)}, {"lh": (210, 310, 0.0)}
+        holds, contacts = self.products(spec=[away] * 8 + [on_a] * 5 + [away] * 35 + [on_b] * 5)   # A 0.8-1.2 s, B 4.8-5.2 s
+        code, text, doc = self.reveal(holds, contacts, "--cluster", "0")
+        self.assertEqual(code, 0, text)
+        self.assertEqual(doc["params"], {"min_frames": 4, "window": None})
+        self.assertEqual(doc["reveal_hold_ids"], [1, 2])
+        code, text, doc = self.reveal(holds, contacts, "--cluster", "0", "--t0", "3", "--t1", "10")
+        self.assertEqual(code, 0, text)
+        self.assertEqual(doc["params"], {"min_frames": 4, "window": [3.0, 10.0]})
+        self.assertEqual(doc["reveal_hold_ids"], [2])                       # A was touched at 0.8-1.2 s: outside the window
+        self.assertEqual(doc["unconfirmed_hold_ids"], [1, 3, 4])
+        self.assertEqual(doc["contacted_other_color"], [])
+        self.assertEqual([(e["t"], e["t_end"], e["n_frames"]) for e in doc["events"]], [(4.8, 5.2, 5)])   # source seconds
+        self.assertIn("window 3-10 s", text)
+        import grip_validate
+        meta, *frames = grip_common.read_jsonl(contacts)
+        self.assertEqual(grip_validate.validate_reveal(doc, json.loads(holds.read_text(encoding="utf-8")), meta, frames), [])
+        code, text, doc = self.reveal(holds, contacts, "--cluster", "0", "--t0", "20", "--t1", "30")   # nothing happened there
+        self.assertEqual(code, 0, text)
+        self.assertEqual((doc["reveal_hold_ids"], doc["unconfirmed_hold_ids"]), ([], [1, 2, 3, 4]))
+        self.assertIn("no hold of the line was touched", text)
+
+    def test_a_window_that_is_not_0_le_t0_lt_t1_is_an_input_error(self):
+        holds, contacts = self.products()
+        for flags in (("--t0", "5", "--t1", "5"), ("--t0", "6", "--t1", "5"), ("--t0", "-1", "--t1", "5")):
+            code, text, doc = self.reveal(holds, contacts, "--cluster", "0", *flags)
+            self.assertEqual((code, doc), (2, None), (flags, text))
+            self.assertIn("0 <= t0 < t1", text)
+        for flags in (("--t0", "3"), ("--t1", "10")):                      # one bound alone is not a window
+            code, text, doc = self.reveal(holds, contacts, "--cluster", "0", *flags)
+            self.assertEqual((code, doc), (2, None), (flags, text))
+            self.assertIn("--t0 and --t1 go together", text)
 
 
 if __name__ == "__main__":

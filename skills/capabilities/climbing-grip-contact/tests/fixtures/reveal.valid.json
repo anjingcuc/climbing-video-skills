@@ -4,7 +4,7 @@
  "clusters": [{"id": 2, "name": "黑 black", "n_holds": 4}],
  "source": {"holds": "holds/holds.json", "contacts": "holds/contacts.jsonl"},
  "image_size": [2160, 3840],
- "params": {"min_frames": 4},
+  "params": {"min_frames": 4, "window": null},
  "counts": {"candidates": 4, "contacted": 3, "reveal": 2},
  "reveal_hold_ids": [16, 103],
  "events": [

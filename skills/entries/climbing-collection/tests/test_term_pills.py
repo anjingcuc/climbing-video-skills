@@ -16,7 +16,7 @@ from PIL import Image
 from support import (BLACK_HEX, FIXTURES, GOLDEN_SINGLE, bright_pixels, make_project, normalized_plan_text,
                      read_json, run_cli, schema, sha256_file, single_route_list, validate, write_badges, write_biomech,
                      write_card, write_declaration, write_derived, write_json, write_overlay_plan, write_pill_cues,
-                     write_reveal, write_terms)
+                     write_reveal, write_route_card_manifest, write_terms)
 
 TERMS, CUES, BIOMECH = "subs/boulder/terms.json", "subs/boulder/cues.json", "pose/boulder/biomech.json"
 WHERE = "routes[0] (black-v3).hud.pills"
@@ -518,7 +518,7 @@ class PillUnionTests(PillProject):
         write_overlay_plan(self.root, "black-v3", "boulder", self.WINDOWS)
         write_declaration(self.root / self.DECLARATION, "black-v3", "boulder",
                           arrows=[("pull", 7.5, 9.0)], tension=[("oppose", 20.0, 22.0)])
-        write_reveal(self.root / self.REVEAL, self.EVENTS)
+        write_reveal(self.root / self.REVEAL, self.EVENTS, media=self.derived["descriptor"])
         self.badges = write_badges(self.root, self.EVENTS, self.derived["descriptor"])
 
     def all_list(self, **route):
@@ -611,8 +611,17 @@ class PillUnionTests(PillProject):
         进度条四层压在牌上面，照旧按线路章铺设。"""
         write_card(self.root / "draft" / "cards" / "card_black-v3.png")
         write_card(self.root / "draft" / "cards" / "card_white-510c.png")
-        collection = self.white_route(self.all_list(card={"image": "draft/cards/card_black-v3.png"}))
-        collection["routes"][1]["card"] = {"image": "draft/cards/card_white-510c.png"}
+        write_route_card_manifest(self.root, self.EVENTS, self.derived["descriptor"], self.root / self.REVEAL)
+        collection = self.white_route(self.all_list(card={
+            "image": "draft/cards/card_black-v3.png", "manifest": "draft/cards/route_card.json"}))
+        white_reveal = self.root / "holds" / "white" / "reveal.json"
+        white_media = read_json(self.project["identity_path"])[1]["media"]
+        write_reveal(white_reveal, self.EVENTS, media=white_media, project_root=self.root)
+        write_route_card_manifest(self.root, self.EVENTS, white_media, white_reveal,
+                                  image="draft/cards/card_white-510c.png",
+                                  manifest="draft/cards/route_card_white.json")
+        collection["routes"][1]["card"] = {"image": "draft/cards/card_white-510c.png",
+                                            "manifest": "draft/cards/route_card_white.json"}
         _, plan = self.build_ok(collection, "--cards")
         self.assertEqual([(segment["id"], segment["role"]) for segment in plan["segments"]][:2],
                          [("card_black-v3", "card"), ("black-v3_c01_w01", "main")])

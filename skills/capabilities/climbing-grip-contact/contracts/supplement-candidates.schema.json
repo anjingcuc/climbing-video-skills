@@ -1,0 +1,136 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:climbing-grip-contact:supplement-candidates",
+  "title": "补充接触点候选",
+  "description": "Reference-pass wrist/ankle and contact evidence for agent review. Candidates never rewrite contacts and never confirm a centre by themselves.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "media", "source", "identity", "phase_scope", "params", "candidates", "degradation"],
+  "properties": {
+    "schema": {"const": "climbing_supplement_candidates_v1"},
+    "media": {"$ref": "#/$defs/media"},
+    "source": {
+      "type": "object", "additionalProperties": false,
+      "required": ["holds", "biomech", "contacts", "phases", "evidence"],
+      "properties": {
+        "holds": {"type": "string", "minLength": 1},
+        "biomech": {"type": "string", "minLength": 1},
+        "contacts": {"type": "string", "minLength": 1},
+        "phases": {"type": "string", "minLength": 1},
+        "evidence": {"type": "string", "minLength": 1},
+        "motion": {"type": "string", "minLength": 1, "description": "Optional hold-map motion contract used to place every observed tip in the reference frame"}
+      }
+    },
+    "identity": {
+      "type": "object", "additionalProperties": false,
+      "required": ["holds_sha256", "biomech_sha256", "contacts_sha256", "phases_sha256", "evidence_sha256"],
+      "properties": {
+        "holds_sha256": {"$ref": "#/$defs/sha256"},
+        "biomech_sha256": {"$ref": "#/$defs/sha256"},
+        "contacts_sha256": {"$ref": "#/$defs/sha256"},
+        "phases_sha256": {"$ref": "#/$defs/sha256"},
+        "evidence_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "phase_scope": {"$ref": "#/$defs/phaseScope"},
+    "params": {
+      "type": "object", "additionalProperties": false,
+      "required": ["stable_window_s", "stable_range"],
+      "properties": {
+        "stable_window_s": {"type": "number", "exclusiveMinimum": 0},
+        "stable_range": {"type": "number", "exclusiveMinimum": 0}
+      }
+    },
+    "candidates": {"type": "array", "items": {"$ref": "#/$defs/candidate"}},
+    "degradation": {"enum": ["missing_evidence_frames", null]}
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "xy": {
+      "type": "array", "prefixItems": [{"type": "number"}, {"type": "number"}],
+      "items": false, "minItems": 2, "maxItems": 2
+    },
+    "media": {
+      "type": "object", "additionalProperties": false,
+      "required": ["path", "sha256", "duration", "width", "height", "fps"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1}, "sha256": {"$ref": "#/$defs/sha256"},
+        "duration": {"type": "number", "exclusiveMinimum": 0},
+        "width": {"type": "integer", "minimum": 1}, "height": {"type": "integer", "minimum": 1},
+        "fps": {"type": "number", "exclusiveMinimum": 0}
+      }
+    },
+    "review": {
+      "type": "object", "additionalProperties": false,
+      "required": ["status", "reviewer", "reviewed_at", "note"],
+      "properties": {
+        "status": {"const": "approved"}, "reviewer": {"type": "string", "minLength": 1},
+        "reviewed_at": {"type": "string", "minLength": 1}, "note": {"type": "string", "minLength": 1}
+      }
+    },
+    "evidenceFrame": {
+      "type": "object", "additionalProperties": false,
+      "required": ["i", "t", "path", "sha256"],
+      "properties": {
+        "i": {"type": "integer", "minimum": 0}, "t": {"type": "number", "minimum": 0},
+        "path": {"type": "string", "minLength": 1}, "sha256": {"$ref": "#/$defs/sha256"},
+        "cues": {"type": "array", "uniqueItems": true, "items": {"enum": ["readline", "weight_start", "dyno", "off_wall", "terminal_descent", "top", "fall", "give_up", "landing", "unknown"]}}
+      }
+    },
+    "interval": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "kind", "t0", "t1", "source", "evidence_frames", "agent_review"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$"}, "kind": {"const": "climbing"},
+        "t0": {"type": "number", "minimum": 0}, "t1": {"type": "number", "exclusiveMinimum": 0},
+        "source": {"type": "string", "minLength": 1},
+        "evidence_frames": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/evidenceFrame"}},
+        "agent_review": {"$ref": "#/$defs/review"}
+      }
+    },
+    "phaseScope": {
+      "type": "object", "additionalProperties": false, "required": ["interval_ids", "intervals"],
+      "properties": {
+        "interval_ids": {"type": "array", "minItems": 1, "maxItems": 1, "items": {"type": "string"}},
+        "intervals": {"type": "array", "minItems": 1, "maxItems": 1, "items": {"$ref": "#/$defs/interval"}}
+      }
+    },
+    "contact": {
+      "type": "object", "additionalProperties": false,
+      "required": ["status", "reason", "hold_id", "nearest_hold_id", "edge_d"],
+      "properties": {
+        "status": {"enum": ["on", "off", "unknown"]},
+        "reason": {"enum": ["grip", "bridge", "ground", "dwell", "away", "pass_through", "no_pose", "keypoint", "no_holds", "contour_gap", "ambiguous_motion", "human_label"]},
+        "hold_id": {"oneOf": [{"type": "integer", "minimum": 0}, {"type": "string"}, {"type": "null"}]},
+        "nearest_hold_id": {"type": ["integer", "null"], "minimum": 0},
+        "edge_d": {"type": ["number", "null"], "minimum": 0}
+      }
+    },
+    "evidence": {
+      "type": "object", "additionalProperties": false,
+      "required": ["i", "t", "xy", "support", "contact"],
+      "properties": {
+        "i": {"type": "integer", "minimum": 0}, "t": {"type": "number", "minimum": 0},
+        "xy": {"$ref": "#/$defs/xy"}, "support": {"type": "boolean"}, "contact": {"$ref": "#/$defs/contact"}
+      }
+    },
+    "candidate": {
+      "type": "object", "additionalProperties": false,
+      "required": ["candidate_id", "kind", "phase_id", "limb", "frame_indices", "t", "t_end", "observed_tip", "confirmed_center", "matched_hold_id", "evidence", "evidence_frames", "review_status"],
+      "properties": {
+        "candidate_id": {"type": "string", "minLength": 1},
+        "kind": {"enum": ["missing_hold", "suspicious_contact", "neighbor_mismatch", "route_contact"]},
+        "phase_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$"},
+        "limb": {"enum": ["lh", "rh", "lf", "rf"]},
+        "frame_indices": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "integer", "minimum": 0}},
+        "t": {"type": "number", "minimum": 0}, "t_end": {"type": "number", "minimum": 0},
+        "observed_tip": {"$ref": "#/$defs/xy"},
+        "confirmed_center": {"type": "null", "description": "Always null here: an observed wrist/ankle is not a confirmed hold centre"},
+        "matched_hold_id": {"type": ["integer", "null"], "minimum": 0},
+        "evidence": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/evidence"}},
+        "evidence_frames": {"type": "array", "items": {"$ref": "#/$defs/evidenceFrame"}},
+        "review_status": {"const": "pending"}
+      }
+    }
+  }
+}

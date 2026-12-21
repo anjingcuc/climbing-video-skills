@@ -200,6 +200,19 @@ class PlanSchemaTest(unittest.TestCase):
                 document["sources"][0]["fit"] = fit
                 self.assert_rejected(document, needle)
 
+    def test_collection_evidence_is_optional_but_strongly_shaped_when_present(self):
+        document = load("chapter_plan_v1.collection.json")
+        self.assertEqual(self.errors(document), [])
+        for label, mutate, needle in (
+                ("证据缺 sha256", lambda p: p["evidence"][0].pop("sha256"), "sha256"),
+                ("证据缺线路", lambda p: p["evidence"][0].pop("route"), "route"),
+                ("证据 kind 含大写", lambda p: p["evidence"][0].update(kind="Reveal"), "kind"),
+                ("证据多出字段", lambda p: p["evidence"][0].update(note="x"), "note")):
+            with self.subTest(label):
+                broken = load("chapter_plan_v1.collection.json")
+                mutate(broken)
+                self.assert_rejected(broken, needle)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -86,6 +86,8 @@ def make_project(root, fixture="chapter_plan_v1.valid.json", cues=CUES):
     for overlay in plan["overlays"]:
         for clip in overlay["clips"]:
             _realise(root, clip["image"])
+    for evidence in plan.get("evidence", []):
+        _realise(root, evidence)
     captioned = {caption["file"] for caption in plan.get("captions", [])}
     if "subs/cues.json" in captioned:
         write_json(root / "subs" / "cues.json", cues)

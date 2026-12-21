@@ -251,6 +251,28 @@ class InstallDraftCliTest(unittest.TestCase):
         self.assertFalse(self.installed("冒烟草稿-2").exists())
         self.assertTrue(self.installed(NAME).is_dir())
 
+    def test_plan_option_verifies_upstream_evidence_before_installing(self):
+        """证据在 staging 建好后变化：安装前审计拒绝，不写新草稿或首页索引，也不动已装好的旧草稿。"""
+        evidence = _support.make_file(self.root / "holds" / "phases.json", b"reviewed-v1")
+        self.plan["evidence"] = [{"route": self.plan["chapters"][0]["id"], "kind": "phases",
+                                  "path": "holds/phases.json", "sha256": _support.sha256_file(evidence)}]
+        _support.write_json(self.plan_path, self.plan)
+        rebuilt = _support.run_cli("build_draft.py", "--plan", self.plan_path)
+        self.assertEqual(rebuilt.returncode, 0, rebuilt.stdout + rebuilt.stderr)
+        result = self.install("--name", NAME, "--plan", self.plan_path)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        original = (self.installed(NAME) / "draft_content.json").read_bytes()
+
+        evidence.write_bytes(b"reviewed-v2")
+        result = self.install("--name", "冒烟草稿-证据变化", "--plan", self.plan_path)
+
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("evidence[0]", result.stdout)
+        self.assertIn("旧章节计划已失效", result.stdout)
+        self.assertFalse(self.installed("冒烟草稿-证据变化").exists())
+        self.assertEqual(self.entry_for("冒烟草稿-证据变化"), [])
+        self.assertEqual((self.installed(NAME) / "draft_content.json").read_bytes(), original)
+
 
 class CloseJianyingTest(unittest.TestCase):
     """安装前剪映在运行：默认自己关掉它；dry-run、--no-close 与环境变量都不关。"""

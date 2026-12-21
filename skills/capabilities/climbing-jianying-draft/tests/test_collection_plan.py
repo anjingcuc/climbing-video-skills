@@ -128,6 +128,53 @@ class CollectionPlanThroughTheDraftTest(unittest.TestCase):
         texts = [json.loads(materials[segment["material_id"]]["content"])["text"] for segment in subtitles]
         self.assertEqual(texts, ["这一甩", "这条黑 V3", "挂脚要高", "换脚再来", "这一甩", "白 5.10c", "站起来"])
 
+    def test_collection_upstream_evidence_is_rechecked_by_plan_and_staging_audits(self):
+        """plan 写完后只改 phases：不写新计划，原 plan 与已建 staging 也都必须失效。"""
+        evidence_path = _support.make_file(self.root / "holds" / "phases.json", b"reviewed-phases-v1")
+        self.plan["evidence"] = [{
+            "route": "black-v3", "kind": "phases", "path": "holds/phases.json",
+            "sha256": _support.sha256_file(evidence_path)}]
+        _support.write_json(self.plan_path, self.plan)
+
+        before = _support.run_cli("audit_draft.py", "--plan", self.plan_path)
+        self.assertEqual(before.returncode, 0, before.stdout + before.stderr)
+        self.assertEqual(self.build().returncode, 0)
+        staged = _support.run_cli("audit_draft.py", self.staging, "--plan", self.plan_path)
+        self.assertEqual(staged.returncode, 0, staged.stdout + staged.stderr)
+
+        evidence_path.write_bytes(b"reviewed-phases-v2")
+        for target in ((), (self.staging,)):
+            with self.subTest(target=target):
+                result = _support.run_cli("audit_draft.py", *target, "--plan", self.plan_path)
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn("evidence[0]", result.stdout)
+                self.assertIn("phases", result.stdout)
+                self.assertIn("旧章节计划已失效", result.stdout)
+
+    def test_a_degraded_route_keeps_the_other_collection_chapter_auditable(self):
+        """合集形状允许一条显式降级：白线路去掉图卡并记原因，黑线路 HUD 与两条进度关键帧不受影响。"""
+        self.plan["sources"] = [source for source in self.plan["sources"]
+                                if source["id"] != "card_white-510c"]
+        self.plan["segments"] = [segment for segment in self.plan["segments"]
+                                 if segment["id"] != "card_white-510c"]
+        white = next(chapter for chapter in self.plan["chapters"] if chapter["id"] == "white-510c")
+        white["segment_ids"].remove("card_white-510c")
+        self.plan["notes"] = {"degradations": {"white-510c": {
+            "reason": "reference_review_required", "note": "唯一参考攀爬遍尚未批准；不回退全片 v1"}}}
+        _support.write_json(self.plan_path, self.plan)
+
+        before = _support.run_cli("audit_draft.py", "--plan", self.plan_path)
+        self.assertEqual(before.returncode, 0, before.stdout + before.stderr)
+        built = self.build()
+        self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
+        after = _support.run_cli("audit_draft.py", self.staging, "--plan", self.plan_path)
+        self.assertEqual(after.returncode, 0, after.stdout + after.stderr)
+        self.assertIn("KFTypePositionX×2 KFTypeScaleX×2", after.stdout)
+        timeline = _support.read_json(self.staging / "timeline.json")
+        self.assertEqual([chapter["id"] for chapter in timeline["chapters"]],
+                         ["opening", "black-v3", "white-510c"])
+        self.assertIn("progress-badges", {track["name"] for track in timeline["video"]})
+
 
 if __name__ == "__main__":
     unittest.main()

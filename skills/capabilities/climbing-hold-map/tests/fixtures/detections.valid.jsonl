@@ -1,0 +1,4 @@
+{"schema":"climbing_hold_detections_v1","kind":"meta","video":"clip.mp4","video_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","width":400,"height":600,"fps":30.0,"n_frames":45,"stride":15,"hold_model":{"path":"w.pt","sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","imgsz":2560,"conf":0.2,"device":"0"},"person_model":null}
+{"schema":"climbing_hold_detections_v1","kind":"frame","i":0,"t":0.0,"ok":true,"boxes":[[42.0,82.0,78.0,118.0,0.9]],"person_boxes":[]}
+{"schema":"climbing_hold_detections_v1","kind":"frame","i":15,"t":0.5,"ok":true,"boxes":[[42.0,82.0,78.0,118.0,0.9]],"person_boxes":[]}
+{"schema":"climbing_hold_detections_v1","kind":"frame","i":30,"t":1.0,"ok":true,"boxes":[[42.0,82.0,78.0,118.0,0.9]],"person_boxes":[]}

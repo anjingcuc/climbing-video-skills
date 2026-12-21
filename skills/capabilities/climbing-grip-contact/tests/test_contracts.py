@@ -118,11 +118,24 @@ class ContactsContract(unittest.TestCase):
 
     def test_review_and_human_reasons_keep_the_tri_state_invariants(self):
         self.assertEqual(self.changed(2, lambda f: f["lh"].update(reason="human_label")), [])
+        self.assertEqual(self.changed(2, lambda f: f["lh"].update(reason="bridge")), [])
         self.assertEqual(self.changed(3, lambda f: f["lh"].update(reason="human_label")), [])
         self.assertEqual(self.changed(3, lambda f: f["rf"].update(reason="human_label")), [])
         for reason in ("contour_gap", "ambiguous_motion"):
             self.assertEqual(self.changed(3, lambda f: f["lf"].update(
                 status="unknown", reason=reason, hold_id=None, nearest_hold_id=None, edge_d=None)), [])
+
+    def test_motion_fields_round_trip(self):
+        """meta.source.motion and meta.params.motion are optional, may say null, and are checked when present."""
+        self.assertEqual(self.changed(0, lambda m: m["source"].pop("motion")), [])          # left out: still a product
+        self.assertEqual(self.changed(0, lambda m: m["params"].pop("motion")), [])
+        self.assertEqual(self.changed(0, lambda m: m["source"].update(motion=None)), [])     # null says it outright
+        self.assertEqual(self.changed(0, lambda m: m["params"].update(motion=None)), [])
+        self.assertTrue(self.changed(0, lambda m: m["source"].update(motion="")))            # an empty path
+        self.assertTrue(self.changed(0, lambda m: m["params"]["motion"].update(camera="pan")))
+        self.assertTrue(self.changed(0, lambda m: m["params"]["motion"].update(n_frames=0)))
+        self.assertTrue(self.changed(0, lambda m: m["params"]["motion"].pop("max_shift_px")))
+        self.assertTrue(self.changed(0, lambda m: m["params"]["motion"].update(zoom_range=[1.0, 1.0])))   # nobody defined it
 
     def test_good_sample_passes_the_gate(self):
         meta, *frames = self.lines
@@ -183,6 +196,105 @@ class RevealContract(unittest.TestCase):
         self.assertEqual(self.errors(doc), [])
         self.assertTrue(any("order of first contact" in err or "has order" in err
                             for err in grip_validate.validate_reveal(doc)))
+
+
+    def test_the_window_is_optional_and_well_formed(self):
+        self.assertEqual(fixture("reveal.valid.json")["params"], {"min_frames": 4, "window": None})   # whole clip: null
+        self.assertEqual(self.changed(lambda d: d["params"].update(window=[3.0, 10.0])), [])
+        self.assertEqual(self.changed(lambda d: d["params"].pop("window")), [])                       # a producer may leave it out
+        for bad in ("3-10", [3.0], [3.0, 10.0, 12.0], [-1.0, 10.0], [3.0, "10"], 3.0):
+            self.assertTrue(self.changed(lambda d: d["params"].update(window=bad)), bad)
+        doc = fixture("reveal.valid.json")
+        doc["params"]["window"] = [10.0, 3.0]                                           # the schema cannot order the bounds; the gate can
+        self.assertEqual(self.errors(doc), [])
+        self.assertEqual(grip_validate.validate_reveal(doc),
+                         ["reveal: window [10.0, 3.0] must be [t0, t1] with t0 < t1"])
+
+
+@unittest.skipUnless(jsonschema, "needs jsonschema (base interpreter)")
+class PhasesContract(unittest.TestCase):
+    def errors(self, doc):
+        validator = jsonschema.Draft202012Validator(schema("phases.schema.json"))
+        return [error.message for error in validator.iter_errors(doc)]
+
+    def test_reviewed_phase_product_fixtures(self):
+        self.assertEqual(self.errors(fixture("phases.valid.json")), [])
+        self.assertTrue(self.errors(fixture("phases.invalid.json")))
+
+    def test_reference_pass_fixtures_require_a_complete_approved_review(self):
+        self.assertEqual(self.errors(fixture("phases_reference.valid.json")), [])
+        self.assertTrue(self.errors(fixture("phases_reference.invalid.json")))
+
+
+@unittest.skipUnless(jsonschema, "needs jsonschema (base interpreter)")
+class PhaseEvidenceContract(unittest.TestCase):
+    def test_phase_evidence_fixtures(self):
+        validator = jsonschema.Draft202012Validator(schema("phase_evidence.schema.json"))
+        self.assertEqual(list(validator.iter_errors(fixture("phase_evidence.valid.json"))), [])
+        self.assertTrue(list(validator.iter_errors(fixture("phase_evidence.invalid.json"))))
+
+
+@unittest.skipUnless(jsonschema, "needs jsonschema (base interpreter)")
+class RevealV2Contract(unittest.TestCase):
+    def errors(self, doc):
+        validator = jsonschema.Draft202012Validator(schema("reveal.schema.json"))
+        return [error.message for error in validator.iter_errors(doc)]
+
+    def test_v2_fixture_mirrors_its_reviewed_phase_and_s03_first_contact(self):
+        doc = fixture("reveal_v2.valid.json")
+        self.assertEqual(self.errors(doc), [])
+        self.assertEqual(doc["events"][0]["t"], 6.133)
+        self.assertEqual(grip_validate.validate_reveal(doc, phases_doc=fixture("phases.valid.json")), [])
+
+    def test_v2_without_identity_and_phase_scope_is_rejected(self):
+        self.assertTrue(self.errors(fixture("reveal_v2.invalid.json")))
+
+    def test_v2_reference_snapshot_mirrors_the_selected_phase(self):
+        phases = fixture("phases_reference.valid.json")
+        doc = fixture("reveal_v2.valid.json")
+        doc["phase_scope"] = {"interval_ids": ["climb_002"], "intervals": [phases["intervals"][1]]}
+        for event in doc["events"]:
+            event["phase_id"] = "climb_002"
+        doc["reference"] = phases["reference"]
+        self.assertEqual(self.errors(doc), [])
+        self.assertEqual(grip_validate.validate_reveal(doc, phases_doc=phases), [])
+        doc["reference"] = dict(doc["reference"], interval_id="climb_001")
+        self.assertTrue(any("reference snapshot" in error
+                            for error in grip_validate.validate_reveal(doc, phases_doc=phases)))
+
+    def test_v2_requires_confirmation_candidate_and_filter_audits(self):
+        for field in ("confirmed_t", "confirmation"):
+            doc = fixture("reveal_v2.valid.json")
+            doc["events"][0].pop(field)
+            self.assertTrue(self.errors(doc), field)
+        doc = fixture("reveal_v2.valid.json")
+        doc.pop("contact_review_candidates")
+        self.assertTrue(self.errors(doc))
+        doc = fixture("reveal_v2.valid.json")
+        doc.pop("filter_audit")
+        self.assertTrue(self.errors(doc))
+
+
+@unittest.skipUnless(jsonschema, "needs jsonschema (base interpreter)")
+class ContactReviewsContract(unittest.TestCase):
+    def errors(self, doc):
+        validator = jsonschema.Draft202012Validator(schema("contact-reviews.schema.json"))
+        return [error.message for error in validator.iter_errors(doc)]
+
+    def test_agent_review_fixtures_are_not_human_truth(self):
+        self.assertEqual(self.errors(fixture("contact_reviews.valid.json")), [])
+        self.assertTrue(self.errors(fixture("contact_reviews.invalid.json")))
+
+
+@unittest.skipUnless(jsonschema, "needs jsonschema (base interpreter)")
+class SupplementContracts(unittest.TestCase):
+    def test_candidate_review_and_apply_fixtures(self):
+        for name in ("supplement-candidates", "supplement-reviews", "supplement-apply"):
+            with self.subTest(name=name):
+                validator = jsonschema.Draft202012Validator(schema(name + ".schema.json"))
+                fixture_stem = name.replace("-", "_")
+                self.assertEqual(list(validator.iter_errors(fixture(fixture_stem + ".valid.json"))), [])
+                self.assertTrue(list(validator.iter_errors(fixture(fixture_stem + ".invalid.json"))))
 
 
 if __name__ == "__main__":

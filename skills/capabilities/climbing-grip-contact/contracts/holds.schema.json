@@ -119,7 +119,7 @@
         "x": { "description": "Centroid x in display px (pixel centres)", "type": "number" },
         "y": { "description": "Centroid y in display px", "type": "number" },
         "bbox": { "description": "Tight box of the hold's pixels in display px", "$ref": "#/$defs/bbox" },
-        "area": { "description": "Pixel count of the hold in display px²", "type": "number", "exclusiveMinimum": 0 },
+        "area": { "description": "Contact-target area in display px²: GRIP pixels for pixels/bbox, the confirmed box for region, and the fixed circle for center", "type": "number", "exclusiveMinimum": 0 },
         "usable": {
           "description": "True when area >= source.params.min_area: the hold may be a contact target. False means a detection too small to hold on to (bolt head, sliver); it stays listed for the audit but contacts never say on for it",
           "type": "boolean"
@@ -131,8 +131,16 @@
           "items": { "type": "array", "minItems": 3, "items": { "$ref": "#/$defs/xy" } }
         },
         "outline_source": {
-          "description": "pixels = contours trace GRIP's own pixels; bbox = no outline, draw the box instead",
-          "enum": [ "pixels", "bbox" ]
+          "description": "pixels = contours trace GRIP's own pixels; bbox = legacy detector box; region = a confirmed region shown only as a dashed outline; center = a confirmed center shown only as a fixed-radius circle",
+          "enum": [ "pixels", "bbox", "region", "center" ]
+        },
+        "center_radius": {
+          "description": "Confirmed fixed circle radius in display px; required only for outline_source=center",
+          "type": "number", "exclusiveMinimum": 0
+        },
+        "center_radius_source": {
+          "description": "Who confirmed the fixed radius; independent review, never a wrist/ankle observation",
+          "enum": ["agent_review"]
         }
       },
       "required": [ "id", "cluster", "kind", "x", "y", "bbox", "area", "usable", "color_hex", "contours", "outline_source" ],
@@ -142,6 +150,11 @@
           "if": { "properties": { "outline_source": { "const": "pixels" } }, "required": [ "outline_source" ] },
           "then": { "properties": { "contours": { "minItems": 1 } } },
           "else": { "properties": { "contours": { "maxItems": 0 } } }
+        },
+        {
+          "if": { "properties": { "outline_source": { "const": "center" } }, "required": [ "outline_source" ] },
+          "then": { "required": ["center_radius", "center_radius_source"] },
+          "else": { "not": { "anyOf": [{ "required": ["center_radius"] }, { "required": ["center_radius_source"] }] } }
         }
       ]
     }

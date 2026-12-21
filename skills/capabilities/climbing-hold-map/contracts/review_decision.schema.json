@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:climbing-hold-map:review_decision",
+  "title": "review_decision",
+  "description": "One reviewed decision on a review packet, made by a vision agent or a person: which holds are not holds (erase), which are real but off the line (remove), which were missed (add, by tile and box), which colour group is wrong (reassign), and which colour clusters are one colour split by lighting (merge_clusters). review/apply validates it against the packet, cuts every added box out with GRIP, and records it in the map's history. An empty decision with no_change true is a valid outcome: the reviewer looked and found nothing to change.",
+  "type": "object",
+  "properties": {
+    "schema": { "const": "climbing_hold_review_v1" },
+    "review_id": { "description": "Must equal the packet's review_id", "type": "string", "minLength": 1 },
+    "packet_sha256": { "description": "sha256 of the packet's review_task.json bytes", "$ref": "#/$defs/sha256" },
+    "by": {
+      "type": "object",
+      "properties": {
+        "kind": { "enum": [ "agent", "human" ] },
+        "agent": { "description": "Who reviewed: a model name such as kimi-coding/k3, or a person's name; null when unknown", "type": [ "string", "null" ] }
+      },
+      "required": [ "kind", "agent" ],
+      "additionalProperties": false
+    },
+    "no_change": { "description": "True when nothing needed changing; every decision list is then empty", "type": "boolean" },
+    "decisions": {
+      "type": "object",
+      "properties": {
+        "erase": {
+          "description": "Not a hold at all: a stain, a bolt, clothing, a bystander; the hold leaves holds.json for good",
+          "type": "array",
+          "items": { "$ref": "#/$defs/holdDecision" }
+        },
+        "remove": {
+          "description": "A real hold of another colour: it stays on the map, grey, but out of every line",
+          "type": "array",
+          "items": { "$ref": "#/$defs/holdDecision" }
+        },
+        "restore": { "description": "Holds erased or removed by mistake that go back to kept", "type": "array", "items": { "$ref": "#/$defs/holdDecision" } },
+        "add": {
+          "description": "Holds the map is missing: a box inside one tile, in that tile's 0-1 coordinates; GRIP cuts the mask out",
+          "type": "array",
+          "items": { "$ref": "#/$defs/addDecision" }
+        },
+        "reassign": {
+          "description": "A hold put in the wrong colour cluster",
+          "type": "array",
+          "items": { "$ref": "#/$defs/reassignDecision" }
+        },
+        "merge_clusters": {
+          "description": "Pairs of cluster ids that are one route colour split by lighting; the smaller id survives",
+          "type": "array",
+          "items": { "type": "array", "prefixItems": [ { "type": "integer", "minimum": 0 }, { "type": "integer", "minimum": 0 } ], "items": false, "minItems": 2, "maxItems": 2 }
+        }
+      },
+      "required": [ "erase", "remove", "restore", "add", "reassign", "merge_clusters" ],
+      "additionalProperties": false
+    },
+    "triggers_addressed": { "description": "Kinds of packet triggers the reviewer considered", "type": "array", "items": { "type": "string" } },
+    "notes": { "type": "string" }
+  },
+  "required": [ "schema", "review_id", "packet_sha256", "by", "no_change", "decisions", "triggers_addressed", "notes" ],
+  "additionalProperties": false,
+  "$defs": {
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "reason": { "description": "What the reviewer saw; one sentence", "type": "string", "minLength": 1 },
+    "holdDecision": {
+      "type": "object",
+      "properties": {
+        "hold_id": { "type": "integer", "minimum": 0 },
+        "reason": { "$ref": "#/$defs/reason" }
+      },
+      "required": [ "hold_id", "reason" ],
+      "additionalProperties": false
+    },
+    "reassignDecision": {
+      "type": "object",
+      "properties": {
+        "hold_id": { "type": "integer", "minimum": 0 },
+        "cluster": { "description": "The cluster the hold belongs to", "type": "integer", "minimum": 0 },
+        "reason": { "$ref": "#/$defs/reason" }
+      },
+      "required": [ "hold_id", "cluster", "reason" ],
+      "additionalProperties": false
+    },
+    "addDecision": {
+      "type": "object",
+      "properties": {
+        "tile": { "description": "The tile the hold was seen in, r<row>c<col>", "type": "string", "pattern": "^r[0-9]+c[0-9]+$" },
+        "bbox": {
+          "description": "[x0, y0, x1, y1] inside that tile, 0-1 of its width and height; the box is mapped back to reference px and handed to GRIP as the region to cut out",
+          "type": "array",
+          "prefixItems": [ { "type": "number", "minimum": 0, "maximum": 1 }, { "type": "number", "minimum": 0, "maximum": 1 }, { "type": "number", "minimum": 0, "maximum": 1 }, { "type": "number", "minimum": 0, "maximum": 1 } ],
+          "items": false, "minItems": 4, "maxItems": 4
+        },
+        "cluster": { "description": "The colour cluster the reviewer thinks it belongs to; null lets GRIP's colour rule decide", "type": [ "integer", "null" ] },
+        "reason": { "$ref": "#/$defs/reason" }
+      },
+      "required": [ "tile", "bbox", "cluster", "reason" ],
+      "additionalProperties": false
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "no_change": { "const": true } }, "required": [ "no_change" ] },
+      "then": { "properties": { "decisions": { "properties": {
+        "erase": { "maxItems": 0 }, "remove": { "maxItems": 0 }, "restore": { "maxItems": 0 },
+        "add": { "maxItems": 0 }, "reassign": { "maxItems": 0 }, "merge_clusters": { "maxItems": 0 } } } } }
+    }
+  ]
+}

@@ -13,7 +13,7 @@ from PIL import Image
 
 from support import (FIXTURES, make_project, norm, read_json, run_cli,
                      schema, sha256_file, single_route_list, validate, write_card,
-                     write_json, write_words)
+                     write_json, write_reveal, write_route_card_manifest, write_words)
 
 # 黑 V3 的切点是 5.55–28.38：窗外一个词首（4.0）、窗内最近的词首（5.0）与词尾（28.9）、窗外更远的词
 BOULDER_WORDS = [(4.0, 4.3), (5.0, 5.3), (6.0, 6.3), (27.5, 27.9), (28.2, 28.9), (29.7, 30.0)]
@@ -28,6 +28,10 @@ class CollectionProject(unittest.TestCase):
         self.project = make_project(Path(tmp.name))
         self.root = self.project["project"]
         self.card = write_card(self.root / "draft" / "cards" / "card_black-v3.png")
+        self.reveal = write_reveal(self.root / "holds" / "reveal.json", [(103, 8.0, 9.0)])
+        write_route_card_manifest(self.root, [(103, 8.0, 9.0)],
+                                  read_json(self.project["identity_path"])[0]["media"],
+                                  self.root / "holds" / "reveal.json")
         # 样例词级账本里有个词首离切点 5.55 只有 1.15 s：默认把词挪远，各测试自己写回
         write_words(self.root / "subs" / "boulder", [(10.0, 10.4)])
 
@@ -35,7 +39,7 @@ class CollectionProject(unittest.TestCase):
         """最小清单加上黑 V3 的图卡（项目内相对路径）；card 是要覆盖或追加的字段。"""
         collection = single_route_list()
         collection["routes"][0]["card"] = dict(
-            {"image": "draft/cards/card_black-v3.png"}, **card)
+            {"image": "draft/cards/card_black-v3.png", "manifest": "draft/cards/route_card.json"}, **card)
         return collection
 
     def build(self, collection, *extra):
@@ -59,16 +63,45 @@ class CollectionProject(unittest.TestCase):
         if first_cuts is not None:
             collection["routes"][0]["cuts"] = first_cuts
         write_card(self.root / "draft" / "cards" / "card_white-510c.png")
+        white_reveal = self.root / "holds" / "white" / "reveal.json"
+        media = read_json(self.project["identity_path"])[1]["media"]
+        write_reveal(white_reveal, [(5, 4.0, 5.0)], media=media, project_root=self.root)
+        write_route_card_manifest(self.root, [(5, 4.0, 5.0)], media, white_reveal,
+                                  image="draft/cards/card_white-510c.png",
+                                  manifest="draft/cards/route_card_white.json")
         collection["sources"].append({"id": "difficulty", "media": "assets/route-difficulty.mp4",
                                       "subs": "subs/difficulty"})
         collection["routes"].append({
             "id": "white-510c", "title": "白 5.10c", "color": "#F4F4F4",
-            "card": {"image": "draft/cards/card_white-510c.png"},
+            "card": {"image": "draft/cards/card_white-510c.png",
+                     "manifest": "draft/cards/route_card_white.json"},
             "cuts": [{"source": "difficulty", "in": 3.0, "out": 20.0}]})
         return collection
 
 
 class RouteCardTests(CollectionProject):
+    def test_a_card_manifest_cannot_make_a_new_collection_card_from_legacy_reveal(self):
+        """即使这条线路没有进度牌，新合集图卡也不能绕过清单直接吃 legacy v1。"""
+        self.reveal["schema"] = "climbing_reveal_v1"
+        self.reveal["source"].pop("phases")
+        for key in ("media", "identity", "phase_scope", "contact_review_candidates", "filter_audit"):
+            self.reveal.pop(key)
+        for event in self.reveal["events"]:
+            for key in ("phase_id", "confirmed_t", "confirmation", "contact_source", "hold_source", "geometry_type"):
+                event.pop(key)
+        write_json(self.root / "holds" / "reveal.json", self.reveal)
+        manifest_path = self.root / "draft" / "cards" / "route_card.json"
+        manifest = read_json(manifest_path)
+        manifest["reveal"]["sha256"] = sha256_file(self.root / "holds" / "reveal.json")
+        write_json(manifest_path, manifest)
+
+        result = self.build(self.card_list())
+
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("legacy climbing_reveal_v1", result.stdout)
+        self.assertIn("新合集图卡", result.stdout)
+        self.assertFalse(self.project["plan_path"].exists())
+
     def test_card_is_a_still_segment_first_in_the_route_chapter(self):
         """声明 card 的线路：章首多一段静帧源（图卡内嵌 path、sha256、尺寸），停留 1.5 s，
         随后才是保留区间；静帧 id 不与任何源、时间线段重名。"""
@@ -145,9 +178,10 @@ class RouteCardTests(CollectionProject):
     def test_every_bad_card_is_listed_at_once(self):
         """两条线路的图卡都不合格：一次列全，不用改一个再跑一次。"""
         collection = read_json(FIXTURES / "collection_list.valid.json")
-        collection["routes"][0]["card"] = {"image": "draft/assets/nope.png"}
+        collection["routes"][0]["card"] = {"image": "draft/assets/nope.png", "manifest": "unused.json"}
         write_card(self.root / "draft" / "assets" / "card_white-510c.png", size=(720, 1080))
-        collection["routes"][1]["card"] = {"image": "draft/assets/card_white-510c.png"}
+        collection["routes"][1]["card"] = {"image": "draft/assets/card_white-510c.png",
+                                            "manifest": "unused.json"}
         result = self.build(collection)
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
         self.assertIn("routes[0] (black-v3).card: 图卡 draft/assets/nope.png 不存在", result.stdout)
@@ -159,7 +193,8 @@ class RouteCardTests(CollectionProject):
         """--cards：图卡的停留秒数计入章时长，这条线路的进度条段随之变宽；
         章节卡照旧是全画布 1080×1920 的 PNG，图卡静帧排在保留区间之前。"""
         collection = read_json(FIXTURES / "collection_list.valid.json")
-        collection["routes"][0]["card"] = {"image": "draft/cards/card_black-v3.png"}
+        collection["routes"][0]["card"] = {"image": "draft/cards/card_black-v3.png",
+                                            "manifest": "draft/cards/route_card.json"}
         result = self.build(collection, "--cards")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         plan = self.plan()
@@ -273,7 +308,8 @@ class PresnapTests(CollectionProject):
             {"source": "boulder", "in": 12.0, "out": 20.0}]
         collection["routes"].append({
             "id": "pink-v2", "title": "粉 V2", "color": "#F0A0C0",
-            "card": {"image": "draft/cards/card_black-v3.png"},
+            "card": {"image": "draft/cards/card_black-v3.png",
+                     "manifest": "draft/cards/route_card.json"},
             "cuts": [{"source": "boulder", "in": 20.0, "out": 30.0}]})
         result = self.build(collection)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -294,7 +330,8 @@ class PresnapTests(CollectionProject):
             collection["routes"][0]["cuts"] = [{"source": "boulder", "in": 5.0, "out": first_out}]
             collection["routes"].append({
                 "id": "pink-v2", "title": "粉 V2", "color": "#F0A0C0",
-                "card": {"image": "draft/cards/card_black-v3.png"},
+                "card": {"image": "draft/cards/card_black-v3.png",
+                         "manifest": "draft/cards/route_card.json"},
                 "cuts": [{"source": "boulder", "in": 20.5, "out": 30.0}]})
             return collection
 
@@ -318,7 +355,8 @@ class PresnapTests(CollectionProject):
         """钩子自己不动（装配器照旧吸附它）；取自源片后段、晚于线路入点的钩子不是刚播过的前一段，
         不挡线路的入点。"""
         collection = read_json(FIXTURES / "collection_list.valid.json")
-        collection["routes"][0]["card"] = {"image": "draft/cards/card_black-v3.png"}
+        collection["routes"][0]["card"] = {"image": "draft/cards/card_black-v3.png",
+                                            "manifest": "draft/cards/route_card.json"}
         self.words("boulder", [(4.4, 5.0), (56.0, 56.4)])   # 词首 56.0 在钩子入点之后
         result = self.build(collection)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

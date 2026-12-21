@@ -1,0 +1,15 @@
+{
+  "schema": "climbing_phase_evidence_v1",
+  "media": {
+    "path": "assets/s13.mp4",
+    "sha256": "029448ad6e2ea25d24561cd714c2efdf9a933d14aff514267e703a3d53148df8",
+    "duration": 62.0,
+    "width": 2160,
+    "height": 3840,
+    "fps": 30.035083946070195
+  },
+  "frames": [
+    {"i": 149, "t": 4.96, "path": "work/review/s13-readline.png", "sha256": "bd20c2125c6c35733efeee6954b63e260f34b4dbfb19412ba1d3915db56942bf", "cues": ["readline"]},
+    {"i": 1335, "t": 44.5, "path": "work/review/s13-dyno.png", "sha256": "b2f354ec658f4c428a18cf897505c73b2017c479ff12a86b232d2f015c3d4d97", "cues": ["dyno"]}
+  ]
+}

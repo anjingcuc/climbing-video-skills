@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:climbing-hold-map:review_task",
+  "title": "review_task",
+  "description": "The machine-readable half of a review packet: what a vision agent or a person is asked to look at. review/apply takes a review_decision whose packet_sha256 is the sha256 of this file's bytes, so a decision can only be applied to the packet it was made for.",
+  "type": "object",
+  "properties": {
+    "schema": { "const": "climbing_review_task_v1" },
+    "review_id": { "description": "Identifier of the packet; a decision quotes it back", "type": "string", "minLength": 1 },
+    "created_at": { "type": "string", "minLength": 1 },
+    "hold_map": {
+      "type": "object",
+      "properties": {
+        "path": { "type": "string", "minLength": 1 },
+        "sha256": { "$ref": "#/$defs/sha256" }
+      },
+      "required": [ "path", "sha256" ],
+      "additionalProperties": false
+    },
+    "image_size": { "description": "[width, height] of the reference frame in px", "$ref": "#/$defs/size" },
+    "reference_frame": { "type": "string", "minLength": 1 },
+    "images": {
+      "description": "Paths relative to the review directory",
+      "type": "object",
+      "properties": {
+        "overview": { "type": "string", "minLength": 1 },
+        "clusters": { "type": "string", "minLength": 1 }
+      },
+      "required": [ "overview", "clusters" ],
+      "additionalProperties": false
+    },
+    "tiles": {
+      "description": "The reference frame cut into overlapping tiles, row-major",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": { "description": "r<row>c<col>", "type": "string", "pattern": "^r[0-9]+c[0-9]+$" },
+          "bbox": { "description": "[x0, y0, x1, y1] of the tile in reference px", "$ref": "#/$defs/bbox" },
+          "path": { "type": "string", "minLength": 1 },
+          "hold_ids": { "description": "Kept holds whose centroid lies in the tile", "type": "array", "items": { "type": "integer", "minimum": 0 } }
+        },
+        "required": [ "id", "bbox", "path", "hold_ids" ],
+        "additionalProperties": false
+      }
+    },
+    "holds": {
+      "description": "Kept and removed holds on the map, by id",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer", "minimum": 0 },
+          "bbox": { "$ref": "#/$defs/bbox" },
+          "cluster": { "type": [ "integer", "null" ] },
+          "cluster_name": { "type": [ "string", "null" ] },
+          "state": { "enum": [ "kept", "removed" ] },
+          "seen": { "type": "integer", "minimum": 0 },
+          "visible": { "type": "integer", "minimum": 0 }
+        },
+        "required": [ "id", "bbox", "cluster", "cluster_name", "state", "seen", "visible" ],
+        "additionalProperties": false
+      }
+    },
+    "clusters": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer", "minimum": 0 },
+          "name": { "type": "string", "minLength": 1 },
+          "color_hex": { "type": "string", "pattern": "^#[0-9a-f]{6}$" },
+          "n_holds": { "type": "integer", "minimum": 0 }
+        },
+        "required": [ "id", "name", "color_hex", "n_holds" ],
+        "additionalProperties": false
+      }
+    },
+    "triggers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "kind": { "type": "string", "minLength": 1 },
+          "detail": { "type": "string", "minLength": 1 },
+          "hold_ids": { "type": "array", "items": { "type": "integer" } },
+          "cluster_ids": { "type": "array", "items": { "type": "integer" } },
+          "cells": { "type": "array", "items": { "type": "array", "items": { "type": "integer" } } }
+        },
+        "required": [ "kind", "detail", "hold_ids", "cluster_ids", "cells" ],
+        "additionalProperties": false
+      }
+    },
+    "questions": { "description": "What the reviewer must answer, in order", "type": "array", "items": { "type": "string" } },
+    "output_schema": { "const": "climbing_hold_review_v1" },
+    "prompt": { "description": "Path of the prompt written for the vision agent, relative to the review directory", "type": "string", "minLength": 1 }
+  },
+  "required": [ "schema", "review_id", "created_at", "hold_map", "image_size", "reference_frame", "images", "tiles", "holds", "clusters", "triggers", "questions", "output_schema", "prompt" ],
+  "additionalProperties": false,
+  "$defs": {
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "size": { "type": "array", "prefixItems": [ { "type": "integer", "minimum": 1 }, { "type": "integer", "minimum": 1 } ], "items": false, "minItems": 2, "maxItems": 2 },
+    "bbox": { "type": "array", "prefixItems": [ { "type": "number" }, { "type": "number" }, { "type": "number" }, { "type": "number" } ], "items": false, "minItems": 4, "maxItems": 4 }
+  }
+}

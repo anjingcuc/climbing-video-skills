@@ -2,10 +2,10 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:climbing-grip-contact:reveal",
   "title": "reveal",
-  "description": "The line of one route colour as the climber actually climbed it: the holds that are both colour candidates (the GRIP colour clusters of that colour) and contact-confirmed (a limb of the main climber was on the hold for at least params.min_frames frames). For the read-the-route segment: on a grey background these and only these holds keep their colour, and a laser may light up only these. Events run in the order of first contact. A colour candidate that was never touched stays a candidate and is never revealed.",
+  "description": "Legacy v1 preserves whole-clip all-limb accumulation. Reveal v2 scopes unique direct-contact frames and same-limb consecutive/approved-short-contact confirmation to the agent-reviewed reference pass. Approved supplement reviews may override colour membership or exclude exact contact evidence. Events carry t/confirmed_t/confirmation and contact/hold/geometry provenance; input-hash audits support route cards and progress badges.",
   "type": "object",
   "properties": {
-    "schema": { "const": "climbing_reveal_v1" },
+    "schema": { "enum": ["climbing_reveal_v1", "climbing_reveal_v2"] },
     "selection": {
       "description": "How the colour was chosen",
       "$ref": "#/$defs/selection"
@@ -20,7 +20,10 @@
       "type": "object",
       "properties": {
         "holds": { "type": "string", "minLength": 1 },
-        "contacts": { "type": "string", "minLength": 1 }
+        "contacts": { "type": "string", "minLength": 1 },
+        "phases": { "type": "string", "minLength": 1 },
+        "contact_reviews": { "type": "string", "minLength": 1 },
+        "supplements": { "type": "string", "minLength": 1 }
       },
       "required": [ "holds", "contacts" ],
       "additionalProperties": false
@@ -32,7 +35,15 @@
     "params": {
       "type": "object",
       "properties": {
-        "min_frames": { "description": "Frames of contact (all limbs added up) a hold needs before it counts as climbed on", "type": "integer", "minimum": 1 }
+        "min_frames": { "description": "Legacy v1: all-limb accumulated frames. Reveal v2: consecutive unique direct-contact frames required from one limb for automatic confirmation", "type": "integer", "minimum": 1 },
+        "window": {
+          "description": "Optional inclusive [t0, t1] bound in source seconds, applied in addition to the reviewed phase scope for v2; null or omitted = no extra bound. Event times stay absolute source seconds",
+          "type": [ "array", "null" ],
+          "prefixItems": [ { "type": "number", "minimum": 0 }, { "type": "number", "minimum": 0 } ],
+          "items": false,
+          "minItems": 2,
+          "maxItems": 2
+        }
       },
       "required": [ "min_frames" ],
       "additionalProperties": false
@@ -40,15 +51,15 @@
     "counts": {
       "type": "object",
       "properties": {
-        "candidates": { "description": "Holds of the selected colour clusters", "type": "integer", "minimum": 0 },
-        "contacted": { "description": "Holds of any colour with at least min_frames contact frames", "type": "integer", "minimum": 0 },
+        "candidates": { "description": "Holds of selected colour clusters plus approved route=in supplement ids", "type": "integer", "minimum": 0 },
+        "contacted": { "description": "Holds of any colour with automatic or approved short-contact confirmation", "type": "integer", "minimum": 0 },
         "reveal": { "description": "Candidates that were contacted: the length of reveal_hold_ids", "type": "integer", "minimum": 0 }
       },
       "required": [ "candidates", "contacted", "reveal" ],
       "additionalProperties": false
     },
     "reveal_hold_ids": {
-      "description": "Colour candidates ∩ contact-confirmed holds, ascending. The set the read-the-route segment keeps in colour",
+      "description": "Contact-confirmed route holds, ascending: selected colour candidates plus approved route=in supplement ids, after exact route=out evidence exclusions",
       "type": "array",
       "uniqueItems": true,
       "items": { "type": "integer", "minimum": 0 }
@@ -68,11 +79,158 @@
       "description": "Contact-confirmed holds of other colours: real touches that are not part of the line. They stay in the analysis and are not revealed",
       "type": "array",
       "items": { "$ref": "#/$defs/touch" }
-    }
+    },
+    "media": { "$ref": "#/$defs/media" },
+    "identity": { "$ref": "#/$defs/identity" },
+    "phase_scope": { "$ref": "#/$defs/phaseScope" },
+    "reference": { "$ref": "#/$defs/reference" },
+    "contact_review_candidates": { "type": "array", "items": { "$ref": "#/$defs/contactReviewCandidate" } },
+    "filter_audit": { "$ref": "#/$defs/filterAudit" }
   },
   "required": [ "schema", "selection", "clusters", "source", "image_size", "params", "counts", "reveal_hold_ids", "events", "unconfirmed_hold_ids", "contacted_other_color" ],
   "additionalProperties": false,
+  "oneOf": [
+    {
+      "properties": { "schema": { "const": "climbing_reveal_v1" } },
+      "source": { "not": { "required": ["contact_reviews"] } },
+      "not": { "anyOf": [ { "required": ["media"] }, { "required": ["identity"] }, { "required": ["phase_scope"] }, { "required": ["reference"] }, { "required": ["filter_audit"] } ] }
+    },
+    {
+      "properties": {
+        "schema": { "const": "climbing_reveal_v2" },
+        "source": { "required": ["phases"] },
+        "events": { "items": { "required": ["phase_id", "confirmed_t", "confirmation", "contact_source", "hold_source", "geometry_type"] } }
+      },
+      "required": ["media", "identity", "phase_scope", "contact_review_candidates", "filter_audit"]
+    }
+  ],
+  "allOf": [
+    {
+      "if": { "required": ["source"], "properties": { "source": { "required": ["contact_reviews"] } } },
+      "then": { "properties": { "identity": { "required": ["contact_reviews_sha256"] } } }
+    },
+    {
+      "if": { "required": ["identity"], "properties": { "identity": { "required": ["contact_reviews_sha256"] } } },
+      "then": { "properties": { "source": { "required": ["contact_reviews"] } } }
+    },
+    {
+      "if": { "required": ["source"], "properties": { "source": { "required": ["supplements"] } } },
+      "then": { "properties": { "identity": { "required": ["supplements_sha256"] } } }
+    },
+    {
+      "if": { "required": ["identity"], "properties": { "identity": { "required": ["supplements_sha256"] } } },
+      "then": { "properties": { "source": { "required": ["supplements"] } } }
+    }
+  ],
   "$defs": {
+    "media": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256", "duration", "width", "height", "fps"],
+      "properties": {
+        "path": { "type": "string", "minLength": 1 },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "duration": { "type": "number", "exclusiveMinimum": 0 },
+        "width": { "type": "integer", "minimum": 1 },
+        "height": { "type": "integer", "minimum": 1 },
+        "fps": { "type": "number", "exclusiveMinimum": 0 }
+      }
+    },
+    "identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["media_sha256", "holds_sha256", "contacts_sha256", "phases_sha256"],
+      "properties": {
+        "media_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "holds_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "contacts_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "phases_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "contact_reviews_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "supplements_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "phaseScope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["interval_ids", "intervals"],
+      "properties": {
+        "interval_ids": {
+          "type": "array", "minItems": 1, "maxItems": 1, "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$" }
+        },
+        "intervals": {
+          "type": "array", "minItems": 1, "maxItems": 1,
+          "items": { "$ref": "#/$defs/interval" }
+        }
+      }
+    },
+    "evidenceFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["i", "t", "path", "sha256"],
+      "properties": {
+        "i": { "type": "integer", "minimum": 0 },
+        "t": { "type": "number", "minimum": 0 },
+        "path": { "type": "string", "minLength": 1 },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "cues": {
+          "type": "array", "uniqueItems": true,
+          "items": {"enum": ["readline", "weight_start", "dyno", "off_wall", "terminal_descent", "top", "fall", "give_up", "landing", "unknown"]}
+        }
+      }
+    },
+    "agentReview": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "reviewer", "reviewed_at", "note"],
+      "properties": {
+        "status": { "const": "approved" },
+        "reviewer": { "type": "string", "minLength": 1 },
+        "reviewed_at": { "type": "string", "minLength": 1 },
+        "note": { "type": "string", "minLength": 1 }
+      }
+    },
+    "ranking": {
+      "type": "object", "additionalProperties": false,
+      "required": ["interval_id", "eligible", "reasons", "valid_hold_count", "upward_coverage", "top_evidence", "landing_evidence", "outcome_score", "t0"],
+      "properties": {
+        "interval_id": {"type": "string", "pattern": "^climb_[0-9]{3}$"},
+        "eligible": {"type": "boolean"},
+        "reasons": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "valid_hold_count": {"type": "integer", "minimum": 0},
+        "upward_coverage": {"type": ["number", "null"], "minimum": 0},
+        "top_evidence": {"oneOf": [{"$ref": "#/$defs/evidenceFrame"}, {"type": "null"}]},
+        "landing_evidence": {"oneOf": [{"$ref": "#/$defs/evidenceFrame"}, {"type": "null"}]},
+        "outcome_score": {"type": "integer", "minimum": 0, "maximum": 3},
+        "t0": {"type": "number", "minimum": 0}
+      }
+    },
+    "reference": {
+      "type": "object", "additionalProperties": false,
+      "required": ["interval_id", "rule_order", "reason", "ranking", "evidence_frames", "agent_review"],
+      "properties": {
+        "interval_id": {"type": "string", "pattern": "^climb_[0-9]{3}$"},
+        "rule_order": {"type": "array", "prefixItems": [{"const": "valid_hold_count"}, {"const": "upward_coverage"}, {"const": "top_then_landing"}, {"const": "earlier_t0"}], "items": false, "minItems": 4, "maxItems": 4},
+        "reason": {"type": "string", "minLength": 1},
+        "ranking": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/ranking"}},
+        "evidence_frames": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/evidenceFrame"}},
+        "agent_review": {"$ref": "#/$defs/agentReview"}
+      }
+    },
+    "interval": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "t0", "t1", "source", "evidence_frames", "agent_review"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$" },
+        "kind": { "const": "climbing" },
+        "t0": { "type": "number", "minimum": 0 },
+        "t1": { "type": "number", "exclusiveMinimum": 0 },
+        "source": { "type": "string", "minLength": 1 },
+        "evidence_frames": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/evidenceFrame" } },
+        "agent_review": { "$ref": "#/$defs/agentReview" }
+      }
+    },
     "size": {
       "type": "array",
       "prefixItems": [ { "type": "integer", "minimum": 1 }, { "type": "integer", "minimum": 1 } ],
@@ -142,16 +300,135 @@
         "order": { "description": "1..n by the time of first contact", "type": "integer", "minimum": 1 },
         "hold_id": { "description": "The GRIP hold id (holds.json)", "type": "integer", "minimum": 0 },
         "t": { "description": "Time in seconds of the first frame in which a limb was on the hold", "type": "number", "minimum": 0 },
+        "confirmed_t": { "description": "Time in seconds when the confirming evidence was complete (v2)", "type": "number", "minimum": 0 },
+        "confirmation": { "description": "Automatic same-limb run or the agent-reviewed short candidate (v2)", "$ref": "#/$defs/confirmation" },
         "t_end": { "description": "Time of the last such frame (the hold may have been left and regained in between)", "type": "number", "minimum": 0 },
         "limbs": { "description": "Every limb that was on the hold at some point", "$ref": "#/$defs/limbs" },
-        "n_frames": { "description": "Frames of contact, all limbs added up", "type": "integer", "minimum": 1 },
+        "n_frames": { "description": "Legacy v1: all limb records added up. Reveal v2: unique direct-contact video frames, counting same-frame limbs once", "type": "integer", "minimum": 1 },
         "x": { "description": "Centroid of the hold in display px (from holds.json)", "type": "number" },
         "y": { "type": "number" },
         "bbox": { "description": "Box of the hold in display px (from holds.json)", "$ref": "#/$defs/bbox" },
-        "color_hex": { "description": "Mean colour of the hold's cluster", "$ref": "#/$defs/hex" }
+        "color_hex": { "description": "Mean colour of the hold's cluster", "$ref": "#/$defs/hex" },
+        "phase_id": { "description": "Reviewed climbing interval that supplied every contact fact in this event (v2)", "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$" },
+        "contact_source": { "description": "contacts = ordinary contact confirmation; agent_review = an approved supplement route decision", "enum": ["contacts", "agent_review"] },
+        "hold_source": { "description": "grip = an existing hold; grip_edit_add = a stable id cut by the formal GRIP session editor", "enum": ["grip", "grip_edit_add"] },
+        "geometry_type": { "description": "The actual geometry in holds.json: pixels keep the whole hold's colour; region and center are weaker confirmed geometry shown only as outlines", "enum": ["pixels", "bbox", "region", "center"] },
+        "center_radius": { "description": "Confirmed fixed circle radius in display px, mirrored from holds for geometry_type=center", "type": "number", "exclusiveMinimum": 0 },
+        "center_radius_source": { "description": "Source of the confirmed fixed radius", "enum": ["agent_review"] },
+        "supplement_candidate_id": { "description": "Approved supplement candidate responsible for route membership, when contact_source is agent_review", "type": "string", "minLength": 1 }
       },
       "required": [ "order", "hold_id", "t", "t_end", "limbs", "n_frames", "x", "y", "bbox", "color_hex" ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": { "properties": { "geometry_type": { "const": "center" } }, "required": ["geometry_type"] },
+          "then": { "required": ["center_radius", "center_radius_source"] },
+          "else": { "not": { "anyOf": [{ "required": ["center_radius"] }, { "required": ["center_radius_source"] }] } }
+        }
+      ]
+    },
+    "contactReviewCandidate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["candidate_id", "hold_id", "phase_id", "limb", "frame_indices", "t", "t_end", "n_frames", "review_status"],
+      "properties": {
+        "candidate_id": { "type": "string", "minLength": 1 },
+        "hold_id": { "type": "integer", "minimum": 0 },
+        "phase_id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$" },
+        "limb": { "enum": ["lh", "rh", "lf", "rf"] },
+        "frame_indices": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "integer", "minimum": 0 } },
+        "t": { "type": "number", "minimum": 0 },
+        "t_end": { "type": "number", "minimum": 0 },
+        "n_frames": { "type": "integer", "minimum": 1 },
+        "review_status": { "enum": ["pending", "approved", "rejected"] },
+        "agent_review": { "$ref": "#/$defs/contactAgentReview" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "review_status": { "enum": ["approved", "rejected"] } }, "required": ["review_status"] },
+          "then": { "required": ["agent_review"] }
+        }
+      ]
+    },
+    "contactAgentReview": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "reviewer", "reviewed_at", "note"],
+      "properties": {
+        "status": { "enum": ["pending", "approved", "rejected"] },
+        "reviewer": { "type": "string", "minLength": 1 },
+        "reviewed_at": { "type": "string", "minLength": 1 },
+        "note": { "type": "string", "minLength": 1 }
+      }
+    },
+    "filterAudit": {
+      "description": "Reveal v2 filter ledger. contacts are per-limb integer-hold on records (including bridge before filtering); unique_hold_frames are distinct hold/frame pairs. Every excluded record has exactly one primary reason and is aggregated by hold, video phase and reason.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["contacts_before", "contacts_after", "unique_hold_frames_before", "unique_hold_frames_after", "excluded_by_phase", "excluded_by_reason", "excluded_holds"],
+      "properties": {
+        "contacts_before": {"type": "integer", "minimum": 0},
+        "contacts_after": {"type": "integer", "minimum": 0},
+        "unique_hold_frames_before": {"type": "integer", "minimum": 0},
+        "unique_hold_frames_after": {"type": "integer", "minimum": 0},
+        "excluded_by_phase": {"type": "array", "items": {"$ref": "#/$defs/filterPhaseTotal"}},
+        "excluded_by_reason": {"type": "array", "items": {"$ref": "#/$defs/filterReasonTotal"}},
+        "excluded_holds": {"type": "array", "items": {"$ref": "#/$defs/filterExcludedHold"}}
+      }
+    },
+    "filterPhaseTotal": {
+      "type": "object", "additionalProperties": false,
+      "required": ["phase_id", "phase_kind", "contacts", "unique_hold_frames"],
+      "properties": {
+        "phase_id": {"type": "string", "minLength": 1},
+        "phase_kind": {"enum": ["readline", "climbing", "terminal_descent", "off_wall", "unknown"]},
+        "contacts": {"type": "integer", "minimum": 1},
+        "unique_hold_frames": {"type": "integer", "minimum": 1}
+      }
+    },
+    "filterReasonTotal": {
+      "type": "object", "additionalProperties": false,
+      "required": ["reason", "contacts", "unique_hold_frames"],
+      "properties": {
+        "reason": {"enum": ["phase_scope", "route_out", "bridge", "pending_short_contact", "rejected_short_contact", "other_color"]},
+        "contacts": {"type": "integer", "minimum": 1},
+        "unique_hold_frames": {"type": "integer", "minimum": 1}
+      }
+    },
+    "filterExcludedHold": {
+      "type": "object", "additionalProperties": false,
+      "required": ["hold_id", "phase_id", "phase_kind", "reason", "limbs", "n_contacts", "n_frames", "t", "t_end"],
+      "properties": {
+        "hold_id": {"type": "integer", "minimum": 0},
+        "phase_id": {"type": "string", "minLength": 1},
+        "phase_kind": {"enum": ["readline", "climbing", "terminal_descent", "off_wall", "unknown"]},
+        "reason": {"enum": ["phase_scope", "route_out", "bridge", "pending_short_contact", "rejected_short_contact", "other_color"]},
+        "limbs": {"$ref": "#/$defs/limbs"},
+        "n_contacts": {"type": "integer", "minimum": 1},
+        "n_frames": {"description": "Unique video frames for this hold/phase/reason, counting same-frame limbs once", "type": "integer", "minimum": 1},
+        "t": {"type": "number", "minimum": 0},
+        "t_end": {"type": "number", "minimum": 0}
+      }
+    },
+    "confirmation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["method"],
+      "properties": {
+        "method": { "enum": ["automatic", "agent_review"] },
+        "limb": { "enum": ["lh", "rh", "lf", "rf"] },
+        "candidate_id": { "type": "string", "minLength": 1 }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "method": { "const": "automatic" } }, "required": ["method"] },
+          "then": { "required": ["limb"], "not": { "required": ["candidate_id"] } }
+        },
+        {
+          "if": { "properties": { "method": { "const": "agent_review" } }, "required": ["method"] },
+          "then": { "required": ["candidate_id"], "not": { "required": ["limb"] } }
+        }
+      ]
     },
     "touch": {
       "description": "A hold of another colour that was really touched",
@@ -160,7 +437,7 @@
         "hold_id": { "type": "integer", "minimum": 0 },
         "cluster": { "description": "The colour cluster the hold belongs to", "type": "integer", "minimum": 0 },
         "limbs": { "$ref": "#/$defs/limbs" },
-        "n_frames": { "description": "Frames of contact, all limbs added up", "type": "integer", "minimum": 1 }
+        "n_frames": { "description": "Legacy v1: all limb records added up. Reveal v2: unique direct-contact video frames", "type": "integer", "minimum": 1 }
       },
       "required": [ "hold_id", "cluster", "limbs", "n_frames" ],
       "additionalProperties": false

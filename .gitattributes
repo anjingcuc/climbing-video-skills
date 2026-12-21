@@ -1,0 +1,2 @@
+# Hash-pinned review packets use the canonical LF bytes stored in Git.
+skills/capabilities/climbing-hold-map/tests/fixtures/review_task.valid.json text eol=lf

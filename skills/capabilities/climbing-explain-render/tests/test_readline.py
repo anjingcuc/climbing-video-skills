@@ -148,6 +148,141 @@ class ReadlineCliTests(unittest.TestCase):
         write_json(path, {"schema": "climbing_readline_events_v1", "events": events})
         return path
 
+    def use_v2_reveal(self):
+        self.use_two_hold_reveal()
+        media = media_description(self.video)
+        contacts = self.root / "contacts.jsonl"
+        contacts.write_text(json.dumps({
+            "schema": "climbing_contacts_v1", "width": 160, "height": 240, "fps": 5.0,
+        }) + "\n", encoding="utf-8")
+        interval = {
+            "id": "climb", "kind": "climbing", "t0": 0.0, "t1": 2.0,
+            "source": "reviewed-evidence-frames",
+            "evidence_frames": [{"i": 0, "t": 0.0, "path": "work/review/climb.png",
+                                 "sha256": "b" * 64}],
+            "agent_review": {"status": "approved", "reviewer": "agent:test",
+                             "reviewed_at": "2026-12-20T00:00:00Z", "note": "reviewed interval"},
+        }
+        phases = self.root / "phases.json"
+        write_json(phases, {"schema": "climbing_climb_phases_v1", "media": media,
+                            "intervals": [interval]})
+        reveal = json.loads(self.reveal_path.read_text(encoding="utf-8"))
+        reveal.update({
+            "schema": "climbing_reveal_v2",
+            "source": {"holds": "holds.json", "contacts": "contacts.jsonl", "phases": "phases.json"},
+            "media": media,
+            "identity": {
+                "media_sha256": media["sha256"],
+                "holds_sha256": hashlib.sha256(self.holds_path.read_bytes()).hexdigest(),
+                "contacts_sha256": hashlib.sha256(contacts.read_bytes()).hexdigest(),
+                "phases_sha256": hashlib.sha256(phases.read_bytes()).hexdigest(),
+            },
+            "phase_scope": {"interval_ids": ["climb"], "intervals": [interval]},
+            "contact_review_candidates": [],
+            "filter_audit": {
+                "contacts_before": 2, "contacts_after": 2,
+                "unique_hold_frames_before": 2, "unique_hold_frames_after": 2,
+                "excluded_by_phase": [], "excluded_by_reason": [], "excluded_holds": [],
+            },
+        })
+        for event in reveal["events"]:
+            event.update({
+                "confirmed_t": event["t"],
+                "confirmation": {"method": "automatic", "limb": event["limbs"][0]},
+                "contact_source": "contacts", "hold_source": "grip", "geometry_type": "bbox",
+                "phase_id": "climb",
+            })
+        write_json(self.reveal_path, reveal)
+        return reveal
+
+    def test_v2_rejects_same_size_media_from_a_different_identity(self):
+        self.use_v2_reveal()
+        other = self.root / "other.mp4"
+        other.write_bytes(self.video.read_bytes() + b"different-media")
+        write_json(self.media_path, media_description(other))
+
+        result = self.run_cli("--width", "160")
+
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("媒体身份", result.stderr)
+        self.assertFalse(self.out.exists())
+
+    def test_v2_rejects_stale_contacts(self):
+        self.use_v2_reveal()
+        with (self.root / "contacts.jsonl").open("a", encoding="utf-8") as handle:
+            handle.write("\n")
+        result = self.run_cli("--width", "160")
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("contacts_sha256", result.stderr)
+        self.assertFalse(self.out.exists())
+
+    def test_v2_rejects_tampered_event_geometry(self):
+        reveal = self.use_v2_reveal()
+        reveal["events"][0]["x"] += 1.0
+        write_json(self.reveal_path, reveal)
+        result = self.run_cli("--width", "160")
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("确认几何", result.stderr)
+        self.assertFalse(self.out.exists())
+
+    def test_v2_center_radius_and_source_must_match_current_holds(self):
+        reveal = self.use_v2_reveal()
+        holds = json.loads(self.holds_path.read_text(encoding="utf-8"))
+        holds["holds"][1].update(outline_source="center", center_radius=6.0,
+                                 center_radius_source="agent_review")
+        write_json(self.holds_path, holds)
+        reveal["identity"]["holds_sha256"] = hashlib.sha256(self.holds_path.read_bytes()).hexdigest()
+        reveal["events"][1].update(geometry_type="center", center_radius=6.0,
+                                   center_radius_source="agent_review")
+        write_json(self.reveal_path, reveal)
+        reveal["events"][1]["center_radius"] = 7.0
+        write_json(self.reveal_path, reveal)
+
+        result = self.run_cli("--width", "160")
+
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("center_radius", result.stderr)
+        self.assertFalse(self.out.exists())
+
+    def test_v2_rejects_stale_declared_contact_reviews_and_supplements(self):
+        reveal = self.use_v2_reveal()
+        media = reveal["media"]
+        reviews = self.root / "contact_reviews.json"
+        write_json(reviews, {
+            "schema": "climbing_contact_reviews_v1", "media": media,
+            "identity": {"contacts_sha256": reveal["identity"]["contacts_sha256"],
+                         "phases_sha256": reveal["identity"]["phases_sha256"]},
+            "reviews": [],
+        })
+        supplements = self.root / "supplements.json"
+        write_json(supplements, {
+            "schema": "climbing_supplement_apply_v1", "media": media,
+            "source": {"candidates": "candidates.json", "reviews": "supplement_reviews.json",
+                       "holds": "holds.json", "phases": "phases.json"},
+            "identity": {"candidates_sha256": "1" * 64, "reviews_sha256": "2" * 64,
+                         "holds_sha256": reveal["identity"]["holds_sha256"],
+                         "phases_sha256": reveal["identity"]["phases_sha256"],
+                         "source_contacts_sha256": reveal["identity"]["contacts_sha256"]},
+            "phase_scope": reveal["phase_scope"], "decisions": [],
+        })
+        reveal["source"].update(contact_reviews="contact_reviews.json", supplements="supplements.json")
+        reveal["identity"].update(
+            contact_reviews_sha256=hashlib.sha256(reviews.read_bytes()).hexdigest(),
+            supplements_sha256=hashlib.sha256(supplements.read_bytes()).hexdigest())
+        write_json(self.reveal_path, reveal)
+        baseline = self.run_cli("--width", "160")
+        self.assertEqual(baseline.returncode, 0, baseline.stdout + baseline.stderr)
+
+        for name, path, identity in (("contact_reviews", reviews, "contact_reviews_sha256"),
+                                     ("supplements", supplements, "supplements_sha256")):
+            with self.subTest(name=name):
+                original = path.read_bytes()
+                path.write_bytes(original + b"\n")
+                result = self.run_cli("--width", "160")
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn(identity, result.stderr)
+                path.write_bytes(original)
+
     def test_laser_display_order_is_independent_of_contact_numbering(self):
         self.use_two_hold_reveal()
         events_path = self.write_display_events([
@@ -592,6 +727,44 @@ class ReadlineCliTests(unittest.TestCase):
         validate(self.out.with_suffix(".audit.json"),
                  SKILL / "contracts" / "readline_audit.schema.json")
 
+    def test_region_and_center_render_as_fixed_outlines_with_encoded_grey_interior_audit(self):
+        self.use_two_hold_reveal()
+        holds = json.loads(self.holds_path.read_text(encoding="utf-8"))
+        holds["holds"][0]["outline_source"] = "region"
+        holds["holds"][1].update(outline_source="center", center_radius=6.0,
+                                 center_radius_source="agent_review")
+        write_json(self.holds_path, holds)
+        reveal = json.loads(self.reveal_path.read_text(encoding="utf-8"))
+        reveal["events"][0]["geometry_type"] = "region"
+        reveal["events"][1].update(geometry_type="center", center_radius=6.0,
+                                   center_radius_source="agent_review")
+        write_json(self.reveal_path, reveal)
+
+        result = self.run_cli("--width", "160")
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        capture = cv2.VideoCapture(str(self.out))
+        capture.set(cv2.CAP_PROP_POS_FRAMES, 8)
+        ok, frame = capture.read()
+        capture.release()
+        self.assertTrue(ok)
+        for x, y in ((50, 80), (110, 160)):
+            pixel = frame[y, x].astype(int)
+            self.assertLessEqual(int(pixel.max() - pixel.min()), 36,
+                                 "region/center 内部不得整框恢复源片本色")
+        region_top = frame[68, 38:63].astype(int)
+        self.assertTrue(any(pixel[0] > 120 and pixel[2] > 100 for pixel in region_top),
+                        "region 应显示虚线区域圈")
+        center_ring = frame[160, 114:118].astype(int)
+        self.assertTrue(any(pixel[0] > 120 and pixel[2] > 100 for pixel in center_ring),
+                        "center 应显示固定半径点圈")
+        audit = json.loads(self.out.with_suffix(".audit.json").read_text(encoding="utf-8"))
+        weak = next(check for check in audit["checks"] if check["gate"] == "weak_geometry_kept_grey_interior")
+        self.assertEqual(weak["hold_ids"], [1, 2])
+        self.assertEqual(len(weak["results"]), 4)
+        colour = next(check for check in audit["checks"] if check["gate"] == "reveal_kept_source_colour")
+        self.assertEqual((colour["hold_ids"], colour["results"]), ([], []))
+
     def test_future_contacts_do_not_expand_the_delivered_laser_window(self):
         self.use_two_hold_reveal()
         reveal = json.loads(self.reveal_path.read_text(encoding="utf-8"))
@@ -650,6 +823,58 @@ class ReadlineCliTests(unittest.TestCase):
         self.assertGreater(int(frame[89, 20, 0]), 150, "轮廓应落在岩点 bbox 内")
         self.assertLess(int(frame[40, 0].max()), 20,
                         "局部 mask 坐标不应泄漏到画布左上角")
+
+    def test_draw_badge_keeps_long_labels_inside_the_rect(self):
+        """牌上写三位或更长的 label 时缩小字号：牌外一个像素都不动，图块与画布上同一枚牌逐像素相同；
+        两位数（含 int 的 "%02d"）保持原来的字号。"""
+        sys.path.insert(0, str(SCRIPT.parent))
+        namespace = runpy.run_path(str(SCRIPT))
+        rect = (10, 10, 44, 32)
+        x0, y0, x1, y1 = rect
+        self.assertEqual([namespace["badge_text_scale"](text) for text in ("7", "07", "107", "1007")],
+                         [0.43, 0.43, 0.34, 0.28])
+        self.assertLess(namespace["badge_text_scale"]("1234567890"), 0.28, "更长的 label 继续缩小")
+        for label in ("7", "107", "1007", "1234567890"):
+            with self.subTest(label=label):
+                frame = np.full((60, 80, 3), 77, dtype=np.uint8)
+                namespace["draw_badge"](frame, rect, label)
+                outside = frame.copy()
+                outside[y0:y1 + 1, x0:x1 + 1] = 77
+                self.assertTrue(np.all(outside == 77), "牌外像素不得改动")
+                tile = np.zeros((y1 - y0 + 1, x1 - x0 + 1, 3), dtype=np.uint8)
+                namespace["draw_badge"](tile, (0, 0, 34, 22), label)
+                np.testing.assert_array_equal(tile, frame[y0:y1 + 1, x0:x1 + 1])
+                blank = np.zeros_like(tile)
+                namespace["draw_badge"](blank, (0, 0, 34, 22), "")
+                self.assertGreater(int(np.any(tile != blank, axis=-1).sum()), 3, "label 必须真的画出来")
+        by_int, by_text = np.zeros((23, 35, 3), dtype=np.uint8), np.zeros((23, 35, 3), dtype=np.uint8)
+        namespace["draw_badge"](by_int, (0, 0, 34, 22), 7)
+        namespace["draw_badge"](by_text, (0, 0, 34, 22), "07")
+        np.testing.assert_array_equal(by_int, by_text, "int 7 仍写成 %02d，像素不变")
+
+    def test_highlight_draws_the_event_label_when_it_has_one(self):
+        """highlight 有 label 就画 label（字符串），没有或为 null 才画 contact_order 的两位数。"""
+        sys.path.insert(0, str(SCRIPT.parent))
+        namespace = runpy.run_path(str(SCRIPT))
+        asset = namespace["hold_asset"](
+            {"id": 9, "bbox": [20.0, 50.0, 60.0, 90.0], "outline_source": "bbox"}, (160, 240), (160, 240))
+        x0, y0, x1, y1 = namespace["sequence_label_rect"](asset, (160, 240))
+
+        def badge_pixels(event):
+            frame = np.zeros((240, 160, 3), dtype=np.uint8)
+            namespace["highlight"](frame, np.zeros_like(frame), asset, event, 0.7, (160, 240))
+            return frame[y0:y1 + 1, x0:x1 + 1].copy()
+
+        def reference(label):
+            tile = np.zeros((23, 35, 3), dtype=np.uint8)
+            namespace["draw_badge"](tile, (0, 0, 34, 22), label)
+            return tile
+
+        np.testing.assert_array_equal(badge_pixels({"contact_order": 1, "label": "9"}), reference("9"))
+        np.testing.assert_array_equal(badge_pixels({"contact_order": 1, "label": "12"}), reference("12"))
+        np.testing.assert_array_equal(badge_pixels({"contact_order": 1}), reference(1))
+        np.testing.assert_array_equal(badge_pixels({"contact_order": 1, "label": None}), reference(1))
+        self.assertFalse(np.array_equal(badge_pixels({"contact_order": 1, "label": "9"}), reference(1)))
 
 
 if __name__ == "__main__":

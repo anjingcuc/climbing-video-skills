@@ -1,0 +1,17 @@
+{
+  "schema": "climbing_contact_reviews_v1",
+  "media": {
+    "path": "assets/s13.mp4",
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "duration": 1.0,
+    "width": 400,
+    "height": 600,
+    "fps": 10.0
+  },
+  "identity": {
+    "contacts_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "phases_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+  },
+  "reviews": [],
+  "human_truth": {"source": "must stay in the separate labels contract"}
+}

@@ -2,14 +2,14 @@
 
 # Climbing Video Skills · 攀岩视频技能
 
-[![skills](https://img.shields.io/badge/skills-14-blue?style=flat-square)](#技能清单)
+[![skills](https://img.shields.io/badge/skills-15-blue?style=flat-square)](#技能清单)
 [![推理](https://img.shields.io/badge/本地推理-姿态%20%2B%20转写%20%2B%20TTS-green?style=flat-square)](#环境要求)
 ![platform](https://img.shields.io/badge/platform-Windows%20%2B%20GPU-0078D4?style=flat-square)
 [![License](https://img.shields.io/badge/License-MIT-yellow?style=flat-square)](LICENSE)
 
 把固定机位攀爬素材变成**可继续修订的剪映草稿、证据叠加成片与封面图**。
 
-6 个入口技能 × 8 个能力技能，以契约衔接，不靠跨技能脚本目录拼装。
+6 个入口技能 × 9 个能力技能，以契约衔接，不靠跨技能脚本目录拼装。
 
 [生产线总览](#生产线总览) · [技能清单](#技能清单) · [环境要求](#环境要求) · [安装](#安装) · [典型用法](#典型用法) · [仓库结构](#仓库结构)
 
@@ -34,7 +34,9 @@ flowchart LR
 
     boulder & difficulty & collection & posefilm --> transcribe[climbing-transcribe<br/>词级账本 · 字幕条]
     boulder & difficulty & posefilm --> tracking[climbing-pose-tracking<br/>主跟踪 · 生物力学]
+    tracking --> holdmap[climbing-hold-map<br/>视频岩点图 · 微动配准 · 沿线编号 · 视觉复核]
     tracking --> grip[climbing-grip-contact<br/>岩点 · 接触三态 · reveal]
+    holdmap --> grip
 
     grip --> crux[climbing-crux-breakdown<br/>复核 · 用户确认 · 段计划]
     boulder & difficulty -. 可选精讲 .-> crux
@@ -77,6 +79,7 @@ flowchart LR
 | [climbing-transcribe](skills/capabilities/climbing-transcribe/SKILL.md) | 攀岩词典注入 whisperx-subtitles，转写与纠错 | `transcript.json`、`cues.json`、SRT、`terms.json` |
 | [climbing-pose-tracking](skills/capabilities/climbing-pose-tracking/SKILL.md) | YOLO 主跟踪、重心、支撑判定与技术动作 | 姿态账本、主跟踪、生物力学摘要 |
 | [climbing-grip-contact](skills/capabilities/climbing-grip-contact/SKILL.md) | GRIP 识点、逐肢接触三态与线路 reveal | `holds.json`、`contacts.jsonl`、`reveal.json` |
+| [climbing-hold-map](skills/capabilities/climbing-hold-map/SKILL.md) | 固定机位视频的多帧岩点图、微动配准、沿线编号与视觉复核闭环 | `hold_map.json`、`holds.json`、`numbering.json`、`motion.jsonl`、复核包 |
 | [climbing-narration](skills/capabilities/climbing-narration/SKILL.md) | 书源检索、原理与口播稿、IndexTTS2 实测时间轴 | `principle.json`、`script.json`、`narration_timed.json` |
 | [climbing-explain-render](skills/capabilities/climbing-explain-render/SKILL.md) | 真实叠加、分析样式及可选三维/换机位讲解段；抱石标注对齐与分层叠加图层计划 | `final.mp4`、`meta.json`、`beats.json`、`overlay_plan.json` |
 | [climbing-jianying-draft](skills/capabilities/climbing-jianying-draft/SKILL.md) | 章节计划装配、审计、安装与移除草稿 | 暂存草稿、`install.json` |
@@ -94,6 +97,7 @@ flowchart LR
 | YOLO 姿态环境 + `yolo11x-pose.pt` | 姿态追踪 | 解释器与权重路径可配置 |
 | whisperx-subtitles + 独立 WhisperX venv | 词级转写与字幕 | 转写环境不含 funasr |
 | GRIP `climb-cli` | 岩点检测与线路几何 | 本地 Rust 引擎 |
+| ChalkGPT YOLO11s 权重（GRIP 仓库 `models/`）+ ultralytics | 视频岩点图的密集检测（可选，GPU） | 本机或 cuc.gpu 的 torch venv；没有时只用 GRIP 关键帧 |
 | [IndexTTS2](https://github.com/index-tts/index-tts) + 本地权重 | 固定音色口播 | 只读本地权重 |
 | ffmpeg / ffprobe、Node、HyperFrames | 媒体探测与渲染 | 启动器路径可配置 |
 | 剪映 Windows 桌面版 | 草稿宿主 | 安装后仍需人工拖查 |
@@ -111,7 +115,7 @@ flowchart LR
 git clone https://github.com/anjingcuc/climbing-video-skills.git
 cd climbing-video-skills
 
-# 校验权威源，安装全部 14 个技能到 ~/.agents/skills
+# 校验权威源，安装全部 15 个技能到 ~/.agents/skills
 python scripts/check_skills.py
 python scripts/install.py
 
@@ -125,7 +129,7 @@ python scripts/install.py --check --strict
 python scripts/finish_skill.py --skill <name>
 ```
 
-在带有 `tools/package_climbing_skills.py` 的运行工作区打包 14 个 `.skill`：
+在带有 `tools/package_climbing_skills.py` 的运行工作区打包 15 个 `.skill`：
 
 ```powershell
 python tools\package_climbing_skills.py --repo <仓库检出路径>
@@ -144,6 +148,7 @@ python tools\package_climbing_skills.py --repo <仓库检出路径>
 - **合集**：「把这些线路剪成带章节进度条的竖屏合集草稿。」
 - **封面**：「用这张照片做攀岩封面，并起草三平台文案。」
 - **姿态分析**：「把这条抱石视频做成骨架、重心转移和三点平衡分析成片。」
+- **视频岩点图**：「把这条视频的岩点做成岩点图，按线路沿线编号，可疑的点让视觉智能体复核。」
 - **字幕动效**：「按这份设计方案给教学视频做步骤角标和考点动效。」
 
 所有项目产物留在运行工作区的 `runs/<project-id>/`；最终交付与安装记录按项目目录契约落盘。
@@ -155,7 +160,7 @@ climbing-video-skills/
 ├── skills/
 │   ├── entries/                 # 6 个入口技能
 │   │   └── <name>/
-│   └── capabilities/            # 8 个能力技能
+│   └── capabilities/            # 9 个能力技能
 │       └── <name>/
 │           ├── SKILL.md
 │           ├── references/

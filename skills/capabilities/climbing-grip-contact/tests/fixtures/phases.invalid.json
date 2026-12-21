@@ -1,0 +1,22 @@
+{
+  "schema": "climbing_climb_phases_v1",
+  "media": {
+    "path": "assets/s03.mp4",
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "duration": 15.0,
+    "width": 2160,
+    "height": 3840,
+    "fps": 30.0
+  },
+  "intervals": [
+    {
+      "id": "climb",
+      "kind": "climbing",
+      "t0": 3.4,
+      "t1": 12.0,
+      "source": "reviewed-evidence-frames",
+      "evidence_frames": [],
+      "agent_review": {"status": "approved", "reviewer": "agent:test", "reviewed_at": "2026-12-20T00:00:00Z", "note": "没有证据帧，必须拒绝"}
+    }
+  ]
+}

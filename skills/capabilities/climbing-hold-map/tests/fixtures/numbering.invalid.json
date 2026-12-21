@@ -1,0 +1,244 @@
+{
+ "schema": "climbing_hold_numbering_v1",
+ "source": {
+  "holds": "holds.json",
+  "hold_map": "hold_map.json",
+  "reveal": "reveal.json"
+ },
+ "image_size": [
+  400,
+  800
+ ],
+ "selection": {
+  "by": "clusters",
+  "clusters": [
+   0
+  ],
+  "hold_ids": []
+ },
+ "route_hold_ids": [
+  1,
+  2,
+  3,
+  4,
+  5,
+  6,
+  7,
+  9,
+  10
+ ],
+ "params": {
+  "start_hold_ids": [
+   1,
+   2
+  ],
+  "tie": 0.06,
+  "alt_px": 120.0,
+  "hands_only": false
+ },
+ "axis": {
+  "from": [
+   220.0,
+   700.0
+  ],
+  "to": [
+   190.0,
+   100.0
+  ],
+  "points": [
+   [
+    220.0,
+    700.0
+   ],
+   [
+    240.0,
+    700.0
+   ],
+   [
+    234.9,
+    698.3
+   ],
+   [
+    230.0,
+    600.0
+   ],
+   [
+    300.0,
+    520.0
+   ],
+   [
+    293.0,
+    380.3
+   ],
+   [
+    260.0,
+    380.0
+   ],
+   [
+    186.2,
+    373.7
+   ],
+   [
+    180.0,
+    250.0
+   ],
+   [
+    190.0,
+    100.0
+   ]
+  ],
+  "length_px": 751.2,
+  "principal": [
+   -0.0499,
+   -0.9988
+  ]
+ },
+ "max_line_no": 7,
+ "entries": [
+  {
+   "hold_id": 1,
+   "line_no": 0,
+   "alt": "a",
+   "label": "1",
+   "s": 0.0338,
+   "lateral": -35.0,
+   "kind": "hand",
+   "contact_order": 2,
+   "t": 0.6,
+   "limbs": [
+    "rh"
+   ],
+   "x": 200,
+   "y": 700
+  },
+  {
+   "hold_id": 2,
+   "line_no": 1,
+   "alt": "b",
+   "label": "1",
+   "s": 0.0266,
+   "lateral": 0.0,
+   "kind": "both",
+   "contact_order": 1,
+   "t": 0.5,
+   "limbs": [
+    "lh",
+    "rf"
+   ],
+   "x": 240,
+   "y": 700
+  },
+  {
+   "hold_id": 3,
+   "line_no": 2,
+   "alt": "",
+   "label": "2",
+   "s": 0.1648,
+   "lateral": 0.0,
+   "kind": "foot",
+   "contact_order": 3,
+   "t": 2.0,
+   "limbs": [
+    "lf"
+   ],
+   "x": 230,
+   "y": 600
+  },
+  {
+   "hold_id": 4,
+   "line_no": 3,
+   "alt": "",
+   "label": "3",
+   "s": 0.3063,
+   "lateral": 0.0,
+   "kind": "hand",
+   "contact_order": 4,
+   "t": 3.0,
+   "limbs": [
+    "lh"
+   ],
+   "x": 300,
+   "y": 520
+  },
+  {
+   "hold_id": 6,
+   "line_no": 4,
+   "alt": "a",
+   "label": "4",
+   "s": 0.5364,
+   "lateral": 0.0,
+   "kind": "unknown",
+   "contact_order": null,
+   "t": null,
+   "limbs": [],
+   "x": 260,
+   "y": 380
+  },
+  {
+   "hold_id": 5,
+   "line_no": 4,
+   "alt": "b",
+   "label": "4",
+   "s": 0.4924,
+   "lateral": 7.0,
+   "kind": "hand",
+   "contact_order": 5,
+   "t": 4.0,
+   "limbs": [
+    "rh"
+   ],
+   "x": 300,
+   "y": 380
+  },
+  {
+   "hold_id": 10,
+   "line_no": 5,
+   "alt": "",
+   "label": "5",
+   "s": 0.635,
+   "lateral": -126.3,
+   "kind": "unknown",
+   "contact_order": null,
+   "t": null,
+   "limbs": [],
+   "x": 60,
+   "y": 380
+  },
+  {
+   "hold_id": 7,
+   "line_no": 6,
+   "alt": "",
+   "label": "6",
+   "s": 0.7999,
+   "lateral": 0.0,
+   "kind": "unknown",
+   "contact_order": null,
+   "t": null,
+   "limbs": [],
+   "x": 180,
+   "y": 250
+  },
+  {
+   "hold_id": 9,
+   "line_no": 7,
+   "alt": "",
+   "label": "7",
+   "s": 1.0,
+   "lateral": 0.0,
+   "kind": "hand",
+   "contact_order": 6,
+   "t": 5.0,
+   "limbs": [
+    "lh"
+   ],
+   "x": 190,
+   "y": 100
+  }
+ ],
+ "untouched_hold_ids": [
+  6,
+  7,
+  10
+ ],
+ "warnings": []
+}

@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:climbing-hold-map:motion",
+  "title": "motion",
+  "description": "One record of climbing_camera_motion_v1: the camera motion of a fixed-camera climbing video. A meta line comes first, then one frame record per sampled frame. Each frame record carries the 2x3 similarity transform M that maps display pixels of that frame onto the reference frame (the cleanest frame of the clip), so holds found on any sampled frame, and limbs tracked on any frame, can be expressed in one coordinate system. Consumed by climbing-grip-contact `contacts --motion` to move limb tips onto the holds' frame before contact is measured.",
+  "type": "object",
+  "properties": {
+    "schema": { "const": "climbing_camera_motion_v1" },
+    "kind": { "enum": [ "meta", "frame" ] }
+  },
+  "required": [ "schema", "kind" ],
+  "$defs": {
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "bbox": {
+      "description": "[x0, y0, x1, y1] in display px; x1 and y1 are exclusive",
+      "type": "array",
+      "prefixItems": [ { "type": "number" }, { "type": "number" }, { "type": "number" }, { "type": "number" } ],
+      "items": false, "minItems": 4, "maxItems": 4
+    },
+    "matrix": {
+      "description": "[[a, b, tx], [c, d, ty]]: x' = a*x + b*y + tx, y' = c*x + d*y + ty, display px of the reference frame",
+      "type": "array",
+      "prefixItems": [
+        { "type": "array", "prefixItems": [ { "type": "number" }, { "type": "number" }, { "type": "number" } ], "items": false, "minItems": 3, "maxItems": 3 },
+        { "type": "array", "prefixItems": [ { "type": "number" }, { "type": "number" }, { "type": "number" } ], "items": false, "minItems": 3, "maxItems": 3 }
+      ],
+      "items": false, "minItems": 2, "maxItems": 2
+    },
+    "camera": {
+      "description": "What the whole clip's motion adds up to",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "description": "static = at most 3 px of shift on every sampled frame; micro_shift = at most 40 px and zoom within 2%, which the transforms compensate; moving = more than that (a pan, a zoom or a handheld follow), which this skill refuses",
+          "enum": [ "static", "micro_shift", "moving" ]
+        },
+        "max_shift_px": { "description": "Median corner displacement of the most displaced sampled frame, display px", "type": "number", "minimum": 0 },
+        "zoom_range": {
+          "description": "[min, max] scale over the sampled frames; 1.0 is no zoom",
+          "type": "array", "prefixItems": [ { "type": "number" }, { "type": "number" } ],
+          "items": false, "minItems": 2, "maxItems": 2
+        }
+      },
+      "required": [ "kind", "max_shift_px", "zoom_range" ],
+      "additionalProperties": false
+    },
+    "meta": {
+      "type": "object",
+      "properties": {
+        "schema": { "const": "climbing_camera_motion_v1" },
+        "kind": { "const": "meta" },
+        "video": { "description": "The local byte copy the frames were decoded from", "type": "string", "minLength": 1 },
+        "video_sha256": { "$ref": "#/$defs/sha256" },
+        "width": { "description": "Display width in px", "type": "integer", "minimum": 1 },
+        "height": { "description": "Display height in px", "type": "integer", "minimum": 1 },
+        "fps": { "description": "Nominal frame rate", "type": "number", "exclusiveMinimum": 0 },
+        "n_frames": { "description": "Frame count of the video", "type": "integer", "minimum": 1 },
+        "reference": {
+          "description": "The frame every transform maps onto",
+          "type": "object",
+          "properties": {
+            "i": { "type": "integer", "minimum": 0 },
+            "t": { "type": "number", "minimum": 0 },
+            "path": { "type": "string", "minLength": 1 },
+            "sha256": { "$ref": "#/$defs/sha256" }
+          },
+          "required": [ "i", "t", "path", "sha256" ],
+          "additionalProperties": false
+        },
+        "model": { "description": "similarity = translation, rotation and uniform scale only (a tripod or a stand that was nudged)", "const": "similarity" },
+        "camera": { "$ref": "#/$defs/camera" },
+        "params": {
+          "description": "How the transforms were estimated",
+          "type": "object",
+          "properties": {
+            "method": { "description": "The estimator that produced the kept transforms", "enum": [ "ecc", "orb", "identity" ] },
+            "downscale": { "description": "Long edge of the raster the estimator worked on", "type": "integer", "minimum": 1 },
+            "static_px": { "type": "number", "minimum": 0 },
+            "micro_shift_px": { "type": "number", "minimum": 0 },
+            "zoom_tol": { "type": "number", "exclusiveMinimum": 0 }
+          },
+          "required": [ "method", "downscale", "static_px", "micro_shift_px", "zoom_tol" ],
+          "additionalProperties": false
+        }
+      },
+      "required": [ "schema", "kind", "video", "video_sha256", "width", "height", "fps", "n_frames", "reference", "model", "camera", "params" ],
+      "additionalProperties": false
+    },
+    "frame": {
+      "type": "object",
+      "properties": {
+        "schema": { "const": "climbing_camera_motion_v1" },
+        "kind": { "const": "frame" },
+        "i": { "description": "Video frame index", "type": "integer", "minimum": 0 },
+        "t": { "description": "i / fps, seconds", "type": "number", "minimum": 0 },
+        "path": { "description": "The decoded PNG of this frame", "type": "string", "minLength": 1 },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "role": {
+          "description": "reference = the frame the others map onto; keyframe = analysed by GRIP (masks and colours); dense = only detected by the fast detector (recall and visibility)",
+          "enum": [ "reference", "keyframe", "dense" ]
+        },
+        "ok": { "description": "False when no transform could be estimated (too little texture, a frame that could not be decoded); M, shift_px and zoom are then null and consumers fall back to the nearest ok frames", "type": "boolean" },
+        "M": { "description": "Frame pixels onto reference pixels; null iff ok is false", "oneOf": [ { "$ref": "#/$defs/matrix" }, { "type": "null" } ] },
+        "shift_px": { "description": "Median displacement of the four frame corners under M; null iff ok is false", "type": [ "number", "null" ], "minimum": 0 },
+        "zoom": { "description": "Scale factor of M; null iff ok is false", "type": [ "number", "null" ], "exclusiveMinimum": 0 },
+        "person_boxes": {
+          "description": "Every person box seen in this frame (display px of this frame), from the pose ledger or the person detector; what makes a wall region occluded",
+          "type": "array",
+          "items": { "$ref": "#/$defs/bbox" }
+        }
+      },
+      "required": [ "schema", "kind", "i", "t", "path", "sha256", "role", "ok", "M", "shift_px", "zoom", "person_boxes" ],
+      "additionalProperties": false,
+      "allOf": [
+        { "if": { "properties": { "ok": { "const": true } }, "required": [ "ok" ] },
+          "then": { "properties": { "M": { "$ref": "#/$defs/matrix" }, "shift_px": { "type": "number" }, "zoom": { "type": "number" } } } },
+        { "if": { "properties": { "ok": { "const": false } }, "required": [ "ok" ] },
+          "then": { "properties": { "M": { "type": "null" }, "shift_px": { "type": "null" }, "zoom": { "type": "null" } } } }
+      ]
+    }
+  },
+  "oneOf": [ { "$ref": "#/$defs/meta" }, { "$ref": "#/$defs/frame" } ]
+}

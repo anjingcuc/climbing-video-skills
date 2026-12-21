@@ -60,6 +60,12 @@
     "notes": {
       "type": "object",
       "description": "给人看的备注（修订记录等）；装配不读。"
+    },
+    "evidence": {
+      "type": "array",
+      "minItems": 1,
+      "description": "装配所消费的非媒体上游证据文件身份。审计与安装前按 path+sha256 复核当前字节，任一变化使旧计划失效。",
+      "items": {"$ref": "#/$defs/evidence"}
     }
   },
   "$defs": {
@@ -72,6 +78,17 @@
       "type": "string",
       "minLength": 1,
       "description": "文件路径。相对路径相对项目目录解析；装配时一律换成绝对路径交给剪映。"
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["route", "kind", "path", "sha256"],
+      "properties": {
+        "route": {"$ref": "#/$defs/id", "description": "消费这份证据的线路章 id。"},
+        "kind": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$", "description": "证据种类，如 reveal、holds、contacts、phases、contact_reviews、supplements、route_card、progress_badges、source_frame、numbering。"},
+        "path": {"$ref": "#/$defs/path"},
+        "sha256": {"$ref": "#/$defs/sha256"}
+      }
     },
     "sha256": {
       "type": "string",
