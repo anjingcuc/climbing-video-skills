@@ -14,7 +14,8 @@ from PIL import Image
 
 from support import (BLACK_HEX, make_project, read_json, run_cli, schema,
                      sha256_file, single_route_list, validate, write_badges, write_card,
-                     write_declaration, write_derived, write_json, write_overlay_plan, write_reveal)
+                     write_declaration, write_derived, write_json, write_overlay_plan, write_reveal,
+                     write_route_card_manifest)
 
 PLAN = "hud/annotations/overlay_plan.json"
 DECLARATION = "draft/annotations.aligned.json"
@@ -205,12 +206,24 @@ class AnnotationSegmentTests(AnnotationProject):
         """--cards：图卡仍是章首一段；annotations 一轨在进度条四层之下。"""
         write_card(self.root / "draft" / "cards" / "card_black-v3.png")
         write_card(self.root / "draft" / "cards" / "card_white-510c.png")
-        collection = self.annotated_list(card={"image": "draft/cards/card_black-v3.png"})
+        events = [(103, 8.0, 9.0)]
+        reveal_path = self.root / "holds" / "reveal.json"
+        write_reveal(reveal_path, events, media=self.derived["descriptor"])
+        write_route_card_manifest(self.root, events, self.derived["descriptor"], reveal_path)
+        collection = self.annotated_list(card={"image": "draft/cards/card_black-v3.png",
+                                                "manifest": "draft/cards/route_card.json"})
+        white_reveal = self.root / "holds" / "white" / "reveal.json"
+        white_media = read_json(self.project["identity_path"])[1]["media"]
+        write_reveal(white_reveal, events, media=white_media, project_root=self.root)
+        write_route_card_manifest(self.root, events, white_media, white_reveal,
+                                  image="draft/cards/card_white-510c.png",
+                                  manifest="draft/cards/route_card_white.json")
         collection["sources"].append({"id": "difficulty", "media": "assets/route-difficulty.mp4",
                                       "subs": "subs/difficulty"})
         collection["routes"].append({
             "id": "white-510c", "title": "白 5.10c", "color": "#F4F4F4",
-            "card": {"image": "draft/cards/card_white-510c.png"},
+            "card": {"image": "draft/cards/card_white-510c.png",
+                     "manifest": "draft/cards/route_card_white.json"},
             "cuts": [{"source": "difficulty", "in": 3.0, "out": 20.0}]})
         _, plan = self.build_ok(collection, "--cards")
         self.assertEqual([(segment["id"], segment["role"]) for segment in plan["segments"]][:3],

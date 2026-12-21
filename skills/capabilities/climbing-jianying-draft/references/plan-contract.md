@@ -28,7 +28,8 @@
 | `breaths` | 否 | 源片 id → 词级账本，供气口吸附，见第 5 节 |
 | `explain_subtitle_y` | 否 | 非读线讲解段字幕的纵向位置（像素偏移，y 向上），默认 88% 线；读线与源片同为 72% 线 |
 | `overlays` | 否 | 叠加图层，见第 6 节 |
-| `notes` | 否 | 给人看的备注（修订记录等）；装配不读 |
+| `notes` | 否 | 给人看的备注；合集降级原因在 `notes.degradations`；装配不读 |
+| `evidence` | 否 | 合集消费的非媒体证据身份：`route/kind/path/sha256`；审计与安装前复核当前字节 |
 
 plan 里没列出的字段一律不许有（schema `additionalProperties: false`）：写错字段名会在校验时被点名，而不是被悄悄忽略。
 
@@ -133,6 +134,7 @@ plan 里没列出的字段一律不许有（schema `additionalProperties: false`
 - `fit` 只能是 `mode=fill`，`anchor` 是两个数的源像素（schema 查形状；写入值由草稿审计复算）。
 - `explain_subtitle_y` 把字幕行留在画布内。
 - 媒体、字幕、词账本文件存在（`--skip-media` 跳过；给了草稿目录时再核对 sha256）。
+- `evidence[].route` 必须指向已声明章节；文件检查开启时逐项核对证据存在与当前 sha256。变化后不得继续用旧 plan 装配或安装，先重跑合集 build_plan。
 
 ## 8. 旧 plan 怎么转
 

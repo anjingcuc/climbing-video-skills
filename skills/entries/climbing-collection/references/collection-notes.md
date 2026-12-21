@@ -24,9 +24,9 @@
 | `collection_id`、`series` | 这期合集的 id 与系列名 | `route_id`、`series`；系列名还画在进度条下方，并作标题卡的标签 |
 | `sources[]` | 用到的每份源片：`id`、`media`（`assets/` 里本地副本的路径，或主片 Guard 派生主片的 `media.json`，见「派生主片」）、`subs`（它的字幕目录）；横屏源可加 `fit` | `kind=source` 的源，内嵌身份记录里的媒体描述（派生主片则内嵌它的 `media.json`）；`captions` 指向 `<subs>/cues.json`，`breaths` 指向 `<subs>/transcript.json`；`fit` 原样透传 |
 | `opening`（可选） | `hooks[]`（从某份源片截几句预告）、`title_card`（文案与停留秒数） | 钩子各成一段 `role=hook`；标题卡是一张静帧加一段 `role=title`。两者一起归「开场」这一章，排在线路之前 |
-| `routes[]` | 线路，按播放顺序：`id`、`title`、`short`、`color`、`cuts[]`，每条必有的 `card`（线路图卡）、`hud.progress`（接触进度牌）与 `hud.pills`（术语药丸）——链路失败降级的线路除外，可选的 `hud.annotations`（箭头 / 力量流动标注） | 每条一章；声明了 `card` 的线路章首先铺一段静帧 `card_<线路id>`，再每个保留区间成一段 `role=main`，段名是 `<线路id>_c01`、`_c02`……；声明了 `hud.progress` 的线路每个保留区间按接触窗切成子段 `<线路id>_c01_w01`、`_w02`……，只有 `hud.annotations` 的线路按标注窗切、用 `_a01`、`_a02`……，只有 `hud.pills` 的按药丸窗切、用 `_p01`、`_p02`……（几种并存时边界取并集，仍用 `_w` / `_a`） |
+| `routes[]` | 线路，按播放顺序：`id`、`title`、`short`、`color`、`cuts[]`，每条必有的 `card`（线路图卡）、`hud.progress`（接触进度牌）与 `hud.pills`（术语药丸）——链路失败降级的线路除外，可选的 `hud.annotations` 与逐条 `degradation.reason/note` | 每条一章；降级原因进 `notes.degradations` 与 stdout；声明了 `card` 的线路章首先铺静帧，再排主片；进度牌 / 标注 / 药丸仍按原规则切 `_w` / `_a` / `_p` 子段 |
 
-- **图卡、进度牌与药丸每条必出，只有标注可选**：schema 里 `card`、`hud.progress`、`hud.pills` 仍是可选字段，是为了让链路失败降级的线路能过清单——没写它们的线路必须是第 1 步记录过的降级（失败的那一步与原因在项目 `work/notes/`，交付时说明），不是「没点名就不做」。
+- **图卡、进度牌与药丸每条必出，只有标注可选**：schema 里 `card`、`hud.progress`、`hud.pills` 仍是可选字段，是为了让链路失败降级的线路能过清单——没写它们的线路必须写 `degradation`，保留主片与字幕，原因随 plan 交付，不是「没点名就不做」。无 HUD 的旧兼容测试仍保持原字节；新合集不得借兼容分支省略证据链。
 - **几份源片各一个字幕目录**：一个项目里有几份源片，就让 climbing-transcribe 把每份的产物写进 `subs/<源片id>/`（`run.py --outdir`），清单的 `subs` 指到那里。
 - **一条线路可以跨几份源片**：`cuts` 的每一段各写自己的 `source`。
 - **`out: null` 表示用到源尾**：之后不能再有同一份源片的保留区间。
@@ -40,10 +40,10 @@
 
 每条线路攀爬前铺的一张全画布静帧（岩点按首次有效接触编号），由读线能力 climbing-explain-render 的 `readline_still.py route-card` 产出（`route_card_<sha8>.png` 与 `route_card.json`，写在它的 `--out-dir` 下，如 `<项目>/cards/route/`）；调用时传 `--reserved-top 110` 与同一份 reveal v2。合集入口只声明、核对与引用，legacy v1 不出新图卡。
 
-- 清单里写 `routes[].card`：`image` 是那张 PNG 的路径（相对路径相对项目目录），`duration` 是停留秒数，不写 1.5、最短 0.4；与 `hud.progress` 同用时 `manifest` 必填并指向 `route_card.json`，不再只吃孤立 PNG。没有 `card` 的线路不放图卡，出的 plan 与没有这个字段时一字不差——只有第 1 步链路失败而降级的线路才不写它。
+- 清单里写 `routes[].card`：`image` 是那张 PNG 的路径，`manifest` 始终必填并指向 `route_card.json`，不再只吃孤立 PNG；`duration` 不写 1.5、最短 0.4。只有链路失败并写 `degradation` 的线路才不写 `card`。
 - 图卡必须正好是 1080×1920 的 PNG：`build_plan.py` 先查，文件不存在、读不了、尺寸或格式不对都逐条报出（退出码 2），什么都不写；合格的把 `{path, sha256, width, height}` 写进计划的静帧源，之后图卡变了 sha256 就对不上，审计会拦。
 - 岩点外接框或序号牌落进顶部保留区（图卡清单的 `holds_in_reserved`，stderr 另有一行警告）由读线能力**只报告、不拒绝**：图卡照出，合集据此决定要不要调自己的 HUD（进度条与章节牌带是合集的，钳位只管序号牌）。
-- **三方同批**：`build_plan.py` 核对图卡清单与进度牌的 reveal、holds、空墙帧和媒体身份，以及图卡事件与 reveal 的 `order/hold_id/phase_id/contact_source/hold_source/geometry_type`；center 还按 reveal 的 `image_size → 1080` 缩放核对两份清单的 `center/center_radius/center_radius_source`。进度牌记录的 reveal sha256 还必须等于当前文件。集合、顺序、来源、几何或任一身份变化都判旧图卡/进度牌失效，用同一份 v2 重出，不回退 v1。
+- **同批与草稿闭环**：图卡即使没有进度牌也打开其 reveal，拒绝 legacy，并核对当前媒体、holds/contacts/phases、可选 contact_reviews/supplements、空墙帧和 numbering。图卡与进度牌同用时再核对三方 reveal/holds/媒体/空墙帧/编号身份及 `order/hold_id/phase_id/contact_source/hold_source/geometry_type`；普通 bbox/牌位置与 center/半径都按 reveal 的画布缩放复核。plan 把上述非媒体身份写进 `evidence`，audit_draft 与安装前复核当前字节；任一变化都重出，不回退 v1。
 - 进 plan 后是这条线路章的第一段：静帧源 `card_<线路id>`（`kind=still`）加一段 `role=card`（`in 0`、`out` 停留秒数），静音、靠恒等变换落位。章的计划时长把这段也算进去，进度条上这条线路的段随之变宽——加了图卡要重出 `--cards`。
 
 ## 派生主片
@@ -61,7 +61,7 @@
 正片上标在「最新首次接触的岩点」旁的编号牌（编号与线路图卡同一套），由读线能力 climbing-explain-render 的 `readline_still.py progress-badges` 产出图层集（与图卡一样传 `--reserved-top 110`）：每个 reveal 事件一张 1080×1920 全透明 PNG（只有序号牌处不透明）加一份 `progress_badges.json`（`climbing_progress_badges_v1`）。合集入口只声明、核对与铺设；牌的样式、位置与顶部保留区钳位都在读线能力那边（它的 references/readline-still.md）。
 
 - **清单里写 `routes[].hud.progress`**：`reveal` 是 climbing-grip-contact 的 `reveal.json`（`climbing_reveal_v2`）的项目内路径，`badges` 是图层集 `progress_badges.json` 的项目内路径，两者都要给；legacy v1 明确拒绝。没有 `hud` 的线路不铺牌、保留区间不切子段，出的 plan 与没有这个字段时一字不差——只有链路失败而降级的线路才这样。
-- **先核对再铺**：`build_plan.py` 按两份产物各自的生产者契约查形状（只读兄弟技能的 `contracts/`，不 import），再核对图层集的 `events` 与 reveal 一一对应、同序（`order/hold_id/phase_id/contact_source/hold_source/geometry_type/t/t_end` 相同；center 的画布中心、半径与来源也一致）、reveal 当前文件 sha256 与 holds 身份；图层集的 `media` 与 reveal 内嵌媒体及这条线路某一刀所在源片一致、reveal 的 `image_size` 也一致（同一尺寸的源有几份时再按 sha256 认）；每张牌存在、是全画布 1080×1920 的 PNG、与图层集记录的 sha256 一致。文件缺失、读不了退出码 2；对不上退出码 1，都逐条列出、不写 plan。契约目录按顺序找仓库的 `skills/capabilities/`、安装副本里的兄弟技能、环境变量 `CLIMBING_SKILLS_ROOT`（只作兜底）。
+- **先核对再铺**：`build_plan.py` 按两份产物各自的生产者契约查形状（只读兄弟技能的 `contracts/`，不 import），再核对图层集的 `events` 与 reveal 一一对应、同序（`order/hold_id/phase_id/contact_source/hold_source/geometry_type/t/t_end` 相同；画布几何也一致）、reveal 当前文件及全部输入哈希；图层集媒体与 reveal 及线路源片一致，**唯一同尺寸源也必须 SHA 相同**；每张牌是全画布 PNG 且哈希相符。文件缺失、读不了退出码 2；对不上退出码 1，都不写 plan。契约目录按仓库、安装副本、`CLIMBING_SKILLS_ROOT` 兜底查找。
 - **子段**：这条线路在攀爬源（图层集 `media` 所指的那份源）上的每一刀，按牌的显示窗边界（源片秒，裁到刀内）切成子段 `<线路id>_c<刀序号>_w<子段序号>`，每段不短于 0.4 s（装配器的 12 帧）。图卡（若有）仍是章首一段，线路章不拆——进度条的分宽与关键帧照旧按线路章。别的源上的刀原样一段（也叫 `_w01`）；用到源尾的刀，末段的 `out` 仍是 `null`。
 - **显示窗与最短子段**：每枚牌的窗是它的首次接触时刻到下一个事件的首次接触时刻 `[t_i, t_{i+1})`，最后一枚到源尾；窗外（保留区间之前）没有牌，窗盖住刀的入点时从入点铺起。自己的窗不足 0.4 s 的牌不显示（两个新岩点不到 0.4 s 就先后碰到，含同一帧触碰的零长窗），它的窗并入前一段——前一张牌延到下一个显示的事件；开头几枚都太短时，入点到第一枚够长的牌都没有牌。裁到刀内之后还可能剩不足 0.4 s 的零头：在刀尾并入前一段（前一张牌铺到出点，这一刀不显示那枚牌）；在刀头并入后一段（后一张牌从入点铺起，最多早显示不到 0.4 s）。stdout 的 `progress:` 行记下每一处不显示的牌。
 - **铺法**：一轨叠加图层 `progress-badges`，片段 `badge_<时间线段 id>` 按 `segment` 绑定子段（成片上与那段 footage 逐帧同宽），图就是图层集里那张 PNG（`path`、`sha256`、`width`、`height` 原样）；没有牌的子段没有片段，一枚牌都没有时不出这一轨。钩子不切子段、不铺牌。加 `--cards` 时这一轨在最底下，进度条与章节牌压在它上面。

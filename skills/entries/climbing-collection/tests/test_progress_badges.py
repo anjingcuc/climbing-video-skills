@@ -217,11 +217,18 @@ class ProgressProject(unittest.TestCase):
         """加上第二条线路白 5.10c（difficulty，带图卡、没有进度牌）：加 --cards 要有两条线路，
         bar-cum 才有片段（只有一条时过不了 minItems，既有缺陷，不在本票）。"""
         write_card(self.root / "draft" / "cards" / "card_white-510c.png")
+        white_reveal = self.root / "holds" / "white" / "reveal.json"
+        media = read_json(self.project["identity_path"])[1]["media"]
+        write_reveal(white_reveal, [(5, 4.0, 5.0)], media=media, project_root=self.root)
+        write_route_card_manifest(self.root, [(5, 4.0, 5.0)], media, white_reveal,
+                                  image="draft/cards/card_white-510c.png",
+                                  manifest="draft/cards/route_card_white.json")
         collection["sources"].append({"id": "difficulty", "media": "assets/route-difficulty.mp4",
                                       "subs": "subs/difficulty"})
         collection["routes"].append({
             "id": "white-510c", "title": "白 5.10c", "color": "#F4F4F4",
-            "card": {"image": "draft/cards/card_white-510c.png"},
+            "card": {"image": "draft/cards/card_white-510c.png",
+                     "manifest": "draft/cards/route_card_white.json"},
             "cuts": [{"source": "difficulty", "in": 3.0, "out": 20.0}]})
         return collection
 
@@ -335,6 +342,26 @@ class ProgressProductTests(ProgressProject):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("progress_badges 与 reveal 对不上", result.stdout)
 
+    def test_card_and_badges_canvas_geometry_cannot_be_tampered_independently(self):
+        """不只 center：普通画布 bbox 与牌位置也必须从同一 reveal 几何推出。"""
+        image, manifest = "draft/cards/card_black-v3.png", "draft/cards/route_card.json"
+        card = write_route_card_manifest(self.root, self.EVENTS, self.media, self.root / self.REVEAL)
+        collection = self.hud_list(card={"image": image, "manifest": manifest})
+        self.build_ok(collection)
+
+        card["events"][0]["bbox"][0] += 1
+        write_json(self.root / manifest, card)
+        result = self.build(collection)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("画布几何", result.stdout)
+
+        card = write_route_card_manifest(self.root, self.EVENTS, self.media, self.root / self.REVEAL)
+        self.badges["events"][0]["badge"][0] += 1
+        self.rewrite_badges()
+        result = self.build(collection)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("画布几何", result.stdout)
+
     def test_center_geometry_and_radius_must_match_across_reveal_card_and_badges(self):
         image, manifest = "draft/cards/card_black-v3.png", "draft/cards/route_card.json"
         for document in (self.reveal, self.badges):
@@ -380,6 +407,108 @@ class ProgressProductTests(ProgressProject):
         self.assertIn("图卡", result.stdout)
         self.assertIn("失效", result.stdout)
 
+    def test_a_current_phase_change_invalidates_the_old_reveal_and_still_products(self):
+        """reveal、图卡与进度牌彼此一致也不够：当前 phases 变了就必须重算整条证据链。"""
+        image, manifest = "draft/cards/card_black-v3.png", "draft/cards/route_card.json"
+        write_route_card_manifest(self.root, self.EVENTS, self.media, self.root / self.REVEAL)
+        collection = self.hud_list(card={"image": image, "manifest": manifest})
+        self.build_ok(collection)
+        before = self.project["plan_path"].read_bytes()
+        phases_path = self.root / "holds" / "phases.json"
+        phases = read_json(phases_path)
+        phases["intervals"][0]["agent_review"]["note"] = "阶段复核已变化"
+        write_json(phases_path, phases)
+
+        result = self.build(collection)
+
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("phases", result.stdout)
+        self.assertIn("当前", result.stdout)
+        self.assertIn("旧 reveal 已失效", result.stdout)
+        self.assertEqual(self.project["plan_path"].read_bytes(), before)
+
+    def test_every_declared_reveal_input_hash_is_checked(self):
+        """holds、contacts、phases 与两种可选复核任一当前字节变化，旧同批产物都失效。"""
+        reviews = write_json(self.root / "holds" / "contact_reviews.json", {"review": "initial"})
+        supplements = write_json(self.root / "holds" / "supplement_apply.json", {"report": "initial"})
+        self.reveal["source"].update(contact_reviews=str(reviews), supplements=str(supplements))
+        self.reveal["identity"].update(contact_reviews_sha256=sha256_file(reviews),
+                                       supplements_sha256=sha256_file(supplements))
+        write_json(self.root / self.REVEAL, self.reveal)
+        paths = {key: self.root / "holds" / name for key, name in (
+            ("holds", "holds.json"), ("contacts", "contacts.jsonl"), ("phases", "phases.json"),
+            ("contact_reviews", "contact_reviews.json"), ("supplements", "supplement_apply.json"))}
+        original = {key: path.read_bytes() for key, path in paths.items()}
+        for key, path in paths.items():
+            with self.subTest(input=key):
+                path.write_bytes(original[key] + b"\nchanged")
+                result = self.build(self.hud_list())
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn("identity.%s_sha256" % key, result.stdout)
+                self.assertIn("旧 reveal 已失效", result.stdout)
+                self.assertFalse(self.project["plan_path"].exists())
+                path.write_bytes(original[key])
+
+    def test_the_plan_carries_every_current_reveal_and_still_input_identity(self):
+        """合集把已核对的身份交给后续草稿审计，不让旧 plan 在 build_plan 之后失去证据链。"""
+        reviews = write_json(self.root / "holds" / "contact_reviews.json", {"review": "approved"})
+        supplements = write_json(self.root / "holds" / "supplement_apply.json", {"report": "approved"})
+        self.reveal["source"].update(contact_reviews=str(reviews), supplements=str(supplements))
+        self.reveal["identity"].update(contact_reviews_sha256=sha256_file(reviews),
+                                       supplements_sha256=sha256_file(supplements))
+        write_json(self.root / self.REVEAL, self.reveal)
+        self.badges = write_badges(self.root, self.EVENTS, self.media)
+        manifest = "draft/cards/route_card.json"
+        write_route_card_manifest(self.root, self.EVENTS, self.media, self.root / self.REVEAL)
+
+        _, plan = self.build_ok(self.hud_list(card={
+            "image": "draft/cards/card_black-v3.png", "manifest": manifest}))
+
+        evidence = {(item["route"], item["kind"]): item for item in plan["evidence"]}
+        kinds = {kind for route, kind in evidence if route == "black-v3"}
+        self.assertEqual(kinds, {"reveal", "holds", "contacts", "phases", "contact_reviews", "supplements",
+                                 "route_card", "progress_badges", "source_frame"})
+        for item in evidence.values():
+            with self.subTest(kind=item["kind"]):
+                self.assertTrue(Path(item["path"]).is_absolute())
+                self.assertEqual(sha256_file(item["path"]), item["sha256"])
+
+    def test_the_current_empty_wall_frame_must_match_holds_and_both_still_manifests(self):
+        """空墙帧当前字节改变时，不能只凭图卡与进度牌仍彼此一致就继续出计划。"""
+        image, manifest = "draft/cards/card_black-v3.png", "draft/cards/route_card.json"
+        write_route_card_manifest(self.root, self.EVENTS, self.media, self.root / self.REVEAL)
+        collection = self.hud_list(card={"image": image, "manifest": manifest})
+        self.build_ok(collection)
+        frame_path = self.root / "work" / "frames" / "frame.png"
+        frame_path.write_bytes(frame_path.read_bytes() + b"changed")
+
+        result = self.build(collection)
+
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("空墙帧", result.stdout)
+        self.assertIn("旧图卡或进度牌已失效", result.stdout)
+
+    def test_the_current_numbering_file_and_both_manifest_records_must_match(self):
+        """使用沿线编号时，numbering.json 也是同批证据，不能在静帧出完后原地换掉。"""
+        image, manifest = "draft/cards/card_black-v3.png", "draft/cards/route_card.json"
+        card = write_route_card_manifest(self.root, self.EVENTS, self.media, self.root / self.REVEAL)
+        numbering_path = write_json(self.root / "holds" / "numbering.json", {"version": 1})
+        numbering = {"path": str(numbering_path), "sha256": sha256_file(numbering_path), "label": "contact"}
+        card["numbering"] = dict(numbering)
+        write_json(self.root / manifest, card)
+        self.badges["numbering"] = dict(numbering)
+        self.rewrite_badges()
+        collection = self.hud_list(card={"image": image, "manifest": manifest})
+        _, plan = self.build_ok(collection)
+        self.assertIn("numbering", {item["kind"] for item in plan["evidence"]})
+
+        write_json(numbering_path, {"version": 2})
+        result = self.build(collection)
+
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("numbering", result.stdout)
+        self.assertIn("旧图卡或进度牌已失效", result.stdout)
+
     def test_badges_media_must_match_the_route_source_size(self):
         self.badges = write_badges(self.root, self.EVENTS, dict(self.media, width=1080, height=1920))
         self.assert_refused("routes[0] (black-v3).hud.progress: progress_badges 的 media 是 1080×1920",
@@ -390,6 +519,22 @@ class ProgressProductTests(ProgressProject):
         self.badges["reveal"]["sha256"] = sha256_file(self.root / self.REVEAL)
         self.rewrite_badges()
         self.assert_refused("reveal 的 image_size 是 3840×2160", "2160×3840")
+
+    def test_the_only_same_size_source_must_still_match_the_media_sha256(self):
+        """只有一份同尺寸源也不能绕过媒体身份：旧 reveal/进度牌不得继续出 plan。"""
+        stale = dict(self.media, sha256="f" * 64)
+        self.reveal["media"] = stale
+        self.reveal["identity"]["media_sha256"] = stale["sha256"]
+        write_json(self.root / self.REVEAL, self.reveal)
+        self.badges = write_badges(self.root, self.EVENTS, stale)
+
+        result = self.build(self.hud_list())
+
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("唯一", result.stdout)
+        self.assertIn("sha256", result.stdout)
+        self.assertIn("boulder", result.stdout)
+        self.assertFalse(self.project["plan_path"].exists())
 
     def test_badge_images_must_be_full_canvas_pngs_matching_their_record(self):
         recorded = self.badges["events"][0]["image"]
@@ -446,6 +591,28 @@ class ProgressProductTests(ProgressProject):
 
 
 class ProgressSegmentTests(ProgressProject):
+
+    def test_one_route_degrades_with_a_reason_while_the_other_route_still_assembles(self):
+        """证据不足只显式降级本条；健康线路的图卡、进度牌、字幕与章节进度条继续进可审阅草稿计划。"""
+        collection = self.add_white_route(self.hud_list())
+        white = collection["routes"][1]
+        white.pop("card")
+        white["degradation"] = {"reason": "reference_review_required",
+                                "note": "唯一参考攀爬遍尚未批准；不使用全片 contacts 或旧 reveal"}
+
+        result, plan = self.build_ok(collection, "--cards")
+
+        self.assertEqual([chapter["id"] for chapter in plan["chapters"]], ["black-v3", "white-510c"])
+        self.assertIsNotNone(self.badge_clips(plan))
+        self.assertEqual(self.segments(plan)[-1],
+                         ("white-510c_c01", "difficulty", 3.0, 20.0, "main"))
+        self.assertEqual(plan["notes"]["degradations"], {"white-510c": white["degradation"]})
+        self.assertIn("degraded: routes[1] (white-510c) reference_review_required", result.stdout)
+        self.assertIn("不使用全片 contacts 或旧 reveal", result.stdout)
+        self.assertEqual([caption["src"] for caption in plan["captions"]], ["boulder", "difficulty"])
+        names = [overlay["name"] for overlay in plan["overlays"]]
+        self.assertEqual(names, ["progress-badges", "bar-base", "bar-cum", "bar-fill", "bar-chip"])
+
     """声明了 hud.progress 的线路：保留区间按进度牌的显示窗切成不短于 0.4 s 的子段，每枚牌铺在自己的子段上。"""
 
     def test_the_cut_is_split_at_the_badge_windows_and_each_badge_binds_its_sub_segment(self):
