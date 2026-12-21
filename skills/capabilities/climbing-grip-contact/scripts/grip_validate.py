@@ -326,6 +326,7 @@ def validate_reveal(doc, holds_doc=None, meta=None, frames=None, phases_doc=None
     if meta is not None and frames is not None:
         eligible = grip_reveal.qualified_frames(frames, intervals) if intervals is not None else frames
         eligible = grip_reveal.in_window(eligible, window)   # the same optional bound used by generation
+        eligible = grip_reveal.remap_reviewed_contacts(eligible, supplements_doc)
         hits = grip_reveal.contact_hits(eligible, unique_frames=intervals is not None, excluded=excluded)
         min_frames = doc["params"]["min_frames"]
         automatic = {hid: grip_reveal.automatic_confirmation(hit, min_frames) for hid, hit in hits.items()} \

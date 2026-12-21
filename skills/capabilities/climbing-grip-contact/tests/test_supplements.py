@@ -538,6 +538,62 @@ class SupplementCandidates(unittest.TestCase):
                          "--phases", phases, "--supplements", report_path)
         self.assertEqual(code, 0, text)
 
+    def test_short_contact_remapped_to_an_existing_hold_needs_review_on_the_new_id(self):
+        _, contacts, phases, evidence = self.inputs([{"lh": (110, 110, 0.0)}] * 3)
+        candidates_path = self.tmp / "candidates.json"
+        code, text = cli("supplements", "candidates", self.holds, self.tmp / "biomech.json", contacts,
+                         "--phases", phases, "--evidence", evidence, "-o", candidates_path)
+        self.assertEqual(code, 0, text)
+        candidate_doc = json.loads(candidates_path.read_text(encoding="utf-8"))
+        candidate = next(c for c in candidate_doc["candidates"] if c["kind"] == "route_contact")
+        self.assertEqual(candidate["matched_hold_id"], 1)
+        reviews = self.write("reviews.json", {
+            "schema": "climbing_supplement_reviews_v1", "media": candidate_doc["media"],
+            "identity": {"candidates_sha256": hashlib.sha256(candidates_path.read_bytes()).hexdigest()},
+            "reviews": [{"candidate_id": candidate["candidate_id"], "route": "in", "hold_id": 2,
+                         "center": None, "bbox": None, "evidence_frames": candidate["evidence_frames"],
+                         "agent_review": {"status": "approved", "reviewer": "agent:test",
+                                          "reviewed_at": "2026-12-20T00:00:00Z",
+                                          "note": "the visible contact is existing hold 2, not neighbour 1"}}],
+        })
+        out_holds, report_path = self.tmp / "reviewed_holds.json", self.tmp / "supplement_apply.json"
+        code, text = cli("supplements", "apply", candidates_path, "--reviews", reviews,
+                         "--out-holds", out_holds, "-o", report_path)
+        self.assertEqual(code, 0, text)
+
+        initial_path = self.tmp / "initial_reveal.json"
+        code, text = cli("reveal", out_holds, contacts, "-o", initial_path, "--phases", phases,
+                         "--color", "red", "--supplements", report_path)
+        self.assertEqual(code, 0, text)
+        initial = json.loads(initial_path.read_text(encoding="utf-8"))
+        short = next(c for c in initial["contact_review_candidates"] if c["hold_id"] == 2)
+        self.assertEqual(short["frame_indices"], [0, 1, 2])
+        self.assertEqual(initial["reveal_hold_ids"], [])
+        contact_reviews = self.write("contact_reviews.json", {
+            "schema": "climbing_contact_reviews_v1", "media": candidate_doc["media"],
+            "identity": {"contacts_sha256": hashlib.sha256(contacts.read_bytes()).hexdigest(),
+                         "phases_sha256": hashlib.sha256(phases.read_bytes()).hexdigest()},
+            "reviews": [{"candidate_id": short["candidate_id"],
+                         "evidence_frames": [{key: frame[key] for key in ("i", "t", "path", "sha256")}
+                                             for frame in candidate["evidence_frames"]],
+                         "agent_review": {"status": "approved", "reviewer": "agent:test",
+                                          "reviewed_at": "2026-12-20T00:00:00Z",
+                                          "note": "three visible frames confirm the short contact on hold 2"}}],
+        })
+        reveal_path = self.tmp / "reveal.json"
+        code, text = cli("reveal", out_holds, contacts, "-o", reveal_path, "--phases", phases,
+                         "--color", "red", "--supplements", report_path, "--contact-reviews", contact_reviews)
+        self.assertEqual(code, 0, text)
+        reveal = json.loads(reveal_path.read_text(encoding="utf-8"))
+        self.assertEqual(reveal["reveal_hold_ids"], [2])
+        self.assertEqual([(e["hold_id"], e["t"], e["confirmed_t"], e["contact_source"], e["hold_source"],
+                           e["confirmation"]) for e in reveal["events"]],
+                         [(2, 0.0, 0.2, "agent_review", "grip",
+                           {"method": "agent_review", "candidate_id": short["candidate_id"]})])
+        code, text = cli("check", "reveal", reveal_path, "--holds", out_holds, "--contacts", contacts,
+                         "--phases", phases, "--supplements", report_path, "--contact-reviews", contact_reviews)
+        self.assertEqual(code, 0, text)
+
 
 if __name__ == "__main__":
     unittest.main()

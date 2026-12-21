@@ -219,6 +219,28 @@ class PhaseCandidates(unittest.TestCase):
                              for item in candidates["intervals"]))
         self.assertIn("dyno", climbing[0]["evidence_frames"][1]["cues"])
 
+    def test_flag_gap_without_observed_departure_does_not_create_another_attempt(self):
+        loaded = {"lh": (110, 110, 0.0, 1)}
+        spec = [None] * 5 + [(loaded, True)] * 5 + [(loaded, False)] * 15 + \
+               [(loaded, True)] * 5 + [None] * 10
+        holds, contacts = write_climb(self.tmp, spec=spec, **COLOURED)
+        biomech = self.tmp / "biomech.json"
+        bio = json.loads(biomech.read_text(encoding="utf-8"))
+        for frame in bio["frames"]:
+            frame["com"] = [200.0, 300.0 - frame["i"]]
+        biomech.write_text(json.dumps(bio), encoding="utf-8")
+        evidence = self.evidence([
+            evidence_frame(0.0, "readline"), evidence_frame(0.6), evidence_frame(1.8),
+            evidence_frame(3.0), evidence_frame(3.5, "terminal_descent"),
+            evidence_frame(3.7, "landing"),
+        ])
+
+        code, text, candidates = self.phases(biomech, contacts, evidence)
+        self.assertEqual(code, 0, text)
+        climbing = [item for item in candidates["intervals"] if item["kind"] == "climbing"]
+        self.assertEqual([(item["id"], item["t0"], item["t1"]) for item in climbing],
+                         [("climb_001", 0.5, 3.0)])
+
     def test_unknown_or_missing_evidence_degrades_without_fabricating_a_reference(self):
         holds, contacts = write_climb(self.tmp, spec=[None] * 40, **COLOURED)
         biomech = self.tmp / "biomech.json"

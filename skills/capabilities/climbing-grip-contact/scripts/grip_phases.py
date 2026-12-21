@@ -100,23 +100,19 @@ def seed_frames(biomech, contacts, evidence_frames):
 
 
 def climbing_spans(biomech, contacts, evidence_frames):
-    """Join short/continuous-climbing gaps, never across observed off-wall/terminal cues."""
+    """A flag gap alone is not a new attempt; observed off-wall/terminal cues are."""
     seeds, blocked = seed_frames(biomech, contacts, evidence_frames)
     if not seeds:
         return []
     fps = float(biomech["fps"])
     step = 1.0 / fps
-    max_gap = float((biomech.get("params") or {}).get("max_gap_s", 0.5))
     frames = biomech["frames"]
     groups = [[seeds[0]]]
     for i in seeds[1:]:
         previous = groups[-1][-1]
         t0, t1 = frames[previous]["t"], frames[i]["t"]
         crossed = any(t0 - 1e-6 < t <= t1 + 1e-6 for t in blocked)
-        continuous = all(frames[j].get("climbing") is True for j in range(previous + 1, i))
-        dynamic = any(t0 - 1e-6 < frame["t"] <= t1 + 1e-6
-                      for frame in has_cue(evidence_frames, "dyno"))
-        if not crossed and ((t1 - t0) <= max_gap + step + 1e-6 or continuous or dynamic):
+        if not crossed:
             groups[-1].append(i)
         else:
             groups.append([i])
