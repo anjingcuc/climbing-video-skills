@@ -16,7 +16,7 @@ python scripts/readline.py \
 
 - `holds` 与 `reveal` 是 climbing-grip-contact 的当前线路产物；读线视频兼容 v1/v2，静帧只收 v2。`media` 是 climbing-media-prep 的六字段媒体描述。脚本按生产者 schema 校验，不 import 这些技能，也不改写 holds / reveal / contacts。
 - `--events` 是本技能的 `climbing_readline_events_v1`。每条实测事件包含 `hold_id/contact_order/display_t/x/y/source/evidence`；`contact_order` 复制对应 reveal 事件的 `order`，`display_t` 只描述展示时刻，`source/evidence` 记录观测来源与帧号或清单一类可追溯引用。事件按 `display_t` 不减排列，岩点不能重复，`contact_order` 必须与 reveal 一致。
-- 接受 `climbing_reveal_v2` 时，在解码前核对内嵌媒体与 `--media` 完全一致、当前媒体/holds/contacts/phases SHA 与 reveal identity 一致，并核已声明 contact_reviews/supplements 的当前字节及其媒体/上游身份。`phase_scope/reference` 必须与当前 phases 快照一致；每个事件的 `geometry_type/x/y/bbox` 与当前 holds 一致，center 的 `center_radius/center_radius_source` 也逐项一致。同尺寸不同媒体、旧上游、缺输入或事件几何篡改都退出 2，不留 MP4/meta/audit；这些检查与静帧共用本技能内的几何门，不 import 其它技能脚本。legacy v1 只保留旧读线兼容，不用于新合集图卡。
+- v2 在解码前核媒体/holds/contacts/phases 及已声明 reviews/supplements 的当前 SHA、媒体与上游身份，并核 `phase_scope/reference`；逐事件核 `geometry_type/x/y/bbox` 和 center 半径/来源。同尺寸不同媒体、旧上游或几何篡改均退出 2、不留产物。静帧与视频共用本技能几何门；v1 仅保留旧读线兼容。
 - 省略 `--events` 保留旧输入兼容：沿用历史 reveal 展示时序与 `legacy_reveal` source/evidence，但 `mode=numbered` 且不画激光，不再把接触时刻伪装成激光事件。新读线应显式传事件契约；空 `events` 表示零可用激光事件，使用 `contact_order` 来源并记录 `no_usable_laser_events`，与省略参数不同。
 - `--media` 的文件由智能体从 `assets/identity.json` 所选中记录的 `media` 原样提取。读线渲染后，再由 climbing-media-prep `probe` 生成 `work/readline.media.json`，供难度讲解清单引用。
 - `--start/--end` 是源片本地秒。完整 reveal 的集合、编号与接触事实在整条源片上校验；只有展示 `display_t` 必须落在渲染窗内，后续首次接触不再迫使读线多渲染 127 秒。numbered 回退只使用窗内首次接触，窗内没有接触时必须显式失败或提供实测展示事件；缺漏只统计本窗口 reveal。`--width` 是正偶数，高度按显示比例取偶数。输出只含这一段，不是整部成片。
@@ -47,4 +47,4 @@ frames/fps 重新解码实测，duration_s 不用容器时长代替。难度清�
 
 ## 静态编号产物
 
-线路图卡与接触进度牌图层集由 `scripts/readline_still.py` 产出，与本段共用 `grey_lut`、`hold_asset`、`restore_colour`、`highlight` 与 `draw_badge`，牌上默认写 reveal 的 `order`；只有同时传 `--numbering` 与显式 `--label line` 时才写沿线编号显示标签，事件 order 不变。输入门、两个契约与失败规则读 [readline-still.md](readline-still.md)。
+线路图卡与接触进度牌由 `readline_still.py` 产出，与本段共用渲染和序号牌。默认写 reveal `order`；显式 `--label line` 只把 numbering 的 `line_no` 当显示标签，不改 order。输入门与失败规则读 [readline-still.md](readline-still.md)。
