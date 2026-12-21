@@ -1,6 +1,6 @@
 # 已复核真实攀爬段驱动 reveal v2
 
-**状态：初稿（#43 最小闭环；#44 多遍候选与参考遍；#45 有效接触确认；#46 补点与归属复核）。**
+**状态：初稿（#43 最小闭环；#44 多遍候选与参考遍；#45 有效接触确认；#46 补点与归属复核；#47 几何分级显示）。**
 
 全片 contacts 同时记录读线、真实攀爬、终端下降与离墙证据。旧 reveal 直接累计全片 `on`，使读线遮挡和终端下降接触进入线路图卡与接触进度牌。若只在渲染器里删牌，图卡、HUD 与后续复核仍会各说一套。
 
@@ -20,10 +20,11 @@
 - **#46 候选不改三态**：参考遍内稳定无匹配腕踝、contour/motion/pass-through 可疑接触、支撑锁存到可疑邻点及普通匹配run都进入带逐帧证据的队列；keypoint/no-pose unknown 不升级，终端下降不产候选。
 - **正式补点仍由 GRIP 完成**：approved `route=in` 的新点必须有独立确认 center+bbox，经 `edit --add` 得到唯一可用像素轮廓和稳定 id；复核框或观测腕踝不能冒充掩码。随后重跑 contacts 与 reveal。既有 id 可经复核归属本线，approved `route=out` 只排除该候选的帧/肢/旧 id 证据。
 - **补点身份进入同批校验**：apply report 绑定 candidates/reviews/holds/phases 和原 contacts；reveal 记录 report 哈希，事件与图卡/进度牌共同镜像 contact_source、hold_source、geometry_type。合集同时核对这些字段，篡改或输入变化即失效。
+- **#47 弱几何不再借整框填色冒充精度**：新点仍由 GRIP `edit --add` 取得稳定 id/色簇；pixels 需要可用像素轮廓，region 只需确认 center+bbox，center 只需确认 center+center_radius 且 bbox=null。region/center 的 holds/apply/reveal 记录实际几何，center 另记固定半径与 agent_review 来源。图卡对 region 只画虚线区域圈、对 center 只画固定点圈，不恢复整框本色；进度牌清单镜像同一 center/半径/来源，合集按 reveal 的画布缩放复核三者。事件坐标偏离 holds、缺中心/半径或几何未知均拒绝。
 
 ## 仍归后续票据
 
-- #47 的确认区域/确认中心弱显示与完整几何分级未实现；本票只接受既有 pixels/bbox 路径，新补点必须有 pixels。无确认中心拒绝正式高亮。#48 的合集媒体 SHA 完整门与 #49 的真实 GPU/批量重算也不在本票。
+- #48 的合集媒体 SHA 完整门与 #49 的真实 GPU/批量重算不在本决策已实现范围；region/center 的合成契约通过不代替真实引擎与实片验收。
 
 ## 后果
 
