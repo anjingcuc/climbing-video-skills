@@ -353,6 +353,150 @@ class SupplementCandidates(unittest.TestCase):
         self.assertEqual(code, 2, text)
         self.assertNotIn("Traceback", text)
 
+    def test_new_supplements_can_formally_keep_only_reviewed_region_or_center_geometry(self):
+        base_tmp = self.tmp
+        for geometry_type in ("region", "center"):
+            with self.subTest(geometry_type=geometry_type):
+                self.tmp = base_tmp / geometry_type
+                self.tmp.mkdir()
+                original = holds_doc(**COLOURED)
+                image = self.tmp / "frame.png"
+                image.write_bytes(b"synthetic wall")
+                session = self.tmp / "grip_session"
+                session.mkdir()
+                original["source"].update(image=str(image), session=str(session),
+                                          image_sha256=hashlib.sha256(image.read_bytes()).hexdigest())
+                self.holds = self.write("holds.json", original)
+                supplemented = holds_doc(entries=[(1, [100, 100, 120, 120]), (2, [200, 300, 220, 320]),
+                                                  (3, [300, 100, 302, 102], False), (4, [190, 550, 210, 570]),
+                                                  (5, [280, 180, 320, 220])],
+                                         clusters=COLOURED["clusters"], of={**COLOURED["of"], 5: 1})
+                supplemented["clusters"][1]["n_holds"] = 3
+                supplemented["source"].update(image=str(image), session=str(session),
+                                              image_sha256=original["source"]["image_sha256"])
+                state, summary = session_payload(supplemented, image, session)
+                grip = make_stub_grip(self.tmp / "stub", state, summary)
+                initial_state, _ = session_payload(original, image, session)
+                (session / "state.json").write_text(json.dumps(initial_state), encoding="utf-8")
+                (session / "climbing-holds.source.json").write_text(json.dumps({
+                    "image": str(image), "image_sha256": original["source"]["image_sha256"], "max_dim": 3200,
+                }), encoding="utf-8")
+                _, contacts, phases, evidence = self.inputs([{"lh": (300, 200, 0.0)}] * 4)
+                candidates_path = self.tmp / "candidates.json"
+                code, text = cli("supplements", "candidates", self.holds, self.tmp / "biomech.json", contacts,
+                                 "--phases", phases, "--evidence", evidence, "-o", candidates_path)
+                self.assertEqual(code, 0, text)
+                candidate_doc = json.loads(candidates_path.read_text(encoding="utf-8"))
+                candidate = next(c for c in candidate_doc["candidates"] if c["kind"] == "missing_hold")
+                review = {"candidate_id": candidate["candidate_id"], "route": "in", "hold_id": None,
+                          "center": [300.0, 200.0], "bbox": [280.0, 180.0, 320.0, 220.0],
+                          "geometry_type": geometry_type, "evidence_frames": candidate["evidence_frames"],
+                          "agent_review": {"status": "approved", "reviewer": "agent:test",
+                                            "reviewed_at": "2026-12-20T00:00:00Z",
+                                            "note": "confirmed only weak geometry"}}
+                if geometry_type == "center":
+                    review["center_radius"] = 10.0
+                    review["bbox"] = None
+                reviews = self.write("reviews.json", {
+                    "schema": "climbing_supplement_reviews_v1", "media": candidate_doc["media"],
+                    "identity": {"candidates_sha256": hashlib.sha256(candidates_path.read_bytes()).hexdigest()},
+                    "reviews": [review],
+                })
+                out_holds = self.tmp / "supplemented_holds.json"
+                report_path = self.tmp / "supplement_apply.json"
+
+                code, text = cli("supplements", "apply", candidates_path, "--reviews", reviews,
+                                 "--out-holds", out_holds, "-o", report_path, "--grip-cli", grip)
+
+                self.assertEqual(code, 0, text)
+                new_hold = next(h for h in json.loads(out_holds.read_text(encoding="utf-8"))["holds"]
+                                if h["id"] == 5)
+                self.assertEqual(new_hold["outline_source"], geometry_type)
+                self.assertEqual(new_hold["contours"], [])
+                decision = json.loads(report_path.read_text(encoding="utf-8"))["decisions"][0]
+                self.assertEqual(decision["hold_source"], "grip_edit_add")
+                self.assertEqual(decision["geometry_type"], geometry_type)
+                if geometry_type == "center":
+                    self.assertEqual(new_hold["center_radius"], 10.0)
+                    self.assertEqual(new_hold["center_radius_source"], "agent_review")
+                    self.assertEqual(decision["center_radius"], 10.0)
+                    self.assertEqual(decision["center_radius_source"], "agent_review")
+                rerun = self.tmp / "contacts_supplemented.jsonl"
+                code, text = cli("contacts", out_holds, self.tmp / "biomech.json", "-o", rerun,
+                                 "--ledger", self.tmp / "pose.jsonl")
+                self.assertEqual(code, 0, text)
+                reveal_path = self.tmp / "reveal.json"
+                code, text = cli("reveal", out_holds, rerun, "-o", reveal_path, "--phases", phases,
+                                 "--color", "red", "--supplements", report_path)
+                self.assertEqual(code, 0, text)
+                event = json.loads(reveal_path.read_text(encoding="utf-8"))["events"][0]
+                self.assertEqual(event["geometry_type"], geometry_type)
+                if geometry_type == "center":
+                    self.assertEqual(event["center_radius"], 10.0)
+                    self.assertEqual(event["center_radius_source"], "agent_review")
+                code, text = cli("check", "reveal", reveal_path, "--holds", out_holds, "--contacts", rerun,
+                                 "--phases", phases, "--supplements", report_path)
+                self.assertEqual(code, 0, text)
+
+    def test_reviewed_existing_holds_keep_region_and_center_geometry_through_the_formal_loop(self):
+        original = holds_doc(**COLOURED)
+        original["holds"][0].update(outline_source="center", center_radius=8.0,
+                                    center_radius_source="agent_review")
+        original["holds"][1]["outline_source"] = "region"
+        self.holds = self.write("holds.json", original)
+        _, contacts, phases, evidence = self.inputs(
+            [{"lh": (110, 110, 0.0)}] * 4 + [{"lh": (210, 310, 0.0)}] * 4)
+        before = contacts.read_bytes()
+        candidates_path = self.tmp / "candidates.json"
+        code, text = cli("supplements", "candidates", self.holds, self.tmp / "biomech.json", contacts,
+                         "--phases", phases, "--evidence", evidence, "-o", candidates_path)
+        self.assertEqual(code, 0, text)
+        candidate_doc = json.loads(candidates_path.read_text(encoding="utf-8"))
+        by_hold = {c["matched_hold_id"]: c for c in candidate_doc["candidates"]
+                   if c["kind"] == "route_contact"}
+        reviews = self.write("reviews.json", {
+            "schema": "climbing_supplement_reviews_v1", "media": candidate_doc["media"],
+            "identity": {"candidates_sha256": hashlib.sha256(candidates_path.read_bytes()).hexdigest()},
+            "reviews": [{
+                "candidate_id": by_hold[hold_id]["candidate_id"], "route": "in", "hold_id": hold_id,
+                "center": None, "bbox": None, "evidence_frames": by_hold[hold_id]["evidence_frames"],
+                "agent_review": {"status": "approved", "reviewer": "agent:test",
+                                  "reviewed_at": "2026-12-20T00:00:00Z", "note": "reviewed weak geometry"},
+            } for hold_id in (1, 2)],
+        })
+        out_holds, report_path = self.tmp / "reviewed_holds.json", self.tmp / "supplement_apply.json"
+
+        code, text = cli("supplements", "apply", candidates_path, "--reviews", reviews,
+                         "--out-holds", out_holds, "-o", report_path)
+
+        self.assertEqual(code, 0, text)
+        self.assertEqual(contacts.read_bytes(), before)
+        decisions = {d["hold_id"]: d for d in json.loads(report_path.read_text(encoding="utf-8"))["decisions"]}
+        self.assertEqual(decisions[1]["geometry_type"], "center")
+        self.assertEqual(decisions[1]["center_radius"], 8.0)
+        self.assertEqual(decisions[1]["center_radius_source"], "agent_review")
+        self.assertEqual(decisions[2]["geometry_type"], "region")
+        reveal_path = self.tmp / "reveal.json"
+        code, text = cli("reveal", out_holds, contacts, "-o", reveal_path, "--phases", phases,
+                         "--color", "all", "--supplements", report_path)
+        self.assertEqual(code, 0, text)
+        reveal = json.loads(reveal_path.read_text(encoding="utf-8"))
+        self.assertEqual([(e["hold_id"], e["geometry_type"]) for e in reveal["events"]],
+                         [(1, "center"), (2, "region")])
+        self.assertEqual(reveal["events"][0]["center_radius"], 8.0)
+        self.assertEqual(reveal["events"][0]["center_radius_source"], "agent_review")
+        code, text = cli("check", "reveal", reveal_path, "--holds", out_holds, "--contacts", contacts,
+                         "--phases", phases, "--supplements", report_path)
+        self.assertEqual(code, 0, text)
+
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        report["decisions"][0]["center_radius"] = 11.0
+        self.write("supplement_apply.json", report)
+        code, text = cli("reveal", out_holds, contacts, "-o", self.tmp / "tampered_reveal.json",
+                         "--phases", phases, "--color", "all", "--supplements", report_path)
+        self.assertEqual(code, 2, text)
+        self.assertIn("geometry", text)
+
     def test_real_contact_can_override_colour_and_explicit_adjacent_line_is_out(self):
         spec = [{"lh": (110, 110, 0.0)}] * 4 + [{"lh": (210, 310, 0.0)}] * 4
         _, contacts, phases, evidence = self.inputs(spec)

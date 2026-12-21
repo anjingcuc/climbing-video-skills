@@ -1,5 +1,8 @@
 # -*- coding: utf-8 -*-
-"""Render a grey read-the-route segment; only reveal holds keep source colour.
+"""Render a grey read-the-route segment with geometry-graded reveal highlights.
+
+Pixels/bbox holds keep source colour; confirmed region/center holds get fixed
+outlines only and keep a grey interior.
 
 Inputs are the climbing-grip-contact holds/reveal contracts, an optional
 climbing_readline_events_v1 display-event document, and one media description
@@ -202,7 +205,7 @@ def prepare_display_events(document, reveal_events, start, end, all_reveal_event
 
 
 def hold_asset(hold, source_size, output_size):
-    """Make one hold's soft colour mask in an output-sized bounding box."""
+    """Make one hold's output-sized asset; weak geometry has no colour mask."""
     src_w, src_h = source_size
     out_w, out_h = output_size
     x0, y0, x1, y1 = [float(value) for value in hold["bbox"]]
@@ -215,7 +218,8 @@ def hold_asset(hold, source_size, output_size):
     if ox1 <= ox0 or oy1 <= oy0:
         raise ValueError("岩点 bbox 超出画面: %s" % hold["id"])
     mask = np.zeros((oy1 - oy0, ox1 - ox0), dtype=np.uint8)
-    if hold.get("outline_source") == "pixels" and hold.get("contours"):
+    geometry_type = hold.get("outline_source")
+    if geometry_type == "pixels" and hold.get("contours"):
         for contour in hold["contours"]:
             points = np.asarray(contour, dtype=np.float32)
             points[:, 0] = (points[:, 0] - x0) * out_w / src_w + ox0 - ox0
@@ -224,11 +228,17 @@ def hold_asset(hold, source_size, output_size):
             points[:, 0] += x0 * out_w / src_w - ox0
             points[:, 1] += y0 * out_h / src_h - oy0
             cv2.fillPoly(mask, [np.rint(points).astype(np.int32)], 255)
-    else:
+    elif geometry_type == "bbox":
         mask[:] = 255
     soft = cv2.GaussianBlur(mask, (0, 0), 0.65)
     glow = cv2.GaussianBlur(mask, (0, 0), 7.0).astype(np.float32) / 255.0
-    return {"bbox": (ox0, oy0, ox1, oy1), "mask": mask, "soft": soft, "glow": glow}
+    center = ((int(round(float(hold["x"]) * out_w / src_w)),
+               int(round(float(hold["y"]) * out_h / src_h)))
+              if geometry_type == "center" else None)
+    center_radius = (float(hold["center_radius"]) * out_w / src_w
+                     if geometry_type == "center" else None)
+    return {"bbox": (ox0, oy0, ox1, oy1), "mask": mask, "soft": soft, "glow": glow,
+            "geometry_type": geometry_type, "center": center, "center_radius": center_radius}
 
 
 def grey_lut():
@@ -264,6 +274,8 @@ def laser_position(t, events):
 
 
 def restore_colour(frame, source, asset):
+    if asset.get("geometry_type") in ("region", "center"):
+        return
     x0, y0, x1, y1 = asset["bbox"]
     roi = frame[y0:y1, x0:x1].astype(np.float32)
     original = source[y0:y1, x0:x1].astype(np.float32)
@@ -318,15 +330,30 @@ def draw_badge(frame, rect, order):
 
 def highlight(frame, source, asset, event, dt, output_size, reserved_top=0):
     x0, y0, x1, y1 = asset["bbox"]
-    alpha = min(1.0, max(0.0, dt / 0.30))
-    roi = frame[y0:y1, x0:x1].astype(np.float32)
-    original = source[y0:y1, x0:x1].astype(np.float32)
-    blend = (asset["soft"].astype(np.float32) / 255.0 * alpha * 0.35)[..., None]
-    roi[:] = roi * (1.0 - blend) + np.clip(original + 12.0, 0, 255) * blend
-    frame[y0:y1, x0:x1] = np.clip(roi, 0, 255).astype(np.uint8)
-    contours, _ = cv2.findContours(asset["mask"], cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    cv2.drawContours(frame[y0:y1, x0:x1], contours, -1, (245, 235, 180), 2, cv2.LINE_AA)
-    if 0 <= dt <= 0.55:
+    geometry_type = asset.get("geometry_type")
+    if geometry_type not in ("region", "center"):
+        alpha = min(1.0, max(0.0, dt / 0.30))
+        roi = frame[y0:y1, x0:x1].astype(np.float32)
+        original = source[y0:y1, x0:x1].astype(np.float32)
+        blend = (asset["soft"].astype(np.float32) / 255.0 * alpha * 0.35)[..., None]
+        roi[:] = roi * (1.0 - blend) + np.clip(original + 12.0, 0, 255) * blend
+        frame[y0:y1, x0:x1] = np.clip(roi, 0, 255).astype(np.uint8)
+        contours, _ = cv2.findContours(asset["mask"], cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        cv2.drawContours(frame[y0:y1, x0:x1], contours, -1, (245, 235, 180), 2, cv2.LINE_AA)
+    elif geometry_type == "region":
+        dash, gap = 12, 8
+        for start in range(x0, x1, dash + gap):
+            end = min(start + dash, x1)
+            cv2.line(frame, (start, y0), (end, y0), (245, 235, 180), 2, cv2.LINE_AA)
+            cv2.line(frame, (start, y1 - 1), (end, y1 - 1), (245, 235, 180), 2, cv2.LINE_AA)
+        for start in range(y0, y1, dash + gap):
+            end = min(start + dash, y1)
+            cv2.line(frame, (x0, start), (x0, end), (245, 235, 180), 2, cv2.LINE_AA)
+            cv2.line(frame, (x1 - 1, start), (x1 - 1, end), (245, 235, 180), 2, cv2.LINE_AA)
+    elif geometry_type == "center":
+        cv2.circle(frame, asset["center"], int(round(asset["center_radius"])),
+                   (245, 235, 180), 2, cv2.LINE_AA)
+    if geometry_type not in ("region", "center") and 0 <= dt <= 0.55:
         cx, cy = (x0 + x1) // 2, (y0 + y1) // 2
         cv2.circle(frame, (cx, cy), int(8 + dt * 60), (240, 225, 140), 1, cv2.LINE_AA)
     if dt >= 0.18:
@@ -346,7 +373,7 @@ def audit_encoded_pixels(encoded_path, source_path, start, start_frame, frame_co
                for index in sample_indices]
     encoded = cv2.VideoCapture(str(encoded_path))
     source = cv2.VideoCapture(str(source_path))
-    off_route_results, reveal_results = [], []
+    off_route_results, reveal_results, weak_geometry_results = [], [], []
     try:
         for index in sample_indices:
             encoded.set(cv2.CAP_PROP_POS_FRAMES, index)
@@ -359,9 +386,13 @@ def audit_encoded_pixels(encoded_path, source_path, start, start_frame, frame_co
             laser = laser_position(start + index / fps, events) if mode == "laser" else None
 
             def core_for(asset, x0, y0):
-                core = cv2.erode(asset["mask"], np.ones((3, 3), dtype=np.uint8))
-                if not np.any(core):
-                    core = asset["mask"].copy()
+                if asset.get("geometry_type") in ("region", "center"):
+                    core = np.full(asset["mask"].shape, 255, dtype=np.uint8)
+                    core = cv2.erode(core, np.ones((3, 3), dtype=np.uint8), iterations=2)
+                else:
+                    core = cv2.erode(asset["mask"], np.ones((3, 3), dtype=np.uint8))
+                    if not np.any(core):
+                        core = asset["mask"].copy()
                 if laser is not None:
                     lx = laser[0] * output_size[0] / source_size[0] - x0
                     ly = laser[1] * output_size[1] / source_size[1] - y0
@@ -393,6 +424,12 @@ def audit_encoded_pixels(encoded_path, source_path, start, start_frame, frame_co
                 asset = assets[hold_id]
                 x0, y0, x1, y1 = asset["bbox"]
                 core = core_for(asset, x0, y0)
+                if asset.get("geometry_type") in ("region", "center"):
+                    pixels = cv2.cvtColor(encoded_frame[y0:y1, x0:x1], cv2.COLOR_BGR2HSV)[..., 1]
+                    saturation = float(np.mean(pixels[core > 0]))
+                    weak_geometry_results.append({"frame": index, "hold_id": hold_id,
+                                                  "mean_saturation": round(saturation, 3)})
+                    continue
                 encoded_pixels = encoded_frame[y0:y1, x0:x1][core > 0].astype(np.float32)
                 source_pixels = source_frame[y0:y1, x0:x1][core > 0].astype(np.float32)
                 error = float(np.max(np.median(np.abs(encoded_pixels - source_pixels), axis=0)))
@@ -403,16 +440,19 @@ def audit_encoded_pixels(encoded_path, source_path, start, start_frame, frame_co
         source.release()
     bad_grey = [row for row in off_route_results if row["mean_saturation"] > 36.0]
     bad_colour = [row for row in reveal_results if row["median_abs_channel_error"] > 28.0]
-    if bad_grey or bad_colour:
-        raise RuntimeError("编码后像素审计失败: 旁线灰度=%s, reveal保色=%s" % (
-            bad_grey[:3], bad_colour[:3]))
+    bad_weak = [row for row in weak_geometry_results if row["mean_saturation"] > 36.0]
+    if bad_grey or bad_colour or bad_weak:
+        raise RuntimeError("编码后像素审计失败: 旁线灰度=%s, reveal保色=%s, 弱几何内部灰度=%s" % (
+            bad_grey[:3], bad_colour[:3], bad_weak[:3]))
     overlay_exclusion = ("excluding the active laser disk and persistent sequence labels"
                          if mode == "laser" else "excluding persistent sequence labels")
     method = ("encoded MP4 decode + source decode; first frame and first-display-event +0.70s frame; "
               "eroded GRIP masks %s; off-route mean HSV saturation <= 36; "
-              "reveal median per-channel absolute error <= 28" % overlay_exclusion)
+              "reveal median per-channel absolute error <= 28; region/center interior mean HSV "
+              "saturation <= 36 (outline only, no colour restore)" % overlay_exclusion)
     return {"sample_frames": samples, "method": method,
-            "off_route_results": off_route_results, "reveal_results": reveal_results}
+            "off_route_results": off_route_results, "reveal_results": reveal_results,
+            "weak_geometry_results": weak_geometry_results}
 
 
 def cached_render(out, fingerprint):
@@ -559,6 +599,9 @@ def render(args):
             temp_video, source_path, args.start, start_frame, actual_frames, actual_fps,
             output_size, hold_map, allowed, assets, events, mode)
         duration = actual_frames / actual_fps
+        weak_geometry = sorted(hold_id for hold_id in allowed
+                               if hold_map[hold_id]["outline_source"] in ("region", "center"))
+        colour_geometry = sorted(set(allowed) - set(weak_geometry))
         try:
             output_media = probe_video_meta(temp_video, ffprobe=args.ffprobe)
         except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
@@ -576,7 +619,8 @@ def render(args):
             "events": events,
             "missing_events": missing_events,
             "fallback_reason": fallback_reason,
-            "baseline_policy": "全部 reveal 岩点从首帧保留源片本色；编号来自 contact_order，激光与高亮只跟随 display_t。",
+            "baseline_policy": "pixels/bbox 从首帧保留源片本色；region/center 只显示固定圈注、内部保持灰底；"
+                               "编号来自 contact_order，激光与高亮只跟随 display_t。",
         }
         off_route = sorted(set(hold_map) - allowed)
         audit = {
@@ -594,9 +638,12 @@ def render(args):
                  "hold_ids": off_route, "sample_frames": pixel_audit["sample_frames"],
                  "method": pixel_audit["method"], "results": pixel_audit["off_route_results"]},
                 {"gate": "reveal_kept_source_colour", "status": "pass",
-                 "hold_ids": sorted(allowed), "sample_frames": pixel_audit["sample_frames"],
+                 "hold_ids": colour_geometry, "sample_frames": pixel_audit["sample_frames"],
                  "method": pixel_audit["method"], "results": pixel_audit["reveal_results"]},
-            ],
+            ] + ([{"gate": "weak_geometry_kept_grey_interior", "status": "pass",
+                   "hold_ids": weak_geometry, "sample_frames": pixel_audit["sample_frames"],
+                   "method": pixel_audit["method"], "results": pixel_audit["weak_geometry_results"]}]
+                 if weak_geometry else []),
         }
         temp_meta = out.with_suffix(".meta.json.tmp")
         temp_audit = out.with_suffix(".audit.json.tmp")

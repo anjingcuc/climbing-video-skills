@@ -216,8 +216,15 @@ def grip_addition(grip_cli, holds, review):
     image = Path(source["image"])
     if not (session / "state.json").is_file() or not image.is_file():
         raise common.InputError("the holds source GRIP session and its original image must still exist")
-    x0, y0, x1, y1 = [float(v) for v in review["bbox"]]
     cx, cy = [float(v) for v in review["center"]]
+    geometry_type = review.get("geometry_type", "pixels")
+    if geometry_type == "center":
+        radius = float(review["center_radius"])
+        if not math.isfinite(radius) or radius <= 0:
+            raise common.InputError("confirmed center radius must be finite and positive")
+        x0, y0, x1, y1 = cx - radius, cy - radius, cx + radius, cy + radius
+    else:
+        x0, y0, x1, y1 = [float(v) for v in review["bbox"]]
     width, height = float(holds["width"]), float(holds["height"])
     if not all(math.isfinite(v) for v in (x0, y0, x1, y1, cx, cy)):
         raise common.InputError("confirmed supplement geometry must be finite")
@@ -231,12 +238,25 @@ def grip_addition(grip_cli, holds, review):
     document = grip_analyze.build_holds(state, summary, image, session, common.sha256_file(image),
                                        min_area=source["params"]["min_area"])
     fresh = [hold for hold in document["holds"]
-             if hold["id"] not in before and hold["usable"] and hold["outline_source"] == "pixels"
+             if hold["id"] not in before
+             and (geometry_type != "pixels" or (hold["usable"] and hold["outline_source"] == "pixels"))
              and x0 <= hold["x"] <= x1 and y0 <= hold["y"] <= y1]
     if len(fresh) != 1:
-        raise common.InputError("GRIP edit --add must produce exactly one usable pixel-outlined hold at the "
+        requirement = "usable pixel-outlined" if geometry_type == "pixels" else "stable"
+        raise common.InputError(f"GRIP edit --add must produce exactly one {requirement} hold at the "
                                 f"confirmed center; got {len(fresh)}")
-    return document, fresh[0]
+    added = fresh[0]
+    if geometry_type != "pixels":
+        added = dict(added)
+        added.update(x=cx, y=cy, bbox=[x0, y0, x1, y1], contours=[], outline_source=geometry_type)
+        if geometry_type == "center":
+            added.update(center_radius=radius, center_radius_source="agent_review")
+            added["area"] = math.pi * radius * radius
+        else:
+            added["area"] = (x1 - x0) * (y1 - y0)
+        added["usable"] = added["area"] >= source["params"]["min_area"]
+        document["holds"] = [added if hold["id"] == added["id"] else hold for hold in document["holds"]]
+    return document, added
 
 
 def apply_reviews(candidates_path, reviews_path, out_holds, out, grip_cli=None):
@@ -298,26 +318,36 @@ def apply_reviews(candidates_path, reviews_path, out_holds, out, grip_cli=None):
                               "evidence_frames": review["evidence_frames"]})
             continue
         if target is None:
-            if review.get("center") is None or review.get("bbox") is None:
+            geometry_type = review.get("geometry_type", "pixels")
+            if review.get("center") is None or (geometry_type != "center" and review.get("bbox") is None):
                 raise common.InputError(f"approved new route=in candidate {candidate_id} needs a confirmed center "
-                                        "and bbox; the observed wrist/ankle tip is not a confirmed center")
+                                        "and confirmed region/radius as applicable; the observed wrist/ankle tip "
+                                        "is not a confirmed center")
             holds, added = grip_addition(grip_cli, holds, review)
             target = added["id"]
             existing[target] = added
-            decisions.append({"candidate_id": candidate_id, "candidate": candidate, "route": "in",
-                              "hold_id": target, "hold_source": "grip_edit_add", "contact_source": "agent_review",
-                              "geometry_type": "pixels", "agent_review": agent_review,
-                              "evidence_frames": review["evidence_frames"]})
+            decision = {"candidate_id": candidate_id, "candidate": candidate, "route": "in",
+                        "hold_id": target, "hold_source": "grip_edit_add", "contact_source": "agent_review",
+                        "geometry_type": added["outline_source"], "agent_review": agent_review,
+                        "evidence_frames": review["evidence_frames"]}
+            if added["outline_source"] == "center":
+                decision.update(center_radius=added["center_radius"],
+                                center_radius_source=added["center_radius_source"])
+            decisions.append(decision)
             continue
         if target not in existing:
             raise common.InputError(f"supplement review {candidate_id} assigns unknown hold {target}")
         if review.get("center") is not None or review.get("bbox") is not None:
             raise common.InputError(f"existing-hold review {candidate_id} must not supply replacement geometry")
         hold = existing[target]
-        decisions.append({"candidate_id": candidate_id, "candidate": candidate, "route": "in",
-                          "hold_id": target, "hold_source": "grip", "contact_source": "agent_review",
-                          "geometry_type": hold["outline_source"], "agent_review": agent_review,
-                          "evidence_frames": review["evidence_frames"]})
+        decision = {"candidate_id": candidate_id, "candidate": candidate, "route": "in",
+                    "hold_id": target, "hold_source": "grip", "contact_source": "agent_review",
+                    "geometry_type": hold["outline_source"], "agent_review": agent_review,
+                    "evidence_frames": review["evidence_frames"]}
+        if hold["outline_source"] == "center":
+            decision.update(center_radius=hold["center_radius"],
+                            center_radius_source=hold["center_radius_source"])
+        decisions.append(decision)
     common.write_json(out_holds, holds, indent=1)
     report = {"schema": common.SUPPLEMENT_APPLY_SCHEMA, "media": candidates_doc["media"],
               "source": {"candidates": str(candidates_path), "reviews": str(reviews_path),

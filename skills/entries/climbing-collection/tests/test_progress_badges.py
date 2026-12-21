@@ -335,6 +335,33 @@ class ProgressProductTests(ProgressProject):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("progress_badges 与 reveal 对不上", result.stdout)
 
+    def test_center_geometry_and_radius_must_match_across_reveal_card_and_badges(self):
+        image, manifest = "draft/cards/card_black-v3.png", "draft/cards/route_card.json"
+        for document in (self.reveal, self.badges):
+            event = document["events"][0]
+            event.update(geometry_type="center", center_radius_source="agent_review")
+        self.reveal["events"][0]["center_radius"] = 2.0
+        self.badges["events"][0].update(center=[50, 100], center_radius=1.0)
+        write_json(self.root / self.REVEAL, self.reveal)
+        self.badges["reveal"]["sha256"] = sha256_file(self.root / self.REVEAL)
+        self.rewrite_badges()
+        card = write_route_card_manifest(self.root, self.EVENTS, self.media, self.root / self.REVEAL)
+        card["events"][0].update(geometry_type="center", center=[50, 100], center_radius=1.0,
+                                 center_radius_source="agent_review")
+        write_json(self.root / manifest, card)
+        collection = self.hud_list(card={"image": image, "manifest": manifest})
+        self.build_ok(collection)
+        before = self.project["plan_path"].read_bytes()
+
+        card["events"][0]["center_radius"] = 2.0
+        write_json(self.root / manifest, card)
+        result = self.build(collection)
+
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("center", result.stdout)
+        self.assertIn("不一致", result.stdout)
+        self.assertEqual(self.project["plan_path"].read_bytes(), before, "失败不得改写上一份计划")
+
     def test_changing_the_reveal_set_invalidates_old_badges_then_the_old_card(self):
         image = "draft/cards/card_black-v3.png"
         manifest = "draft/cards/route_card.json"

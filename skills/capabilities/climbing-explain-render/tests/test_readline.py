@@ -592,6 +592,44 @@ class ReadlineCliTests(unittest.TestCase):
         validate(self.out.with_suffix(".audit.json"),
                  SKILL / "contracts" / "readline_audit.schema.json")
 
+    def test_region_and_center_render_as_fixed_outlines_with_encoded_grey_interior_audit(self):
+        self.use_two_hold_reveal()
+        holds = json.loads(self.holds_path.read_text(encoding="utf-8"))
+        holds["holds"][0]["outline_source"] = "region"
+        holds["holds"][1].update(outline_source="center", center_radius=6.0,
+                                 center_radius_source="agent_review")
+        write_json(self.holds_path, holds)
+        reveal = json.loads(self.reveal_path.read_text(encoding="utf-8"))
+        reveal["events"][0]["geometry_type"] = "region"
+        reveal["events"][1].update(geometry_type="center", center_radius=6.0,
+                                   center_radius_source="agent_review")
+        write_json(self.reveal_path, reveal)
+
+        result = self.run_cli("--width", "160")
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        capture = cv2.VideoCapture(str(self.out))
+        capture.set(cv2.CAP_PROP_POS_FRAMES, 8)
+        ok, frame = capture.read()
+        capture.release()
+        self.assertTrue(ok)
+        for x, y in ((50, 80), (110, 160)):
+            pixel = frame[y, x].astype(int)
+            self.assertLessEqual(int(pixel.max() - pixel.min()), 36,
+                                 "region/center 内部不得整框恢复源片本色")
+        region_top = frame[68, 38:63].astype(int)
+        self.assertTrue(any(pixel[0] > 120 and pixel[2] > 100 for pixel in region_top),
+                        "region 应显示虚线区域圈")
+        center_ring = frame[160, 114:118].astype(int)
+        self.assertTrue(any(pixel[0] > 120 and pixel[2] > 100 for pixel in center_ring),
+                        "center 应显示固定半径点圈")
+        audit = json.loads(self.out.with_suffix(".audit.json").read_text(encoding="utf-8"))
+        weak = next(check for check in audit["checks"] if check["gate"] == "weak_geometry_kept_grey_interior")
+        self.assertEqual(weak["hold_ids"], [1, 2])
+        self.assertEqual(len(weak["results"]), 4)
+        colour = next(check for check in audit["checks"] if check["gate"] == "reveal_kept_source_colour")
+        self.assertEqual((colour["hold_ids"], colour["results"]), ([], []))
+
     def test_future_contacts_do_not_expand_the_delivered_laser_window(self):
         self.use_two_hold_reveal()
         reveal = json.loads(self.reveal_path.read_text(encoding="utf-8"))

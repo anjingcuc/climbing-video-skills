@@ -170,6 +170,9 @@ def validate_supplement_identity(supplements_doc, holds_path, phases_path):
             hold = holds.get(decision["hold_id"])
             if hold is None or decision["geometry_type"] != hold["outline_source"]:
                 raise common.InputError(f"supplement apply {candidate_id} geometry does not match current holds")
+            if decision["geometry_type"] == "center" and any(
+                    decision.get(field) != hold[field] for field in ("center_radius", "center_radius_source")):
+                raise common.InputError(f"supplement apply {candidate_id} geometry does not match current holds")
 
 
 def in_window(frames, window):
@@ -334,6 +337,9 @@ def compute(holds_doc, meta, frames, selection, cluster_ids, min_frames=MIN_FRAM
             event["contact_source"] = "agent_review" if supplement is not None else "contacts"
             event["hold_source"] = supplement["hold_source"] if supplement is not None else "grip"
             event["geometry_type"] = hold["outline_source"]
+            if hold["outline_source"] == "center":
+                event["center_radius"] = hold["center_radius"]
+                event["center_radius_source"] = hold["center_radius_source"]
             if supplement is not None:
                 event["supplement_candidate_id"] = supplement["candidate_id"]
             if automatic.get(hid) is not None:

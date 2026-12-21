@@ -52,13 +52,15 @@
         "hold_id": {"type": ["integer", "null"], "minimum": 0},
         "center": {"oneOf": [{"$ref": "#/$defs/xy"}, {"type": "null"}]},
         "bbox": {"oneOf": [{"$ref": "#/$defs/bbox"}, {"type": "null"}]},
+        "geometry_type": {"enum": ["pixels", "region", "center"], "description": "New hold display geometry; omitted keeps the #46 pixels path"},
+        "center_radius": {"type": "number", "exclusiveMinimum": 0, "description": "Confirmed fixed radius for a center-only new hold"},
         "evidence_frames": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/frame"}},
         "agent_review": {"$ref": "#/$defs/agentReview"}
       },
       "allOf": [
         {
           "if": {"properties": {"agent_review": {"properties": {"status": {"enum": ["pending", "rejected"]}}}}, "required": ["agent_review"]},
-          "then": {"properties": {"route": {"type": "null"}, "hold_id": {"type": "null"}, "center": {"type": "null"}, "bbox": {"type": "null"}}}
+          "then": {"properties": {"route": {"type": "null"}, "hold_id": {"type": "null"}, "center": {"type": "null"}, "bbox": {"type": "null"}}, "not": {"anyOf": [{"required": ["geometry_type"]}, {"required": ["center_radius"]}]}}
         },
         {
           "if": {"properties": {"agent_review": {"properties": {"status": {"const": "approved"}}}}, "required": ["agent_review"]},
@@ -66,15 +68,27 @@
         },
         {
           "if": {"properties": {"route": {"const": "out"}}, "required": ["route"]},
-          "then": {"properties": {"hold_id": {"type": "null"}, "center": {"type": "null"}, "bbox": {"type": "null"}}}
+          "then": {"properties": {"hold_id": {"type": "null"}, "center": {"type": "null"}, "bbox": {"type": "null"}}, "not": {"anyOf": [{"required": ["geometry_type"]}, {"required": ["center_radius"]}]}}
         },
         {
           "if": {"properties": {"route": {"const": "in"}, "hold_id": {"type": "null"}}, "required": ["route", "hold_id"]},
-          "then": {"properties": {"center": {"$ref": "#/$defs/xy"}, "bbox": {"$ref": "#/$defs/bbox"}}}
+          "then": {
+            "properties": {"center": {"$ref": "#/$defs/xy"}},
+            "allOf": [{
+              "if": {"properties": {"geometry_type": {"const": "center"}}, "required": ["geometry_type"]},
+              "then": {"properties": {"bbox": {"type": "null"}}},
+              "else": {"properties": {"bbox": {"$ref": "#/$defs/bbox"}}}
+            }]
+          }
         },
         {
           "if": {"properties": {"route": {"const": "in"}, "hold_id": {"type": "integer"}}, "required": ["route", "hold_id"]},
-          "then": {"properties": {"center": {"type": "null"}, "bbox": {"type": "null"}}}
+          "then": {"properties": {"center": {"type": "null"}, "bbox": {"type": "null"}}, "not": {"anyOf": [{"required": ["geometry_type"]}, {"required": ["center_radius"]}]}}
+        },
+        {
+          "if": {"properties": {"geometry_type": {"const": "center"}}, "required": ["geometry_type"]},
+          "then": {"required": ["center_radius"]},
+          "else": {"not": {"required": ["center_radius"]}}
         }
       ]
     }
