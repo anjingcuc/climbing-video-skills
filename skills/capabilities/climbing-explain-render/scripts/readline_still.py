@@ -10,8 +10,8 @@ Badges show the reveal's contact order unless ``--numbering`` gives the
 climbing-hold-map numbering, whose line numbers they show instead (``--label``
 picks which); the reveal ``order`` is recorded either way.
 
-  route-card       one 1080x1920 PNG (grey wall, every reveal hold in source
-                   colour with the read-line outline and badge) + route_card.json
+  route-card       one 1080x1920 PNG (grey wall; pixels/bbox in source colour,
+                   region/center as fixed outlines only; every event badged) + route_card.json
   progress-badges  one fully transparent 1080x1920 PNG per reveal event holding
                    only that event's badge + progress_badges.json
 
@@ -129,6 +129,18 @@ def load_inputs(args):
     # every event sits in it and order runs 1..n by first contact.
     _, hold_map, events = readline.validate_reveal(
         holds, reveal, media, 0.0, float(media["duration"]), CANVAS[0])
+    for event in events:
+        hold = hold_map[int(event["hold_id"])]
+        if event["geometry_type"] != hold["outline_source"]:
+            raise ValueError("reveal 事件 hold_id=%s 的 geometry_type 与 holds 不一致" % event["hold_id"])
+        for field in ("x", "y", "bbox"):
+            if event[field] != hold[field]:
+                raise ValueError("reveal 事件 hold_id=%s 的 %s 与 holds 确认几何不一致；"
+                                 "不得用腕踝位置替代确认中心" % (event["hold_id"], field))
+        if event["geometry_type"] == "center":
+            for field in ("center_radius", "center_radius_source"):
+                if event[field] != hold[field]:
+                    raise ValueError("reveal 事件 hold_id=%s 的 %s 与 holds 不一致" % (event["hold_id"], field))
     if reveal["media"] != media or reveal["identity"]["media_sha256"] != media["sha256"]:
         raise ValueError("reveal 的媒体身份与输入媒体描述不一致：用同一份媒体描述重出 reveal、图卡与进度牌")
     if reveal["identity"]["holds_sha256"] != readline.sha256_file(args.holds):
@@ -267,6 +279,10 @@ def route_card(args):
                     "contact_source": row["event"]["contact_source"],
                     "hold_source": row["event"]["hold_source"],
                     "geometry_type": row["event"]["geometry_type"],
+                    **({"center": list(row["asset"]["center"]),
+                        "center_radius": row["asset"]["center_radius"],
+                        "center_radius_source": row["event"]["center_radius_source"]}
+                       if row["event"]["geometry_type"] == "center" else {}),
                     "bbox": row["bbox"], "badge": row["badge"],
                     "label": row["contact"]["label"], "line_no": row["contact"]["line_no"]}
                    for row in rows],
@@ -315,6 +331,10 @@ def progress_badges(args):
             "contact_source": row["event"]["contact_source"],
             "hold_source": row["event"]["hold_source"],
             "geometry_type": row["event"]["geometry_type"],
+            **({"center": list(row["asset"]["center"]),
+                "center_radius": row["asset"]["center_radius"],
+                "center_radius_source": row["event"]["center_radius_source"]}
+               if row["event"]["geometry_type"] == "center" else {}),
             "t": start, "t_end": float(row["event"]["t_end"]),
             "window": [start, end], "badge": row["badge"],
             "label": row["contact"]["label"], "line_no": row["contact"]["line_no"],

@@ -153,7 +153,9 @@ class ReadlineStillCliTests(unittest.TestCase):
             "events": [{
                 "order": order, "hold_id": hold_id, "t": t, "t_end": t_end,
                 "confirmed_t": t, "confirmation": {"method": "automatic", "limb": "lh"},
-                "limbs": ["lh"], "n_frames": 1, "x": ROUTE[hold_id][0][0], "y": ROUTE[hold_id][0][1],
+                "limbs": ["lh"], "n_frames": 1,
+                "x": (ROUTE[hold_id][0][0] + ROUTE[hold_id][0][2]) / 2,
+                "y": (ROUTE[hold_id][0][1] + ROUTE[hold_id][0][3]) / 2,
                 "bbox": list(ROUTE[hold_id][0]), "color_hex": "#ff0000",
             } for order, (hold_id, (_, t, t_end)) in enumerate(ROUTE.items(), 1)],
             "unconfirmed_hold_ids": [],
@@ -645,9 +647,13 @@ class ReadlineStillCliTests(unittest.TestCase):
                          [fields(event) for event in reveal["events"]])
 
     def test_supplement_source_and_geometry_are_mirrored_by_both_products(self):
+        self.update_json(self.holds_path, lambda document: document["holds"][0].update(
+            outline_source="pixels", contours=[[[40.0, 10.0], [80.0, 10.0], [80.0, 50.0], [40.0, 50.0]]]))
+
         def supplement(document):
             document["events"][0].update(contact_source="agent_review", hold_source="grip_edit_add",
                                          geometry_type="pixels", supplement_candidate_id="climb:lh:0-3:missing_hold")
+            document["identity"]["holds_sha256"] = hashlib.sha256(self.holds_path.read_bytes()).hexdigest()
         self.update_json(self.reveal_path, supplement)
 
         card = json.loads(self.run_cli().stdout)
@@ -658,10 +664,139 @@ class ReadlineStillCliTests(unittest.TestCase):
                              {"contact_source": "agent_review", "hold_source": "grip_edit_add",
                               "geometry_type": "pixels"})
 
-    def test_approximate_center_geometry_is_rejected_until_the_later_geometry_ticket(self):
-        self.update_json(self.reveal_path, lambda document: document["events"][0].update(geometry_type="center"))
-        self.assert_rejected(self.run_cli(), "reveal 不符合")
-        self.assert_rejected(self.run_cli(command="progress-badges"), "reveal 不符合")
+    def test_confirmed_region_draws_only_a_dashed_region_in_both_products(self):
+        def region(document):
+            document["holds"][2].update(outline_source="region", contours=[])
+
+        self.update_json(self.holds_path, region)
+        self.update_json(self.reveal_path, lambda document: (
+            document["events"][2].update(geometry_type="region"),
+            document["identity"].update(
+                holds_sha256=hashlib.sha256(self.holds_path.read_bytes()).hexdigest())))
+
+        card = json.loads(self.run_cli().stdout)
+        badges = json.loads(self.run_cli(command="progress-badges").stdout)
+
+        self.assertEqual(card["events"][2]["geometry_type"], "region")
+        self.assertEqual(badges["events"][2]["geometry_type"], "region")
+        image = read_png(card["card"]["path"])
+        inside = image[1220:1380, 260:420].astype(int)
+        self.assertLessEqual(int(inside.max(axis=2).max() - inside.min(axis=2).min()), 2,
+                             "只有确认区域时不得把区域内部整框恢复成本色")
+        top = image[1200, 240:440].astype(int)
+        cyan = (top[:, 0] >= OUTLINE_MIN[0]) & (top[:, 2] >= OUTLINE_MIN[1])
+        self.assertTrue(cyan.any(), "确认区域应有虚线区域圈")
+        self.assertLess(int(cyan.sum()), 160, "区域圈必须是虚线，不是实线或整框填色")
+
+    def test_confirmed_center_draws_one_fixed_circle_and_records_its_radius_and_source(self):
+        def center(document):
+            document["holds"][2].update(outline_source="center", contours=[],
+                                        center_radius=12.0, center_radius_source="agent_review")
+
+        self.update_json(self.holds_path, center)
+
+        def reviewed(document):
+            document["events"][2].update(geometry_type="center", center_radius=12.0,
+                                         center_radius_source="agent_review")
+            document["identity"]["holds_sha256"] = hashlib.sha256(self.holds_path.read_bytes()).hexdigest()
+
+        self.update_json(self.reveal_path, reviewed)
+
+        card_result = self.run_cli()
+        self.assertEqual(card_result.returncode, 0, card_result.stderr)
+        badges_result = self.run_cli(command="progress-badges")
+        self.assertEqual(badges_result.returncode, 0, badges_result.stderr)
+        card = json.loads(card_result.stdout)
+        badges = json.loads(badges_result.stdout)
+
+        for event in (card["events"][2], badges["events"][2]):
+            self.assertEqual(event["geometry_type"], "center")
+            self.assertEqual(event["center"], [340, 1300])
+            self.assertEqual(event["center_radius"], 48.0)
+            self.assertEqual(event["center_radius_source"], "agent_review")
+        image = read_png(card["card"]["path"])
+        patch = image[1200:1400, 240:440].astype(int)
+        red = (patch[:, :, 2] > 200) & (patch[:, :, 0] < 80) & (patch[:, :, 1] < 80)
+        self.assertFalse(red.any(), "只有确认中心时不得把 bbox 整框恢复成本色")
+        ring = image[1300, 386:391].astype(int)
+        self.assertTrue(any(pixel[0] >= OUTLINE_MIN[0] and pixel[2] >= OUTLINE_MIN[1] for pixel in ring),
+                        "确认中心应画固定半径点圈")
+        self.assertLessEqual(int(image[1300, 340].max() - image[1300, 340].min()), 2,
+                             "点圈不填充中心")
+
+    def test_mixed_geometry_events_keep_reveal_order_phase_source_and_type_in_both_manifests(self):
+        def geometries(document):
+            document["holds"][0].update(
+                outline_source="pixels", contours=[[[40.0, 10.0], [80.0, 10.0], [80.0, 50.0], [40.0, 50.0]]])
+            document["holds"][1]["outline_source"] = "region"
+            document["holds"][2].update(outline_source="center", center_radius=12.0,
+                                        center_radius_source="agent_review")
+
+        self.update_json(self.holds_path, geometries)
+
+        def reviewed(document):
+            document["events"][0].update(contact_source="agent_review", hold_source="grip_edit_add",
+                                         geometry_type="pixels", supplement_candidate_id="climb:lh:0-3:missing_hold")
+            document["events"][1].update(contact_source="agent_review", geometry_type="region",
+                                         supplement_candidate_id="climb:rh:4-7:missing_hold")
+            document["events"][2].update(geometry_type="center", center_radius=12.0,
+                                         center_radius_source="agent_review")
+            document["identity"]["holds_sha256"] = hashlib.sha256(self.holds_path.read_bytes()).hexdigest()
+
+        self.update_json(self.reveal_path, reviewed)
+        card = json.loads(self.run_cli().stdout)
+        badges = json.loads(self.run_cli(command="progress-badges").stdout)
+        reveal = json.loads(self.reveal_path.read_text(encoding="utf-8"))
+        fields = lambda event: {key: event[key] for key in (
+            "order", "hold_id", "phase_id", "contact_source", "hold_source", "geometry_type")}
+
+        self.assertEqual([fields(event) for event in card["events"]],
+                         [fields(event) for event in reveal["events"]])
+        self.assertEqual([fields(event) for event in badges["events"]],
+                         [fields(event) for event in reveal["events"]])
+        self.assertEqual([event["geometry_type"] for event in card["events"]], ["pixels", "region", "center"])
+        image = read_png(card["card"]["path"])
+        self.assertGreater(int(image[120, 240, 2]), 240, "pixels 档整点保色")
+        region_inside = image[820:920, 920:1030].astype(int)
+        self.assertLessEqual(int(region_inside.max(axis=2).max() - region_inside.min(axis=2).min()), 2,
+                             "region 档不整框保色")
+
+    def test_center_event_cannot_drift_away_from_the_confirmed_hold_center(self):
+        self.update_json(self.holds_path, lambda document: document["holds"][2].update(
+            outline_source="center", center_radius=12.0, center_radius_source="agent_review"))
+
+        def drift(document):
+            document["events"][2].update(geometry_type="center", center_radius=12.0,
+                                         center_radius_source="agent_review")
+            document["events"][2]["x"] += 8.0
+            document["identity"]["holds_sha256"] = hashlib.sha256(self.holds_path.read_bytes()).hexdigest()
+
+        self.update_json(self.reveal_path, drift)
+        self.assert_rejected(self.run_cli(), "不得用腕踝位置替代确认中心")
+        self.assert_rejected(self.run_cli(command="progress-badges"), "不得用腕踝位置替代确认中心")
+
+    def test_unknown_or_incomplete_center_geometry_is_rejected(self):
+        for case in ("missing_center", "missing_radius", "unknown_geometry"):
+            with self.subTest(case=case):
+                write_json(self.holds_path, self.holds_document())
+                write_json(self.reveal_path, self.reveal_document())
+                if case == "missing_center":
+                    self.update_json(self.holds_path, lambda document: document["holds"][2].update(
+                        outline_source="center", center_radius=12.0, center_radius_source="agent_review"))
+                    self.update_json(self.holds_path, lambda document: document["holds"][2].pop("x"))
+                    self.update_json(self.reveal_path, lambda document: document["events"][2].update(
+                        geometry_type="center", center_radius=12.0, center_radius_source="agent_review"))
+                    message = "holds 不符合"
+                elif case == "missing_radius":
+                    self.update_json(self.reveal_path,
+                                     lambda document: document["events"][0].update(geometry_type="center"))
+                    message = "reveal 不符合"
+                else:
+                    self.update_json(self.reveal_path,
+                                     lambda document: document["events"][0].update(geometry_type="polygon"))
+                    message = "reveal 不符合"
+                self.assert_rejected(self.run_cli(), message)
+                self.assert_rejected(self.run_cli(command="progress-badges"), message)
 
     def test_still_contract_fixtures(self):
         fixtures = SKILL / "tests" / "fixtures"
